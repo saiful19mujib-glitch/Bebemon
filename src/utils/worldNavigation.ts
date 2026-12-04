@@ -1,0 +1,707 @@
+import {
+  AREAS,
+  BUILDINGS,
+  POKEMON_SPECIES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../data/gameData';
+import {
+  AreaId,
+  BuildingPlacement,
+  GameStateData,
+  WildSpawnDef,
+} from '../types/game';
+import { getTilesetStaticCollisionRects } from './tilesetRenderer';
+
+const PLAYER_RADIUS = 15;
+const NAV_CELL_SIZE = 30;
+const NAV_COLS = Math.ceil(WORLD_WIDTH / NAV_CELL_SIZE); // 60
+const NAV_ROWS = Math.ceil(WORLD_HEIGHT / NAV_CELL_SIZE); // 34
+
+interface RectBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+interface CircleObstacle {
+  x: number;
+  y: number;
+  radius: number;
+  kind: 'forage' | 'worker' | 'wild';
+  id?: string;
+}
+
+export interface PatrolRuntime {
+  spawn: WildSpawnDef;
+  x: number;
+  y: number;
+  wpIndex: number;
+  facingLeft: boolean;
+}
+
+export interface NavPoint {
+  x: number;
+  y: number;
+}
+
+interface AreaNavGrid {
+  areaId: AreaId;
+  staticRects: RectBox[];
+  forageCircles: CircleObstacle[];
+  /** Bitmask sel terblokir statis (bangunan + papan + batas tepi) */
+  staticBlocked: Uint8Array;
+  /** Pemetaan indeks sel -> id semak forage jika sel tersebut hanya diblokir oleh semak */
+  forageCellMap: Map<number, string[]>;
+}
+
+const navGridCache = new Map<AreaId, AreaNavGrid>();
+
+export function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function getBuildingCollisionRect(b: BuildingPlacement): RectBox {
+  return {
+    left: b.x + 16,
+    top: b.y + Math.round(b.height * 0.25),
+    right: b.x + b.width - 16,
+    bottom: b.y + b.height - 14,
+  };
+}
+
+function getSignpostCollisionRect(s: { x: number; y: number }): RectBox {
+  return {
+    left: s.x - 14,
+    top: s.y - 6,
+    right: s.x + 14,
+    bottom: s.y + 26,
+  };
+}
+
+export function getStaticCollisionRects(areaId: AreaId): RectBox[] {
+  const rects: RectBox[] = [];
+  for (const b of Object.values(BUILDINGS)) {
+    if (b.areaId === areaId) {
+      rects.push(getBuildingCollisionRect(b));
+    }
+  }
+  const area = AREAS[areaId];
+  for (const s of area.signposts) {
+    rects.push(getSignpostCollisionRect(s));
+  }
+  for (const tRect of getTilesetStaticCollisionRects(areaId)) {
+    rects.push(tRect);
+  }
+  return rects;
+}
+
+export function getCircleObstacles(
+  areaId: AreaId,
+  gs: GameStateData,
+  patrols: Map<string, PatrolRuntime>,
+  workerPos: { x: number; y: number },
+  includeWildBody: boolean,
+  options?: {
+    skipWorker?: boolean;
+    ignoreForageId?: string;
+  }
+): CircleObstacle[] {
+  const circles: CircleObstacle[] = [];
+  const area = AREAS[areaId];
+
+  for (const fn of area.forageNodes) {
+    if (options?.ignoreForageId && fn.id === options.ignoreForageId) continue;
+    circles.push({
+      x: fn.x,
+      y: fn.y + 2,
+      radius: 14,
+      kind: 'forage',
+      id: fn.id,
+    });
+  }
+
+  if (!options?.skipWorker && areaId === 'area_0' && gs.workerPokemonUid) {
+    circles.push({
+      x: workerPos.x,
+      y: workerPos.y,
+      radius: 18,
+      kind: 'worker',
+    });
+  }
+
+  if (includeWildBody) {
+    for (const sp of area.spawns) {
+      const patrol = patrols.get(sp.spawnId);
+      if (!patrol) continue;
+      const species = POKEMON_SPECIES[sp.speciesId];
+      circles.push({
+        x: patrol.x,
+        y: patrol.y,
+        radius: Math.min(48, Math.max(24, Math.round(species.spriteSize * 0.24))),
+        kind: 'wild',
+        id: sp.spawnId,
+      });
+    }
+  }
+
+  return circles;
+}
+
+function pointInsideInflatedBox(x: number, y: number, r: RectBox, pad: number): boolean {
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+}
+
+function circleIntersectsRect(cx: number, cy: number, radius: number, r: RectBox): boolean {
+  const nearestX = clamp(cx, r.left, r.right);
+  const nearestY = clamp(cy, r.top, r.bottom);
+  return Math.hypot(cx - nearestX, cy - nearestY) < radius;
+}
+
+function segmentIntersectsBox(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  box: RectBox
+): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const checks: Array<[number, number]> = [
+    [-dx, x1 - box.left],
+    [dx, box.right - x1],
+    [-dy, y1 - box.top],
+    [dy, box.bottom - y1],
+  ];
+
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-6) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+function segmentIntersectsCircle(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  cx: number,
+  cy: number,
+  radius: number
+): boolean {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) {
+    return Math.hypot(cx - x1, cy - y1) < radius;
+  }
+  const t = clamp(((cx - x1) * dx + (cy - y1) * dy) / lenSq, 0, 1);
+  const projX = x1 + t * dx;
+  const projY = y1 + t * dy;
+  return Math.hypot(cx - projX, cy - projY) < radius;
+}
+
+export function resolvePlayerCollisions(
+  px: number,
+  py: number,
+  rects: RectBox[],
+  circles: CircleObstacle[]
+): { x: number; y: number; wildBlocked: boolean } {
+  let x = clamp(px, 24, WORLD_WIDTH - 24);
+  let y = clamp(py, 28, WORLD_HEIGHT - 24);
+  let wildBlocked = false;
+
+  // 3 iterasi relaksasi: dorongan lingkaran dulu lalu rintangan statis agar tembok selalu menang
+  for (let pass = 0; pass < 3; pass++) {
+    for (const c of circles) {
+      const dx = x - c.x;
+      const dy = y - c.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = c.radius + PLAYER_RADIUS;
+      if (dist < minDist) {
+        let nx = 1;
+        let ny = 0;
+        if (dist > 0.001) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        const push = minDist - dist;
+        const candX = x + nx * push;
+        const candY = y + ny * push;
+
+        // Jika dorongan dari Pokémon liar menekan Player ke kotak bangunan/papan, tandai terhambat & biarkan lewat
+        if (
+          c.kind === 'wild' &&
+          rects.some((r) => circleIntersectsRect(candX, candY, PLAYER_RADIUS, r))
+        ) {
+          wildBlocked = true;
+          continue;
+        }
+
+        if (c.kind === 'wild') {
+          wildBlocked = true;
+        }
+        x = candX;
+        y = candY;
+      }
+    }
+
+    for (const r of rects) {
+      const cx = clamp(x, r.left, r.right);
+      const cy = clamp(y, r.top, r.bottom);
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist === 0) {
+        const dl = x - r.left;
+        const dr = r.right - x;
+        const dt = y - r.top;
+        const db = r.bottom - y;
+        const minEdge = Math.min(dl, dr, dt, db);
+        if (minEdge === dl) x = r.left - PLAYER_RADIUS;
+        else if (minEdge === dr) x = r.right + PLAYER_RADIUS;
+        else if (minEdge === dt) y = r.top - PLAYER_RADIUS;
+        else y = r.bottom + PLAYER_RADIUS;
+      } else if (dist < PLAYER_RADIUS) {
+        const push = PLAYER_RADIUS - dist;
+        x += (dx / dist) * push;
+        y += (dy / dist) * push;
+      }
+    }
+
+    x = clamp(x, 24, WORLD_WIDTH - 24);
+    y = clamp(y, 28, WORLD_HEIGHT - 24);
+  }
+
+  return { x, y, wildBlocked };
+}
+
+function getOrBuildAreaNavGrid(areaId: AreaId): AreaNavGrid {
+  const cached = navGridCache.get(areaId);
+  if (cached) return cached;
+
+  const staticRects = getStaticCollisionRects(areaId);
+  const area = AREAS[areaId];
+  const forageCircles: CircleObstacle[] = area.forageNodes.map((fn) => ({
+    x: fn.x,
+    y: fn.y + 2,
+    radius: 14,
+    kind: 'forage',
+    id: fn.id,
+  }));
+
+  const staticBlocked = new Uint8Array(NAV_COLS * NAV_ROWS);
+  const forageCellMap = new Map<number, string[]>();
+
+  for (let r = 0; r < NAV_ROWS; r++) {
+    const cy = r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+    for (let c = 0; c < NAV_COLS; c++) {
+      const cx = c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+      const idx = r * NAV_COLS + c;
+
+      if (cx < 20 || cx > WORLD_WIDTH - 20 || cy < 22 || cy > WORLD_HEIGHT - 20) {
+        staticBlocked[idx] = 1;
+        continue;
+      }
+
+      let blockedByRect = false;
+      for (const rect of staticRects) {
+        if (circleIntersectsRect(cx, cy, PLAYER_RADIUS + 4, rect)) {
+          blockedByRect = true;
+          break;
+        }
+      }
+      if (blockedByRect) {
+        staticBlocked[idx] = 1;
+        continue;
+      }
+
+      const blockingForages: string[] = [];
+      for (const fc of forageCircles) {
+        if (Math.hypot(cx - fc.x, cy - fc.y) < fc.radius + PLAYER_RADIUS + 2 && fc.id) {
+          blockingForages.push(fc.id);
+        }
+      }
+      if (blockingForages.length > 0) {
+        forageCellMap.set(idx, blockingForages);
+      }
+    }
+  }
+
+  const grid: AreaNavGrid = {
+    areaId,
+    staticRects,
+    forageCircles,
+    staticBlocked,
+    forageCellMap,
+  };
+  navGridCache.set(areaId, grid);
+  return grid;
+}
+
+function isCellWalkable(
+  grid: AreaNavGrid,
+  c: number,
+  r: number,
+  targetForageId?: string
+): boolean {
+  if (c < 0 || c >= NAV_COLS || r < 0 || r >= NAV_ROWS) return false;
+  const idx = r * NAV_COLS + c;
+  if (grid.staticBlocked[idx] === 1) return false;
+  const fIds = grid.forageCellMap.get(idx);
+  if (!fIds || fIds.length === 0) return true;
+  if (!targetForageId) return false;
+  return fIds.every((id) => id === targetForageId);
+}
+
+function findNearestWalkableCell(
+  grid: AreaNavGrid,
+  startC: number,
+  startR: number,
+  targetForageId?: string
+): { c: number; r: number } {
+  const sc = clamp(startC, 0, NAV_COLS - 1);
+  const sr = clamp(startR, 0, NAV_ROWS - 1);
+  if (isCellWalkable(grid, sc, sr, targetForageId)) {
+    return { c: sc, r: sr };
+  }
+
+  let bestC = sc;
+  let bestR = sr;
+  let bestDistSq = Infinity;
+
+  for (let rad = 1; rad <= 6; rad++) {
+    for (let dr = -rad; dr <= rad; dr++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+        const nc = sc + dc;
+        const nr = sr + dr;
+        if (!isCellWalkable(grid, nc, nr, targetForageId)) continue;
+        const dSq = dc * dc + dr * dr;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestC = nc;
+          bestR = nr;
+        }
+      }
+    }
+    if (bestDistSq < Infinity) break;
+  }
+
+  return { c: bestC, r: bestR };
+}
+
+function isLineOfSightClear(
+  grid: AreaNavGrid,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  targetForageId?: string
+): boolean {
+  const pad = PLAYER_RADIUS + 3;
+  for (const r of grid.staticRects) {
+    const inf: RectBox = {
+      left: r.left - pad,
+      top: r.top - pad,
+      right: r.right + pad,
+      bottom: r.bottom + pad,
+    };
+    if (segmentIntersectsBox(x1, y1, x2, y2, inf)) {
+      return false;
+    }
+  }
+  for (const fc of grid.forageCircles) {
+    if (targetForageId && fc.id === targetForageId) continue;
+    if (segmentIntersectsCircle(x1, y1, x2, y2, fc.x, fc.y, fc.radius + PLAYER_RADIUS + 1)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function findNearestSafeWorldPoint(
+  areaId: AreaId,
+  px: number,
+  py: number,
+  targetForageId?: string
+): NavPoint {
+  const grid = getOrBuildAreaNavGrid(areaId);
+  const c = Math.floor(clamp(px, 0, WORLD_WIDTH - 1) / NAV_CELL_SIZE);
+  const r = Math.floor(clamp(py, 0, WORLD_HEIGHT - 1) / NAV_CELL_SIZE);
+  const safeCell = findNearestWalkableCell(grid, c, r, targetForageId);
+  return {
+    x: clamp(safeCell.c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 26, WORLD_WIDTH - 26),
+    y: clamp(safeCell.r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 30, WORLD_HEIGHT - 26),
+  };
+}
+
+export function findAreaGridPath(
+  areaId: AreaId,
+  startX: number,
+  startY: number,
+  goalX: number,
+  goalY: number,
+  targetForageId?: string
+): NavPoint[] {
+  const grid = getOrBuildAreaNavGrid(areaId);
+
+  // Jalur cepat jika garis pandang langsung sudah bebas 100%
+  if (isLineOfSightClear(grid, startX, startY, goalX, goalY, targetForageId)) {
+    return [{ x: goalX, y: goalY }];
+  }
+
+  const rawStartC = Math.floor(clamp(startX, 0, WORLD_WIDTH - 1) / NAV_CELL_SIZE);
+  const rawStartR = Math.floor(clamp(startY, 0, WORLD_HEIGHT - 1) / NAV_CELL_SIZE);
+  const rawGoalC = Math.floor(clamp(goalX, 0, WORLD_WIDTH - 1) / NAV_CELL_SIZE);
+  const rawGoalR = Math.floor(clamp(goalY, 0, WORLD_HEIGHT - 1) / NAV_CELL_SIZE);
+
+  const startCell = findNearestWalkableCell(grid, rawStartC, rawStartR, targetForageId);
+  const goalCell = findNearestWalkableCell(grid, rawGoalC, rawGoalR, targetForageId);
+
+  const startIdx = startCell.r * NAV_COLS + startCell.c;
+  const goalIdx = goalCell.r * NAV_COLS + goalCell.c;
+
+  if (startIdx === goalIdx) {
+    return [{ x: goalX, y: goalY }];
+  }
+
+  const totalCells = NAV_COLS * NAV_ROWS;
+  const gScore = new Float32Array(totalCells);
+  gScore.fill(Infinity);
+  const fScore = new Float32Array(totalCells);
+  fScore.fill(Infinity);
+  const cameFrom = new Int32Array(totalCells);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(totalCells);
+  const inOpen = new Uint8Array(totalCells);
+
+  const openList: number[] = [startIdx];
+  inOpen[startIdx] = 1;
+  gScore[startIdx] = 0;
+  fScore[startIdx] = Math.hypot(goalCell.c - startCell.c, goalCell.r - startCell.r);
+
+  const dirs = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
+  ] as const;
+
+  let foundGoal = false;
+
+  while (openList.length > 0) {
+    let bestOpenPos = 0;
+    let bestF = fScore[openList[0]];
+    for (let i = 1; i < openList.length; i++) {
+      const f = fScore[openList[i]];
+      if (f < bestF) {
+        bestF = f;
+        bestOpenPos = i;
+      }
+    }
+
+    const current = openList[bestOpenPos];
+    openList[bestOpenPos] = openList[openList.length - 1];
+    openList.pop();
+    inOpen[current] = 0;
+
+    if (current === goalIdx) {
+      foundGoal = true;
+      break;
+    }
+
+    closed[current] = 1;
+    const cc = current % NAV_COLS;
+    const cr = Math.floor(current / NAV_COLS);
+
+    for (const [dc, dr, stepCost] of dirs) {
+      const nc = cc + dc;
+      const nr = cr + dr;
+      if (!isCellWalkable(grid, nc, nr, targetForageId)) continue;
+
+      // Cegah memotong sudut bangunan/papan saat bergerak diagonal
+      if (dc !== 0 && dr !== 0) {
+        if (
+          !isCellWalkable(grid, cc + dc, cr, targetForageId) ||
+          !isCellWalkable(grid, cc, cr + dr, targetForageId)
+        ) {
+          continue;
+        }
+      }
+
+      const nIdx = nr * NAV_COLS + nc;
+      if (closed[nIdx] === 1) continue;
+
+      const tentativeG = gScore[current] + stepCost;
+      if (tentativeG < gScore[nIdx]) {
+        cameFrom[nIdx] = current;
+        gScore[nIdx] = tentativeG;
+        fScore[nIdx] = tentativeG + Math.hypot(goalCell.c - nc, goalCell.r - nr);
+        if (inOpen[nIdx] === 0) {
+          openList.push(nIdx);
+          inOpen[nIdx] = 1;
+        }
+      }
+    }
+  }
+
+  if (!foundGoal) {
+    return [{ x: goalX, y: goalY }];
+  }
+
+  const rawPoints: NavPoint[] = [];
+  let trace = goalIdx;
+  while (trace !== -1 && trace !== startIdx) {
+    const tc = trace % NAV_COLS;
+    const tr = Math.floor(trace / NAV_COLS);
+    rawPoints.push({
+      x: tc * NAV_CELL_SIZE + NAV_CELL_SIZE / 2,
+      y: tr * NAV_CELL_SIZE + NAV_CELL_SIZE / 2,
+    });
+    trace = cameFrom[trace];
+  }
+  rawPoints.reverse();
+
+  // Ganti titik paling akhir dengan koordinat tujuan aktual bila tidak terhalang tembok
+  if (rawPoints.length > 0) {
+    rawPoints[rawPoints.length - 1] = { x: goalX, y: goalY };
+  } else {
+    rawPoints.push({ x: goalX, y: goalY });
+  }
+
+  // String-pulling: sederhanakan waypoint menjadi segmen garis lurus bebas halangan
+  const smoothed: NavPoint[] = [];
+  let anchorX = startX;
+  let anchorY = startY;
+  let i = 0;
+
+  while (i < rawPoints.length) {
+    let furthest = i;
+    for (let j = rawPoints.length - 1; j > i; j--) {
+      if (isLineOfSightClear(grid, anchorX, anchorY, rawPoints[j].x, rawPoints[j].y, targetForageId)) {
+        furthest = j;
+        break;
+      }
+    }
+    const chosen = rawPoints[furthest];
+    smoothed.push(chosen);
+    anchorX = chosen.x;
+    anchorY = chosen.y;
+    i = furthest + 1;
+  }
+
+  return smoothed.length > 0 ? smoothed : [{ x: goalX, y: goalY }];
+}
+
+export function computeAiSteering(
+  px: number,
+  py: number,
+  destX: number,
+  destY: number,
+  spawns: WildSpawnDef[],
+  patrols: Map<string, PatrolRuntime>,
+  rects: RectBox[],
+  circles: CircleObstacle[],
+  options: {
+    avoidWildWeight: number;
+    targetForageId?: string;
+    prevSteer: { x: number; y: number } | null;
+    ignoreEdgePenalty?: boolean;
+  }
+): { nx: number; ny: number } {
+  const dx = destX - px;
+  const dy = destY - py;
+  const dist = Math.hypot(dx, dy) || 1;
+  const targetNx = dx / dist;
+  const targetNy = dy / dist;
+
+  const angles = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.55, -1.55, 2.1, -2.1];
+  const probeDistances = [18, 40, 68];
+  let bestScore = -Infinity;
+  let bestNx = targetNx;
+  let bestNy = targetNy;
+
+  for (const ang of angles) {
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const ux = targetNx * cosA - targetNy * sinA;
+    const uy = targetNx * sinA + targetNy * cosA;
+
+    let score = (ux * targetNx + uy * targetNy) * 2.5;
+    if (options.prevSteer) {
+      score += (ux * options.prevSteer.x + uy * options.prevSteer.y) * 0.45;
+    }
+
+    for (let i = 0; i < probeDistances.length; i++) {
+      const d = probeDistances[i];
+      if (d > dist + 14 && i > 0) continue;
+      const sx = px + ux * d;
+      const sy = py + uy * d;
+      const nearFactor = i === 0 ? 1.45 : i === 1 ? 1.0 : 0.65;
+
+      if (!options.ignoreEdgePenalty && (sx < 26 || sx > WORLD_WIDTH - 26 || sy < 30 || sy > WORLD_HEIGHT - 26)) {
+        score -= 13 * nearFactor;
+      }
+
+      for (const r of rects) {
+        if (pointInsideInflatedBox(sx, sy, r, PLAYER_RADIUS + 4)) {
+          score -= 13 * nearFactor;
+        }
+      }
+
+      for (const c of circles) {
+        if (c.kind === 'wild' || c.kind === 'worker') continue;
+        if (c.kind === 'forage' && c.id === options.targetForageId) continue;
+        const cdist = Math.hypot(sx - c.x, sy - c.y);
+        const minC = c.radius + PLAYER_RADIUS + 4;
+        if (cdist < minC) {
+          score -= 8 * nearFactor;
+        }
+      }
+
+      if (options.avoidWildWeight > 0) {
+        for (const sp of spawns) {
+          const patrol = patrols.get(sp.spawnId);
+          if (!patrol) continue;
+          const species = POKEMON_SPECIES[sp.speciesId];
+          const bodyDist = Math.min(48, Math.max(24, species.spriteSize * 0.24)) + PLAYER_RADIUS + 6;
+          const safeRadius = Math.min(135, Math.max(82, species.spriteSize * 0.48 + 36));
+          const pdist = Math.hypot(sx - patrol.x, sy - patrol.y);
+          if (pdist < bodyDist) {
+            score -= 8.5 * nearFactor;
+          } else if (pdist < safeRadius) {
+            score -= ((safeRadius - pdist) / safeRadius) * 4.2 * options.avoidWildWeight * nearFactor;
+          }
+        }
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestNx = ux;
+      bestNy = uy;
+    }
+  }
+
+  return { nx: bestNx, ny: bestNy };
+}

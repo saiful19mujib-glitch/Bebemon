@@ -1,0 +1,2761 @@
+import React, { useEffect, useRef } from 'react';
+import { soundEngine } from '../audio/soundEngine';
+import {
+  AREAS,
+  BERRY_MAP,
+  BUILDINGS,
+  GAME_MINUTES_PER_REAL_SEC,
+  GARDEN_ORIGIN,
+  GARDEN_PLOT_COUNT,
+  PLAYER_SPEED,
+  PLAYER_SPRITE_HEIGHT,
+  POKEMON_SPECIES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  findNextPortalTowards,
+  getAreaHopDistance,
+} from '../data/gameData';
+import {
+  ActiveModal,
+  AreaId,
+  BuildingId,
+  BuildingPlacement,
+  ForageNodeDef,
+  GameStateData,
+  GardenPlot,
+  OnlinePlayerPresence,
+  PortalDef,
+  TrainerCharacterId,
+  WildSpawnDef,
+  ZoomLevel,
+} from '../types/game';
+import {
+  getCachedAsset,
+  getCachedTrainerRigs,
+  getCachedTrainerSprites,
+  loadSpriteAsset,
+  preloadWorldMaps,
+} from '../utils/imageCache';
+import {
+  NavPoint,
+  PatrolRuntime,
+  clamp,
+  computeAiSteering,
+  findAreaGridPath,
+  findNearestSafeWorldPoint,
+  getCircleObstacles,
+  getStaticCollisionRects,
+  resolvePlayerCollisions,
+} from '../utils/worldNavigation';
+import {
+  drawTilesetProp,
+  getAreaSceneProps,
+  getAreaTerrainCanvas,
+  getAreaWaterRects,
+  getTilesetBuildingCanvas,
+} from '../utils/tilesetRenderer';
+
+export type AutoPlayAction =
+  | { type: 'PLANT'; plotIndex: number }
+  | { type: 'WATER'; plotIndex: number }
+  | { type: 'HARVEST'; plotIndex: number }
+  | { type: 'BUY_SEEDS' }
+  | { type: 'SELL_BERRIES' };
+
+// Batas maksimal jarak interaksi pemain ke obyek = ~2 langkah (<= 54 px dunia)
+const MAX_INTERACTION_DIST_DOOR = 54;
+const MAX_INTERACTION_DIST_PLOT = 52;
+const MAX_INTERACTION_DIST_FORAGE = 52;
+
+interface WorldCanvasProps {
+  mode: 'TITLE' | 'EXPLORING' | 'PAUSED';
+  gameState: GameStateData;
+  zoomLevel?: ZoomLevel;
+  onSyncPlayerPos: (areaId: AreaId, x: number, y: number) => void;
+  onAdvanceTime: (minutesDelta: number, autoHarvestPlots?: number[], autoWaterPlots?: number[]) => void;
+  onEnterPortal: (portal: PortalDef) => void;
+  onOpenBuilding: (buildingId: BuildingId) => void;
+  onOpenGardenPlot: (plotIndex: number) => void;
+  onForageBerry: (nodeId: string, berryId: string) => void;
+  onAutoPlayAction: (action: AutoPlayAction) => void;
+  onAutoPlayStatusChange: (status: string | null) => void;
+  onTriggerWildEncounter: (spawn: WildSpawnDef) => void;
+  onProximityChange: (
+    prompt: { label: string; action: () => void } | null
+  ) => void;
+  activeModal: ActiveModal;
+  onlinePlayers?: OnlinePlayerPresence[];
+  onClickOnlinePlayer?: (player: OnlinePlayerPresence) => void;
+  onSyncPlayerMove?: (
+    areaId: AreaId,
+    x: number,
+    y: number,
+    facing: 'down' | 'up' | 'left' | 'right'
+  ) => void;
+}
+
+interface WeatherParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  rot: number;
+  vRot: number;
+  alpha: number;
+}
+
+export const WorldCanvas: React.FC<WorldCanvasProps> = ({
+  mode,
+  gameState,
+  zoomLevel = 1,
+  onSyncPlayerPos,
+  onAdvanceTime,
+  onEnterPortal,
+  onOpenBuilding,
+  onOpenGardenPlot,
+  onForageBerry,
+  onAutoPlayAction,
+  onAutoPlayStatusChange,
+  onTriggerWildEncounter,
+  onProximityChange,
+  activeModal,
+  onlinePlayers = [],
+  onClickOnlinePlayer,
+  onSyncPlayerMove,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef(gameState);
+  stateRef.current = gameState;
+
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const zoomRef = useRef<number>(zoomLevel);
+  zoomRef.current = zoomLevel;
+
+  const modalRef = useRef(activeModal);
+  modalRef.current = activeModal;
+
+  const onlinePlayersRef = useRef<OnlinePlayerPresence[]>(onlinePlayers);
+  onlinePlayersRef.current = onlinePlayers;
+
+  const callbacksRef = useRef({
+    onSyncPlayerPos,
+    onAdvanceTime,
+    onEnterPortal,
+    onOpenBuilding,
+    onOpenGardenPlot,
+    onForageBerry,
+    onAutoPlayAction,
+    onAutoPlayStatusChange,
+    onTriggerWildEncounter,
+    onProximityChange,
+    onClickOnlinePlayer,
+    onSyncPlayerMove,
+  });
+  callbacksRef.current = {
+    onSyncPlayerPos,
+    onAdvanceTime,
+    onEnterPortal,
+    onOpenBuilding,
+    onOpenGardenPlot,
+    onForageBerry,
+    onAutoPlayAction,
+    onAutoPlayStatusChange,
+    onTriggerWildEncounter,
+    onProximityChange,
+    onClickOnlinePlayer,
+    onSyncPlayerMove,
+  };
+
+  // Mutable simulation refs so 60fps loop never triggers React re-renders
+  const simRef = useRef({
+    areaId: gameState.areaId,
+    px: gameState.playerX,
+    py: gameState.playerY,
+    facing: 'down' as 'down' | 'up' | 'left' | 'right',
+    walkTimer: 0,
+    isMoving: false,
+    camX: 0,
+    camY: 0,
+    targetX: null as number | null,
+    targetY: null as number | null,
+    pendingBuilding: null as BuildingId | null,
+    pendingPlot: null as number | null,
+    pendingForage: null as { nodeId: string; berryId: string } | null,
+    ripple: null as { x: number; y: number; startedAt: number } | null,
+    keys: new Set<string>(),
+    patrols: new Map<string, PatrolRuntime>(),
+    workerPos: { x: 2590, y: 924, targetPlot: 0, cooldown: 0 },
+    particles: [] as WeatherParticle[],
+    encounterCooldownUntil: 0,
+    portalCooldownUntil: 0,
+    portalFlashAlpha: 0,
+    lastTimeSyncAt: performance.now(),
+    lastPosSyncAt: performance.now(),
+    lastSyncedPos: null as { areaId: AreaId; x: number; y: number } | null,
+    wasMoving: false,
+    lastPromptKey: '',
+    lastAutoStatus: null as string | null,
+    aiActionCooldownUntil: 0,
+    manualOverrideUntil: 0,
+    accumGameMinutes: 0,
+    prevSteer: null as { x: number; y: number } | null,
+    aiStuckAnchor: null as { x: number; y: number; areaId: AreaId; at: number } | null,
+    aiStuckCount: 0,
+    aiPath: [] as NavPoint[],
+    aiPathArea: null as AreaId | null,
+    aiPathGoalKey: '',
+    aiPathUpdatedAt: 0,
+    aiWildPassThroughUntil: 0,
+    clickPath: [] as NavPoint[],
+    clickPathGoalKey: '',
+    clickStuckAnchor: null as { x: number; y: number; at: number } | null,
+    renderScale: 1,
+    camAreaId: gameState.areaId,
+    onlineStates: new Map<
+      string,
+      {
+        x: number;
+        y: number;
+        facing: 'down' | 'up' | 'left' | 'right';
+        walkTimer: number;
+        movingUntil: number;
+      }
+    >(),
+  });
+
+  // Sinkronkan posisi saat area atau posisi berubah dari luar (mis. Load Game / Portal / Defeat reset)
+  useEffect(() => {
+    const sim = simRef.current;
+    const isSelfSync =
+      sim.lastSyncedPos !== null &&
+      sim.lastSyncedPos.areaId === gameState.areaId &&
+      Math.hypot(gameState.playerX - sim.lastSyncedPos.x, gameState.playerY - sim.lastSyncedPos.y) < 1;
+
+    if (isSelfSync) {
+      return;
+    }
+
+    if (
+      sim.areaId !== gameState.areaId ||
+      Math.hypot(sim.px - gameState.playerX, sim.py - gameState.playerY) > 160
+    ) {
+      sim.areaId = gameState.areaId;
+      sim.px = gameState.playerX;
+      sim.py = gameState.playerY;
+      sim.camAreaId = gameState.areaId;
+      sim.targetX = null;
+      sim.targetY = null;
+      sim.pendingBuilding = null;
+      sim.pendingPlot = null;
+      sim.pendingForage = null;
+      sim.prevSteer = null;
+      sim.aiStuckAnchor = null;
+      sim.aiStuckCount = 0;
+      sim.aiPath = [];
+      sim.aiPathArea = null;
+      sim.aiPathGoalKey = '';
+      sim.aiPathUpdatedAt = 0;
+      sim.aiWildPassThroughUntil = 0;
+      sim.clickPath = [];
+      sim.clickPathGoalKey = '';
+      sim.clickStuckAnchor = null;
+      sim.portalFlashAlpha = 0;
+    }
+  }, [gameState.areaId, gameState.playerX, gameState.playerY]);
+
+  // Preload semua background area, bangunan, sprite Pokémon, dan pose 4 arah 3 karakter pelatih
+  useEffect(() => {
+    preloadWorldMaps();
+    Object.values(POKEMON_SPECIES).forEach((sp) => {
+      void loadSpriteAsset(sp.spritePath, true);
+    });
+  }, []);
+
+  // Inisialisasi partikel cuaca (kepadatan tetap untuk peta 2×)
+  useEffect(() => {
+    const sim = simRef.current;
+    if (sim.particles.length === 0) {
+      sim.particles = Array.from({ length: 110 }, () => ({
+        x: Math.random() * WORLD_WIDTH,
+        y: Math.random() * WORLD_HEIGHT,
+        vx: -18 + Math.random() * 36,
+        vy: 24 + Math.random() * 44,
+        size: 3 + Math.random() * 5,
+        rot: Math.random() * Math.PI * 2,
+        vRot: -1.5 + Math.random() * 3,
+        alpha: 0.4 + Math.random() * 0.45,
+      }));
+    }
+  }, []);
+
+  // Input Keyboard dihapus sesuai permintaan
+  useEffect(() => {
+    const handleBlur = () => {
+      simRef.current.keys.clear();
+    };
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  // Main 60fps requestAnimationFrame Loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const ensureAreaPatrols = (areaId: AreaId) => {
+      const sim = simRef.current;
+      const area = AREAS[areaId];
+      for (const sp of area.spawns) {
+        if (!sim.patrols.has(sp.spawnId)) {
+          const start = sp.waypoints[0];
+          sim.patrols.set(sp.spawnId, {
+            spawn: sp,
+            x: start.x,
+            y: start.y,
+            wpIndex: 1 % sp.waypoints.length,
+            facingLeft: false,
+          });
+        }
+      }
+    };
+
+    const step = (now: number) => {
+      const rawDt = (now - lastTs) / 1000;
+      lastTs = now;
+      const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+      const canvas = canvasRef.current;
+      const sim = simRef.current;
+      const gs = stateRef.current;
+      const currentMode = modeRef.current;
+
+      if (canvas) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const targetW = Math.round(rect.width * dpr);
+          const targetH = Math.round(rect.height * dpr);
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+
+          const viewW = rect.width;
+          const viewH = rect.height;
+          const activeAreaId: AreaId = currentMode === 'TITLE' ? 'area_0' : sim.areaId;
+          const area = AREAS[activeAreaId];
+          ensureAreaPatrols(activeAreaId);
+
+          // Update partikel cuaca (selalu hidup untuk atmosfer)
+          const seasonIdx = gs.seasonIndex % 4;
+          for (const p of sim.particles) {
+            const windX = seasonIdx === 3 ? -12 : seasonIdx === 2 ? 22 : 10;
+            const speedY = seasonIdx === 1 ? 14 : seasonIdx === 3 ? 34 : 28;
+            p.x += (p.vx + windX) * dt;
+            p.y += (p.vy * 0.4 + speedY) * dt;
+            p.rot += p.vRot * dt;
+            if (p.y > WORLD_HEIGHT + 20) {
+              p.y = -15;
+              p.x = Math.random() * WORLD_WIDTH;
+            }
+            if (p.x > WORLD_WIDTH + 20) p.x = -15;
+            if (p.x < -20) p.x = WORLD_WIDTH + 15;
+          }
+
+          // Update patroli Pokémon liar di area aktif
+          const patrolSpeedMult = currentMode === 'EXPLORING' ? (gs.speedMultiplier || 1) : 1;
+          for (const sp of area.spawns) {
+            const patrol = sim.patrols.get(sp.spawnId);
+            if (!patrol) continue;
+            const targetWp = sp.waypoints[patrol.wpIndex];
+            const dx = targetWp.x - patrol.x;
+            const dy = targetWp.y - patrol.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 6) {
+              patrol.wpIndex = (patrol.wpIndex + 1) % sp.waypoints.length;
+            } else {
+              const stepDist = sp.patrolSpeed * patrolSpeedMult * dt;
+              const nx = (dx / dist) * Math.min(stepDist, dist);
+              const ny = (dy / dist) * Math.min(stepDist, dist);
+              patrol.x += nx;
+              patrol.y += ny;
+              if (Math.abs(dx) > 1) patrol.facingLeft = dx < 0;
+            }
+          }
+
+          // Update simulasi hanya saat EXPLORING dan tidak ada modal terbuka
+          if (currentMode === 'EXPLORING') {
+            // Kecepatan waktu sesuai pilihan 1.0x, 2.0x, 4.0x, 8.0x (berlaku untuk waktu, kebun, pekerja, forage, & Play Otomatis)
+            const speedMult = gs.speedMultiplier || 1;
+            const minsDelta = GAME_MINUTES_PER_REAL_SEC * speedMult * dt;
+            sim.accumGameMinutes += minsDelta;
+
+            // Pekerja Kebun otomatis di area_0 (atau berjalan di latar belakang)
+            const autoHarvestPlots: number[] = [];
+            const autoWaterPlots: number[] = [];
+            if (gs.workerPokemonUid) {
+              const plots = gs.gardenPlots;
+              const targetPlotObj = plots[sim.workerPos.targetPlot] ?? plots[0];
+              const plotCenter = getGardenPlotCenter(targetPlotObj.index);
+              const wdx = plotCenter.x - sim.workerPos.x;
+              const wdy = plotCenter.y - sim.workerPos.y;
+              const wdist = Math.hypot(wdx, wdy);
+              if (wdist > 8) {
+                const wStep = 95 * speedMult * dt;
+                sim.workerPos.x += (wdx / wdist) * Math.min(wStep, wdist);
+                sim.workerPos.y += (wdy / wdist) * Math.min(wStep, wdist);
+              } else {
+                sim.workerPos.cooldown -= dt * speedMult;
+                if (sim.workerPos.cooldown <= 0) {
+                  if (targetPlotObj.readyToHarvest) {
+                    autoHarvestPlots.push(targetPlotObj.index);
+                    soundEngine.playHarvest();
+                  } else if (targetPlotObj.berryId && !targetPlotObj.watered) {
+                    autoWaterPlots.push(targetPlotObj.index);
+                  }
+                  // Cari petak berikutnya yang butuh perhatian
+                  const nextActionable = plots.find(
+                    (pl) => pl.index !== targetPlotObj.index && (pl.readyToHarvest || (pl.berryId && !pl.watered))
+                  );
+                  sim.workerPos.targetPlot = nextActionable
+                    ? nextActionable.index
+                    : (targetPlotObj.index + 1) % GARDEN_PLOT_COUNT;
+                  sim.workerPos.cooldown = 0.75;
+                }
+              }
+            }
+
+            // Sinkronisasi waktu & hasil pekerja kebun ~4x per detik
+            if (
+              now - sim.lastTimeSyncAt >= 250 ||
+              autoHarvestPlots.length > 0 ||
+              autoWaterPlots.length > 0
+            ) {
+              if (sim.accumGameMinutes > 0 || autoHarvestPlots.length > 0 || autoWaterPlots.length > 0) {
+                callbacksRef.current.onAdvanceTime(
+                  sim.accumGameMinutes,
+                  autoHarvestPlots.length > 0 ? autoHarvestPlots : undefined,
+                  autoWaterPlots.length > 0 ? autoWaterPlots : undefined
+                );
+                sim.accumGameMinutes = 0;
+              }
+              sim.lastTimeSyncAt = now;
+            }
+
+            if (!modalRef.current) {
+              // Status Play Otomatis & memori navigasi reset bila dimatikan
+              if (!gs.autoPlay) {
+                if (sim.lastAutoStatus !== null) {
+                  sim.lastAutoStatus = null;
+                  callbacksRef.current.onAutoPlayStatusChange(null);
+                }
+                sim.aiStuckAnchor = null;
+                sim.aiStuckCount = 0;
+                sim.aiPath = [];
+                sim.aiPathArea = null;
+                sim.aiPathGoalKey = '';
+                sim.aiPathUpdatedAt = 0;
+                sim.aiWildPassThroughUntil = 0;
+                sim.prevSteer = null;
+              }
+
+              const staticRects = getStaticCollisionRects(activeAreaId);
+              const autoPlayActive = gs.autoPlay && now > sim.manualOverrideUntil;
+
+              // Gerakan Player (Manual WASD / Click-to-Walk / Play Otomatis)
+              let vx = 0;
+              let vy = 0;
+              let activeAutoPlan: AutoPlayPlan | null = null;
+              let activeAutoNavX = 0;
+              let activeAutoNavY = 0;
+              let activeAutoCrossingPortal = false;
+              let activeAutoArrivalThreshold = 0;
+              let passThroughWild = false;
+              let activeTargetForageId: string | undefined = sim.pendingForage?.nodeId;
+              let activeClickArriveDist = 10;
+
+              const manualKeyActive =
+                sim.keys.has('w') ||
+                sim.keys.has('a') ||
+                sim.keys.has('s') ||
+                sim.keys.has('d') ||
+                sim.keys.has('arrowup') ||
+                sim.keys.has('arrowdown') ||
+                sim.keys.has('arrowleft') ||
+                sim.keys.has('arrowright');
+
+              if (manualKeyActive) {
+                sim.clickStuckAnchor = null;
+                sim.clickPath = [];
+                sim.clickPathGoalKey = '';
+                if (sim.keys.has('w') || sim.keys.has('arrowup')) vy -= 1;
+                if (sim.keys.has('s') || sim.keys.has('arrowdown')) vy += 1;
+                if (sim.keys.has('a') || sim.keys.has('arrowleft')) vx -= 1;
+                if (sim.keys.has('d') || sim.keys.has('arrowright')) vx += 1;
+                const len = Math.hypot(vx, vy);
+                const manualSpeed = PLAYER_SPEED * Math.min(speedMult, 4);
+                vx = (vx / len) * manualSpeed;
+                vy = (vy / len) * manualSpeed;
+              } else if (sim.targetX !== null && sim.targetY !== null) {
+                const dx = sim.targetX - sim.px;
+                const dy = sim.targetY - sim.py;
+                const dist = Math.hypot(dx, dy);
+                activeClickArriveDist = sim.pendingBuilding
+                  ? MAX_INTERACTION_DIST_DOOR - 2
+                  : sim.pendingForage
+                    ? 40
+                    : sim.pendingPlot !== null
+                      ? 22
+                      : 10;
+
+                if (dist <= activeClickArriveDist) {
+                  sim.targetX = null;
+                  sim.targetY = null;
+                  sim.clickPath = [];
+                  sim.clickPathGoalKey = '';
+                  sim.clickStuckAnchor = null;
+                  if (sim.pendingBuilding) {
+                    const bId = sim.pendingBuilding;
+                    sim.pendingBuilding = null;
+                    soundEngine.playClick();
+                    callbacksRef.current.onOpenBuilding(bId);
+                  } else if (sim.pendingPlot !== null) {
+                    const pIdx = sim.pendingPlot;
+                    sim.pendingPlot = null;
+                    soundEngine.playClick();
+                    callbacksRef.current.onOpenGardenPlot(pIdx);
+                  } else if (sim.pendingForage) {
+                    const fg = sim.pendingForage;
+                    sim.pendingForage = null;
+                    if ((gs.forageCooldowns[fg.nodeId] || 0) <= 0) {
+                      callbacksRef.current.onForageBerry(fg.nodeId, fg.berryId);
+                    }
+                  }
+                } else {
+                  const clickGoalKey = `${activeAreaId}:${Math.round(sim.targetX)}:${Math.round(sim.targetY)}:${activeTargetForageId || ''}`;
+                  if (sim.clickPathGoalKey !== clickGoalKey || sim.clickPath.length === 0) {
+                    sim.clickPath = findAreaGridPath(
+                      activeAreaId,
+                      sim.px,
+                      sim.py,
+                      sim.targetX,
+                      sim.targetY,
+                      activeTargetForageId
+                    );
+                    sim.clickPathGoalKey = clickGoalKey;
+                  }
+
+                  // Deteksi apabila click-to-walk tertahan lama di penghalang
+                  if (!sim.clickStuckAnchor) {
+                    sim.clickStuckAnchor = { x: sim.px, y: sim.py, at: now };
+                  } else if (now - sim.clickStuckAnchor.at >= 620) {
+                    const progress = Math.hypot(sim.px - sim.clickStuckAnchor.x, sim.py - sim.clickStuckAnchor.y);
+                    if (progress < 5) {
+                      sim.targetX = null;
+                      sim.targetY = null;
+                      sim.pendingBuilding = null;
+                      sim.pendingPlot = null;
+                      sim.pendingForage = null;
+                      sim.clickPath = [];
+                      sim.clickPathGoalKey = '';
+                      sim.clickStuckAnchor = null;
+                    } else {
+                      sim.clickStuckAnchor = { x: sim.px, y: sim.py, at: now };
+                    }
+                  }
+
+                  if (sim.targetX !== null && sim.targetY !== null) {
+                    while (
+                      sim.clickPath.length > 1 &&
+                      Math.hypot(sim.clickPath[0].x - sim.px, sim.clickPath[0].y - sim.py) <= 18
+                    ) {
+                      sim.clickPath.shift();
+                    }
+                    const wp = sim.clickPath[0] ?? { x: sim.targetX, y: sim.targetY };
+                    const wdx = wp.x - sim.px;
+                    const wdy = wp.y - sim.py;
+                    const wdist = Math.hypot(wdx, wdy) || 1;
+                    const clickSpeed = PLAYER_SPEED * Math.min(speedMult, 4);
+                    vx = (wdx / wdist) * clickSpeed;
+                    vy = (wdy / wdist) * clickSpeed;
+                  }
+                }
+              } else if (autoPlayActive) {
+                // AI PLAY OTOMATIS: Grid A* per area + smooth sliding + pass-through Pokemon liar saat terhalang
+                const plan = planAutoPlayStep(gs, activeAreaId, sim.px, sim.py);
+                if (plan.status !== sim.lastAutoStatus) {
+                  sim.lastAutoStatus = plan.status;
+                  callbacksRef.current.onAutoPlayStatusChange(plan.status);
+                }
+
+                let navX = plan.destX;
+                let navY = plan.destY;
+                let crossingPortal = false;
+
+                if (plan.destArea !== activeAreaId) {
+                  const nextPortal = findNextPortalTowards(activeAreaId, plan.destArea);
+                  if (nextPortal) {
+                    navX = nextPortal.x;
+                    navY = nextPortal.y;
+                    crossingPortal = true;
+                  }
+                }
+
+                const distToNav = Math.hypot(navX - sim.px, navY - sim.py);
+                const arrivalThreshold = crossingPortal ? 12 : plan.arrivalRadius;
+
+                activeAutoPlan = plan;
+                activeAutoNavX = navX;
+                activeAutoNavY = navY;
+                activeAutoCrossingPortal = crossingPortal;
+                activeAutoArrivalThreshold = arrivalThreshold;
+                activeTargetForageId = plan.targetForageId;
+
+                if (!crossingPortal && distToNav <= arrivalThreshold) {
+                  sim.aiPath = [];
+                  sim.aiPathGoalKey = '';
+                  sim.aiStuckAnchor = null;
+                  sim.aiStuckCount = 0;
+                  sim.prevSteer = null;
+                  if (plan.onArrive && now > sim.aiActionCooldownUntil) {
+                    sim.aiActionCooldownUntil = now + Math.max(110, 420 / speedMult);
+                    plan.onArrive(callbacksRef.current);
+                  }
+                } else if (distToNav > 2) {
+                  passThroughWild =
+                    now <= sim.aiWildPassThroughUntil ||
+                    now <= sim.encounterCooldownUntil ||
+                    crossingPortal ||
+                    distToNav < 95;
+
+                  const goalKey = `${activeAreaId}:${Math.round(navX)}:${Math.round(navY)}:${plan.targetForageId || ''}:${crossingPortal ? 'P' : 'G'}`;
+                  if (
+                    sim.aiPathArea !== activeAreaId ||
+                    sim.aiPathGoalKey !== goalKey ||
+                    sim.aiPath.length === 0 ||
+                    now - sim.aiPathUpdatedAt >= 550
+                  ) {
+                    sim.aiPath = findAreaGridPath(
+                      activeAreaId,
+                      sim.px,
+                      sim.py,
+                      navX,
+                      navY,
+                      plan.targetForageId
+                    );
+                    sim.aiPathArea = activeAreaId;
+                    sim.aiPathGoalKey = goalKey;
+                    sim.aiPathUpdatedAt = now;
+                  }
+
+                  // Cek progres gerak: jika tertahan oleh rintangan/Pokemon liar, aktifkan pass-through & hitung ulang jalur
+                  const checkInterval = Math.max(180, 360 / Math.min(speedMult, 3));
+                  if (!sim.aiStuckAnchor || sim.aiStuckAnchor.areaId !== activeAreaId) {
+                    sim.aiStuckAnchor = { x: sim.px, y: sim.py, areaId: activeAreaId, at: now };
+                  } else if (now - sim.aiStuckAnchor.at >= checkInterval) {
+                    const moved = Math.hypot(sim.px - sim.aiStuckAnchor.x, sim.py - sim.aiStuckAnchor.y);
+                    if (moved < 10) {
+                      sim.aiStuckCount += 1;
+                      sim.aiWildPassThroughUntil = Math.max(sim.aiWildPassThroughUntil, now + 1500);
+                      passThroughWild = true;
+                      sim.aiPathUpdatedAt = 0;
+                      sim.prevSteer = null;
+
+                      if (sim.aiStuckCount >= 2) {
+                        const safePt = findNearestSafeWorldPoint(
+                          activeAreaId,
+                          sim.px,
+                          sim.py,
+                          plan.targetForageId
+                        );
+                        sim.px = safePt.x;
+                        sim.py = safePt.y;
+                        sim.aiPath = findAreaGridPath(
+                          activeAreaId,
+                          sim.px,
+                          sim.py,
+                          navX,
+                          navY,
+                          plan.targetForageId
+                        );
+                        sim.aiPathArea = activeAreaId;
+                        sim.aiPathGoalKey = goalKey;
+                        sim.aiPathUpdatedAt = now;
+                        sim.aiStuckCount = 0;
+                      }
+                    } else {
+                      sim.aiStuckCount = 0;
+                    }
+                    sim.aiStuckAnchor = { x: sim.px, y: sim.py, areaId: activeAreaId, at: now };
+                  }
+
+                  while (
+                    sim.aiPath.length > 1 &&
+                    Math.hypot(sim.aiPath[0].x - sim.px, sim.aiPath[0].y - sim.py) <= 18
+                  ) {
+                    sim.aiPath.shift();
+                  }
+                  const nextWp = sim.aiPath[0] ?? { x: navX, y: navY };
+
+                  const steeringCircles = getCircleObstacles(
+                    activeAreaId,
+                    gs,
+                    sim.patrols,
+                    sim.workerPos,
+                    !passThroughWild,
+                    { skipWorker: true, ignoreForageId: plan.targetForageId }
+                  );
+
+                  const steer = computeAiSteering(
+                    sim.px,
+                    sim.py,
+                    nextWp.x,
+                    nextWp.y,
+                    area.spawns,
+                    sim.patrols,
+                    staticRects,
+                    steeringCircles,
+                    {
+                      avoidWildWeight: passThroughWild ? 0 : distToNav < 95 ? 0.25 : 1.0,
+                      targetForageId: plan.targetForageId,
+                      prevSteer: sim.prevSteer,
+                      ignoreEdgePenalty: crossingPortal || distToNav < 90,
+                    }
+                  );
+                  sim.prevSteer = { x: steer.nx, y: steer.ny };
+                  const aiSpeed = PLAYER_SPEED * speedMult;
+                  vx = steer.nx * aiSpeed;
+                  vy = steer.ny * aiSpeed;
+                }
+              }
+
+              const includeWildSolid = autoPlayActive
+                ? !passThroughWild
+                : gs.autoPlay || now <= sim.encounterCooldownUntil;
+              let activeCircles = getCircleObstacles(
+                activeAreaId,
+                gs,
+                sim.patrols,
+                sim.workerPos,
+                includeWildSolid,
+                {
+                  skipWorker: autoPlayActive,
+                  ignoreForageId: activeTargetForageId,
+                }
+              );
+
+              sim.isMoving = Math.abs(vx) > 1 || Math.abs(vy) > 1;
+              if (sim.isMoving) {
+                sim.walkTimer += dt * 10 * Math.min(speedMult, 3);
+                soundEngine.playFootstep();
+
+                if (Math.abs(vx) > Math.abs(vy)) {
+                  sim.facing = vx < 0 ? 'left' : 'right';
+                } else {
+                  sim.facing = vy < 0 ? 'up' : 'down';
+                }
+
+                // Sub-stepping aman (maks ~10px per langkah) dengan geser licin & cek kedatangan tiap substep
+                const totalDx = vx * dt;
+                const totalDy = vy * dt;
+                const totalMove = Math.hypot(totalDx, totalDy);
+                const subSteps = Math.max(1, Math.ceil(totalMove / 10));
+                const stepDx = totalDx / subSteps;
+                const stepDy = totalDy / subSteps;
+
+                for (let s = 0; s < subSteps; s++) {
+                  let resolved = resolvePlayerCollisions(
+                    sim.px + stepDx,
+                    sim.py + stepDy,
+                    staticRects,
+                    activeCircles
+                  );
+
+                  // Jika Pokemon liar menjepit Player di jalur sempit saat Auto-Play, otomatis tembus
+                  if (autoPlayActive && resolved.wildBlocked) {
+                    sim.aiWildPassThroughUntil = Math.max(sim.aiWildPassThroughUntil, now + 900);
+                    activeCircles = getCircleObstacles(
+                      activeAreaId,
+                      gs,
+                      sim.patrols,
+                      sim.workerPos,
+                      false,
+                      { skipWorker: true, ignoreForageId: activeTargetForageId }
+                    );
+                    resolved = resolvePlayerCollisions(
+                      sim.px + stepDx,
+                      sim.py + stepDy,
+                      staticRects,
+                      activeCircles
+                    );
+                  }
+
+                  sim.px = resolved.x;
+                  sim.py = resolved.y;
+
+                  // Cek portal di setiap substep agar tidak terlewat di speed 8.0x
+                  if (now > sim.portalCooldownUntil) {
+                    let enteredPortal = false;
+                    for (const portal of area.portals) {
+                      if (Math.hypot(sim.px - portal.x, sim.py - portal.y) <= portal.radius) {
+                        sim.portalCooldownUntil = now + 260;
+                        sim.encounterCooldownUntil = now + 900;
+                        sim.areaId = portal.targetArea;
+                        sim.px = portal.targetX;
+                        sim.py = portal.targetY;
+                        sim.targetX = null;
+                        sim.targetY = null;
+                        sim.pendingBuilding = null;
+                        sim.pendingPlot = null;
+                        sim.pendingForage = null;
+                        sim.prevSteer = null;
+                        sim.aiStuckAnchor = null;
+                        sim.aiStuckCount = 0;
+                        sim.aiPath = [];
+                        sim.aiPathArea = null;
+                        sim.aiPathGoalKey = '';
+                        sim.aiPathUpdatedAt = 0;
+                        sim.aiWildPassThroughUntil = 0;
+                        sim.clickPath = [];
+                        sim.clickPathGoalKey = '';
+                        sim.clickStuckAnchor = null;
+                        sim.portalFlashAlpha = 0;
+                        sim.camAreaId = portal.targetArea;
+                        soundEngine.playPortalChime();
+                        callbacksRef.current.onEnterPortal(portal);
+                        enteredPortal = true;
+                        break;
+                      }
+                    }
+                    if (enteredPortal) break;
+                  }
+
+                  // Cek kedatangan target Auto-Play di tiap substep agar tidak overshoot di speed 4.0x - 8.0x
+                  if (
+                    autoPlayActive &&
+                    activeAutoPlan &&
+                    !activeAutoCrossingPortal &&
+                    Math.hypot(activeAutoNavX - sim.px, activeAutoNavY - sim.py) <= activeAutoArrivalThreshold
+                  ) {
+                    sim.aiPath = [];
+                    sim.aiPathGoalKey = '';
+                    sim.aiStuckAnchor = null;
+                    sim.aiStuckCount = 0;
+                    sim.prevSteer = null;
+                    if (activeAutoPlan.onArrive && now > sim.aiActionCooldownUntil) {
+                      sim.aiActionCooldownUntil = now + Math.max(110, 420 / speedMult);
+                      activeAutoPlan.onArrive(callbacksRef.current);
+                    }
+                    break;
+                  }
+
+                  // Cek kedatangan click-to-walk di tiap substep
+                  if (
+                    !manualKeyActive &&
+                    sim.targetX !== null &&
+                    sim.targetY !== null &&
+                    Math.hypot(sim.targetX - sim.px, sim.targetY - sim.py) <= activeClickArriveDist
+                  ) {
+                    sim.targetX = null;
+                    sim.targetY = null;
+                    sim.clickPath = [];
+                    sim.clickPathGoalKey = '';
+                    sim.clickStuckAnchor = null;
+                    if (sim.pendingBuilding) {
+                      const bId = sim.pendingBuilding;
+                      sim.pendingBuilding = null;
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenBuilding(bId);
+                    } else if (sim.pendingPlot !== null) {
+                      const pIdx = sim.pendingPlot;
+                      sim.pendingPlot = null;
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenGardenPlot(pIdx);
+                    } else if (sim.pendingForage) {
+                      const fg = sim.pendingForage;
+                      sim.pendingForage = null;
+                      if ((gs.forageCooldowns[fg.nodeId] || 0) <= 0) {
+                        callbacksRef.current.onForageBerry(fg.nodeId, fg.berryId);
+                      }
+                    }
+                    break;
+                  }
+                }
+              } else {
+                // Tetap pastikan posisi Player bebas overlap saat rintangan bergerak mendekat
+                const settledCircles = autoPlayActive
+                  ? getCircleObstacles(activeAreaId, gs, sim.patrols, sim.workerPos, false, {
+                      skipWorker: true,
+                      ignoreForageId: activeTargetForageId,
+                    })
+                  : activeCircles;
+                const settled = resolvePlayerCollisions(sim.px, sim.py, staticRects, settledCircles);
+                sim.px = settled.x;
+                sim.py = settled.y;
+              }
+
+              // Cek Portal 2 Arah saat diam atau tepat berada di radius portal
+              if (now > sim.portalCooldownUntil && sim.areaId === activeAreaId) {
+                for (const portal of area.portals) {
+                  if (Math.hypot(sim.px - portal.x, sim.py - portal.y) <= portal.radius) {
+                    sim.portalCooldownUntil = now + 260;
+                    sim.encounterCooldownUntil = now + 900;
+                    sim.areaId = portal.targetArea;
+                    sim.px = portal.targetX;
+                    sim.py = portal.targetY;
+                    sim.targetX = null;
+                    sim.targetY = null;
+                    sim.pendingBuilding = null;
+                    sim.pendingPlot = null;
+                    sim.pendingForage = null;
+                    sim.prevSteer = null;
+                    sim.aiStuckAnchor = null;
+                    sim.aiStuckCount = 0;
+                    sim.aiPath = [];
+                    sim.aiPathArea = null;
+                    sim.aiPathGoalKey = '';
+                    sim.aiPathUpdatedAt = 0;
+                    sim.aiWildPassThroughUntil = 0;
+                    sim.clickPath = [];
+                    sim.clickPathGoalKey = '';
+                    sim.clickStuckAnchor = null;
+                    sim.portalFlashAlpha = 0;
+                    sim.camAreaId = portal.targetArea;
+                    soundEngine.playPortalChime();
+                    callbacksRef.current.onEnterPortal(portal);
+                    break;
+                  }
+                }
+              }
+
+              // Cek Tabrakan dengan Pokémon Liar -> Masuk Battle! (Dihindari saat Play Otomatis aktif)
+              if (!gs.autoPlay && now > sim.encounterCooldownUntil && sim.areaId === activeAreaId) {
+                for (const sp of area.spawns) {
+                  const patrol = sim.patrols.get(sp.spawnId);
+                  if (!patrol) continue;
+                  const species = POKEMON_SPECIES[sp.speciesId];
+                  const hitRadius = Math.min(72, Math.max(28, species.spriteSize * 0.30));
+                  if (Math.hypot(sim.px - patrol.x, sim.py - patrol.y) <= hitRadius) {
+                    sim.encounterCooldownUntil = now + 3200;
+                    sim.keys.clear();
+                    sim.targetX = null;
+                    sim.targetY = null;
+                    sim.pendingForage = null;
+                    sim.clickStuckAnchor = null;
+                    soundEngine.playBattleStart();
+                    callbacksRef.current.onTriggerWildEncounter(sp);
+                    break;
+                  }
+                }
+              }
+
+              // Sinkronisasi posisi ke state parent secara berkala (lebih responsif untuk minimap saat berjalan)
+              const syncInterval = sim.isMoving ? 150 : 400;
+              const justStopped = sim.wasMoving && !sim.isMoving;
+              if (justStopped || now - sim.lastPosSyncAt > syncInterval) {
+                sim.lastSyncedPos = { areaId: sim.areaId, x: sim.px, y: sim.py };
+                callbacksRef.current.onSyncPlayerPos(sim.areaId, sim.px, sim.py);
+                callbacksRef.current.onSyncPlayerMove?.(
+                  sim.areaId,
+                  Math.round(sim.px),
+                  Math.round(sim.py),
+                  sim.facing
+                );
+                sim.lastPosSyncAt = now;
+              }
+              sim.wasMoving = sim.isMoving;
+
+              // Update prompt kedekatan interaktif (bangunan, kebun, atau semak foraging)
+              let promptKey = '';
+              let promptObj: { label: string; action: () => void } | null = null;
+              for (const b of Object.values(BUILDINGS)) {
+                if (b.areaId === activeAreaId && Math.hypot(sim.px - b.doorX, sim.py - b.doorY) <= MAX_INTERACTION_DIST_DOOR) {
+                  promptKey = `b_${b.id}`;
+                  promptObj = {
+                    label: `Masuk ${b.name} (Tekan E / Spasi)`,
+                    action: () => {
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenBuilding(b.id);
+                    },
+                  };
+                  break;
+                }
+              }
+              if (!promptObj && activeAreaId === 'area_0') {
+                const nearPlot = findNearestGardenPlot(sim.px, sim.py, MAX_INTERACTION_DIST_PLOT);
+                if (nearPlot !== null) {
+                  const plot = gs.gardenPlots[nearPlot];
+                  const berryName = plot?.berryId ? BERRY_MAP[plot.berryId]?.name : 'Kosong';
+                  promptKey = `plot_${nearPlot}_${plot?.readyToHarvest ? 1 : 0}`;
+                  promptObj = {
+                    label: plot?.readyToHarvest
+                      ? `Panen ${berryName} Petak #${nearPlot + 1} (E / Klik)`
+                      : `Kelola Petak Kebun #${nearPlot + 1} · ${berryName} (E / Klik)`,
+                    action: () => {
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenGardenPlot(nearPlot);
+                    },
+                  };
+                }
+              }
+              if (!promptObj) {
+                const nearNode = findNearestReadyForageNode(
+                  area.forageNodes,
+                  gs.forageCooldowns,
+                  sim.px,
+                  sim.py,
+                  MAX_INTERACTION_DIST_FORAGE
+                );
+                if (nearNode) {
+                  const berryName = BERRY_MAP[nearNode.berryId]?.name || 'Berry';
+                  promptKey = `fg_${nearNode.id}`;
+                  promptObj = {
+                    label: `Petik ${berryName} Liar (E / Klik)`,
+                    action: () => {
+                      callbacksRef.current.onForageBerry(nearNode.id, nearNode.berryId);
+                    },
+                  };
+                }
+              }
+              if (promptKey !== sim.lastPromptKey) {
+                sim.lastPromptKey = promptKey;
+                callbacksRef.current.onProximityChange(promptObj);
+              }
+            } else {
+              sim.keys.clear();
+            }
+          } else if (currentMode === 'PAUSED') {
+            sim.keys.clear();
+            sim.encounterCooldownUntil = now + 2600;
+          }
+
+          // Hitung skala zoom & posisi kamera (tampilan sebelumnya = 0.75, default bermain = 1.00)
+          const targetScale = currentMode === 'TITLE' ? 1 : (zoomRef.current || 1) / 0.75;
+          sim.renderScale += (targetScale - sim.renderScale) * Math.min(1, dt * 10);
+          const activeScale = currentMode === 'TITLE' ? 1 : sim.renderScale;
+          const worldViewW = viewW / activeScale;
+          const worldViewH = viewH / activeScale;
+
+          if (currentMode === 'TITLE') {
+            const t = now * 0.00018;
+            const maxCamX = Math.max(0, WORLD_WIDTH - worldViewW);
+            const maxCamY = Math.max(0, WORLD_HEIGHT - worldViewH);
+            sim.camX = (Math.sin(t) * 0.5 + 0.5) * maxCamX;
+            sim.camY = (Math.cos(t * 0.85) * 0.5 + 0.5) * maxCamY;
+          } else {
+            const maxCamX = Math.max(0, WORLD_WIDTH - worldViewW);
+            const maxCamY = Math.max(0, WORLD_HEIGHT - worldViewH);
+            const desiredX = clamp(sim.px - worldViewW / 2, 0, maxCamX);
+            const desiredY = clamp(sim.py - worldViewH / 2, 0, maxCamY);
+            if (sim.camAreaId !== sim.areaId) {
+              sim.camX = desiredX;
+              sim.camY = desiredY;
+              sim.camAreaId = sim.areaId;
+            } else {
+              sim.camX = clamp(sim.camX + (desiredX - sim.camX) * Math.min(1, dt * 10), 0, maxCamX);
+              sim.camY = clamp(sim.camY + (desiredY - sim.camY) * Math.min(1, dt * 10), 0, maxCamY);
+            }
+          }
+
+          if (sim.portalFlashAlpha > 0) {
+            sim.portalFlashAlpha = Math.max(0, sim.portalFlashAlpha - dt * 1.8);
+          }
+
+          // =================================================================
+          // RENDER KANVAS 2D
+          // =================================================================
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.clearRect(0, 0, viewW, viewH);
+
+            ctx.fillStyle = '#2B2118';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            // Jika viewport dunia lebih lebar/tinggi dari 3600x2010, posisikan tengah
+            const offsetX = worldViewW > WORLD_WIDTH ? (worldViewW - WORLD_WIDTH) / 2 : -sim.camX;
+            const offsetY = worldViewH > WORLD_HEIGHT ? (worldViewH - WORLD_HEIGHT) / 2 : -sim.camY;
+
+            ctx.save();
+            ctx.scale(activeScale, activeScale);
+            ctx.translate(offsetX, offsetY);
+
+            // 1. Latar Belakang Medan Tileset Per Area & Musim (Cached Offscreen 60fps)
+            const terrainCanvas = getAreaTerrainCanvas(activeAreaId, seasonIdx);
+            if (terrainCanvas) {
+              ctx.drawImage(terrainCanvas, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+            } else {
+              ctx.fillStyle = '#5CA648';
+              ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+            }
+
+            // 1b. Detail Alam, Riak Air Hidup, & Atmosfer Khusus Tiap Scene Area
+            drawAreaSceneDetails(ctx, activeAreaId, now, seasonIdx, gs.minuteOfDay);
+
+            // 2. Marka Aspal & Penunjuk Jalan di Permukaan
+            drawRoadMarkings(ctx, area.roadMarkings);
+
+            // 3. Kebun 32 Petak (8×4, ukuran 0.5×) di Area 00
+            if (activeAreaId === 'area_0') {
+              drawGardenPlots(ctx, gs.gardenPlots, now, gs.seasonIndex);
+            }
+
+            // 4. Portal 2 Arah
+            drawPortals(ctx, area.portals, now);
+
+            // 5. Papan Penunjuk Jalan Fisik
+            drawSignposts(ctx, area.signposts);
+
+            // 6. Click-to-Walk Garis Pandu & Ripple
+            if (currentMode === 'EXPLORING') {
+              if (sim.ripple) {
+                const age = Math.max(0, Math.min(1, (now - sim.ripple.startedAt) / 650));
+                if (age < 1 && now >= sim.ripple.startedAt) {
+                  ctx.save();
+                  ctx.strokeStyle = `rgba(255, 244, 214, ${1 - age})`;
+                  ctx.lineWidth = 2.5;
+                  ctx.beginPath();
+                  ctx.arc(sim.ripple.x, sim.ripple.y, Math.max(0.1, 8 + age * 26), 0, Math.PI * 2);
+                  ctx.stroke();
+                  ctx.restore();
+                } else if (age >= 1) {
+                  sim.ripple = null;
+                }
+              }
+
+              if (sim.targetX !== null && sim.targetY !== null) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 247, 224, 0.85)';
+                ctx.lineWidth = 2.5;
+                ctx.setLineDash([7, 6]);
+                ctx.beginPath();
+                ctx.moveTo(sim.px, sim.py + 8);
+                ctx.lineTo(sim.targetX, sim.targetY);
+                ctx.stroke();
+
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#F59E0B';
+                ctx.beginPath();
+                ctx.arc(sim.targetX, sim.targetY, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+              }
+            }
+
+            // 7. Entitas Y-Sorted (Bangunan, Semak Berry Liar, Pokémon Liar, Pekerja Kebun, Player)
+            type RenderItem = { sortY: number; draw: () => void };
+            const renderQueue: RenderItem[] = [];
+
+            for (const b of Object.values(BUILDINGS)) {
+              if (b.areaId === activeAreaId) {
+                renderQueue.push({
+                  sortY: b.y + b.height - 12,
+                  draw: () => drawBuilding(ctx, b, now, isEveningOrNight(gs.minuteOfDay)),
+                });
+              }
+            }
+
+            // Properti Alam, Tebing, Pohon, Kolam & Bangunan Pendukung dari Tileset (Y-Sorted)
+            const eveningNight = isEveningOrNight(gs.minuteOfDay);
+            for (const prop of getAreaSceneProps(activeAreaId)) {
+              renderQueue.push({
+                sortY: prop.y + prop.h - 10 + (prop.sortYOffset ?? 0),
+                draw: () => drawTilesetProp(ctx, prop, eveningNight),
+              });
+            }
+
+            // Semak Berry Liar (Foraging) di semua area
+            for (const fn of area.forageNodes) {
+              const remCooldown = gs.forageCooldowns[fn.id] || 0;
+              renderQueue.push({
+                sortY: fn.y + 8,
+                draw: () => drawForageBush(ctx, fn, remCooldown, now, seasonIdx),
+              });
+            }
+
+            // Pekerja Kebun di Area 00
+            if (activeAreaId === 'area_0' && gs.workerPokemonUid) {
+              const workerPoke =
+                gs.team.find((p) => p.uid === gs.workerPokemonUid) ||
+                gs.storage.find((p) => p.uid === gs.workerPokemonUid);
+              if (workerPoke) {
+                renderQueue.push({
+                  sortY: sim.workerPos.y + 10,
+                  draw: () => drawWorkerPokemon(ctx, workerPoke.speciesId, sim.workerPos.x, sim.workerPos.y, now),
+                });
+              }
+            }
+
+            // Pokémon Liar berpatroli
+            for (const sp of area.spawns) {
+              const patrol = sim.patrols.get(sp.spawnId);
+              if (!patrol) continue;
+              const species = POKEMON_SPECIES[sp.speciesId];
+              renderQueue.push({
+                sortY: patrol.y + (species?.spriteSize ?? 64) * 0.30,
+                draw: () => drawWildPokemon(ctx, sp, patrol, now),
+              });
+            }
+
+            // Pemain Online lain di area aktif (interpolasi posisi & animasi langkah 4 arah)
+            if (currentMode !== 'TITLE') {
+              const activeOnlineUids = new Set<string>();
+              for (const op of onlinePlayersRef.current) {
+                if (op.areaId !== activeAreaId) continue;
+                activeOnlineUids.add(op.uid);
+                let st = sim.onlineStates.get(op.uid);
+                if (!st) {
+                  st = {
+                    x: op.x,
+                    y: op.y,
+                    facing: op.facing || 'down',
+                    walkTimer: 0,
+                    movingUntil: 0,
+                  };
+                  sim.onlineStates.set(op.uid, st);
+                } else {
+                  const dist = Math.hypot(op.x - st.x, op.y - st.y);
+                  if (dist > 140) {
+                    st.x = op.x;
+                    st.y = op.y;
+                  } else if (dist > 0.8) {
+                    const blend = Math.min(1, dt * 14);
+                    st.x += (op.x - st.x) * blend;
+                    st.y += (op.y - st.y) * blend;
+                    st.movingUntil = now + 200;
+                  }
+                  st.facing = op.facing || st.facing;
+                }
+                const onlineMoving = now < st.movingUntil;
+                if (onlineMoving) {
+                  st.walkTimer += dt * 10;
+                }
+                const snapX = st.x;
+                const snapY = st.y;
+                const snapFacing = st.facing;
+                const snapWalk = st.walkTimer;
+                renderQueue.push({
+                  sortY: snapY,
+                  draw: () =>
+                    drawOnlineTrainer(
+                      ctx,
+                      op,
+                      snapX,
+                      snapY,
+                      snapFacing,
+                      onlineMoving,
+                      snapWalk,
+                      now
+                    ),
+                });
+              }
+              for (const uid of sim.onlineStates.keys()) {
+                if (!activeOnlineUids.has(uid)) {
+                  sim.onlineStates.delete(uid);
+                }
+              }
+            }
+
+            // Karakter Player (Ash / Misty / Brock 4 arah dengan tinggi sama)
+            if (currentMode !== 'TITLE') {
+              renderQueue.push({
+                sortY: sim.py,
+                draw: () =>
+                  drawTrainerCharacter(
+                    ctx,
+                    sim.px,
+                    sim.py,
+                    sim.facing,
+                    sim.isMoving,
+                    sim.walkTimer,
+                    gs.playerName,
+                    gs.characterId || 'ash'
+                  ),
+              });
+            }
+
+            renderQueue.sort((a, b) => a.sortY - b.sortY);
+            for (const item of renderQueue) item.draw();
+
+            // 8. Partikel Cuaca Musiman (Semi, Panas, Gugur, Salju)
+            drawSeasonParticles(ctx, sim.particles, seasonIdx);
+
+            // 9. Pencahayaan Pagi / Senja / Malam
+            drawDayNightOverlay(ctx, gs.minuteOfDay);
+
+            ctx.restore();
+
+            // Flash perpindahan portal
+            if (sim.portalFlashAlpha > 0) {
+              ctx.fillStyle = `rgba(247, 241, 227, ${sim.portalFlashAlpha})`;
+              ctx.fillRect(0, 0, viewW, viewH);
+            }
+
+            ctx.restore();
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (modeRef.current !== 'EXPLORING' || modalRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const viewW = rect.width;
+    const viewH = rect.height;
+    const sim = simRef.current;
+
+    const activeScale = sim.renderScale || 1;
+    const worldViewW = viewW / activeScale;
+    const worldViewH = viewH / activeScale;
+
+    const offsetX = worldViewW > WORLD_WIDTH ? (worldViewW - WORLD_WIDTH) / 2 : -sim.camX;
+    const offsetY = worldViewH > WORLD_HEIGHT ? (worldViewH - WORLD_HEIGHT) / 2 : -sim.camY;
+
+    const worldX = clamp((e.clientX - rect.left) / activeScale - offsetX, 24, WORLD_WIDTH - 24);
+    const worldY = clamp((e.clientY - rect.top) / activeScale - offsetY, 28, WORLD_HEIGHT - 24);
+
+    // Cek klik langsung pada pemain online lain di area aktif untuk duel PvP (hitbox 1.5x)
+    for (const op of onlinePlayersRef.current) {
+      if (op.areaId !== sim.areaId) continue;
+      const st = sim.onlineStates.get(op.uid);
+      const px = st ? st.x : op.x;
+      const py = st ? st.y : op.y;
+      if (Math.abs(worldX - px) <= 30 && worldY >= py - 68 && worldY <= py + 30) {
+        soundEngine.playClick();
+        callbacksRef.current.onClickOnlinePlayer?.(op);
+        return;
+      }
+    }
+
+    // Cek klik langsung pada bangunan di area aktif
+    for (const b of Object.values(BUILDINGS)) {
+      if (
+        b.areaId === sim.areaId &&
+        worldX >= b.x &&
+        worldX <= b.x + b.width &&
+        worldY >= b.y &&
+        worldY <= b.y + b.height + 36
+      ) {
+        if (Math.hypot(sim.px - b.doorX, sim.py - b.doorY) <= MAX_INTERACTION_DIST_DOOR) {
+          soundEngine.playClick();
+          callbacksRef.current.onOpenBuilding(b.id);
+          return;
+        }
+        sim.targetX = b.doorX;
+        sim.targetY = b.doorY;
+        sim.pendingBuilding = b.id;
+        sim.pendingPlot = null;
+        sim.pendingForage = null;
+        sim.clickPath = [];
+        sim.clickPathGoalKey = '';
+        sim.clickStuckAnchor = null;
+        sim.manualOverrideUntil = performance.now() + 1800;
+        sim.ripple = { x: b.doorX, y: b.doorY, startedAt: performance.now() };
+        return;
+      }
+    }
+
+    // Cek klik langsung pada petak kebun di area_0
+    if (sim.areaId === 'area_0') {
+      const clickedPlot = hitTestGardenPlot(worldX, worldY);
+      if (clickedPlot !== null) {
+        const center = getGardenPlotCenter(clickedPlot);
+        if (Math.hypot(sim.px - center.x, sim.py - center.y) <= MAX_INTERACTION_DIST_PLOT) {
+          soundEngine.playClick();
+          callbacksRef.current.onOpenGardenPlot(clickedPlot);
+          return;
+        }
+        sim.targetX = center.x;
+        sim.targetY = center.y;
+        sim.pendingPlot = clickedPlot;
+        sim.pendingBuilding = null;
+        sim.pendingForage = null;
+        sim.clickPath = [];
+        sim.clickPathGoalKey = '';
+        sim.clickStuckAnchor = null;
+        sim.manualOverrideUntil = performance.now() + 1800;
+        sim.ripple = { x: center.x, y: center.y, startedAt: performance.now() };
+        return;
+      }
+    }
+
+    // Cek klik langsung pada semak Berry liar di area aktif
+    const activeArea = AREAS[sim.areaId];
+    const clickedNode = hitTestForageNode(
+      activeArea.forageNodes,
+      stateRef.current.forageCooldowns,
+      worldX,
+      worldY
+    );
+    if (clickedNode) {
+      if (Math.hypot(sim.px - clickedNode.x, sim.py - clickedNode.y) <= MAX_INTERACTION_DIST_FORAGE) {
+        callbacksRef.current.onForageBerry(clickedNode.id, clickedNode.berryId);
+        return;
+      }
+      sim.targetX = clickedNode.x;
+      sim.targetY = clickedNode.y;
+      sim.pendingForage = { nodeId: clickedNode.id, berryId: clickedNode.berryId };
+      sim.pendingBuilding = null;
+      sim.pendingPlot = null;
+      sim.clickPath = [];
+      sim.clickPathGoalKey = '';
+      sim.clickStuckAnchor = null;
+      sim.manualOverrideUntil = performance.now() + 1800;
+      sim.ripple = { x: clickedNode.x, y: clickedNode.y, startedAt: performance.now() };
+      return;
+    }
+
+    // Click-to-walk biasa (proyeksikan titik tujuan agar di luar obyek padat)
+    const staticRects = getStaticCollisionRects(sim.areaId);
+    const safeCircles = getCircleObstacles(
+      sim.areaId,
+      stateRef.current,
+      sim.patrols,
+      sim.workerPos,
+      false
+    );
+    const safeTarget = resolvePlayerCollisions(worldX, worldY, staticRects, safeCircles);
+
+    sim.pendingBuilding = null;
+    sim.pendingPlot = null;
+    sim.pendingForage = null;
+    sim.clickPath = [];
+    sim.clickPathGoalKey = '';
+    sim.clickStuckAnchor = null;
+    sim.manualOverrideUntil = performance.now() + 1800;
+    sim.targetX = safeTarget.x;
+    sim.targetY = safeTarget.y;
+    sim.ripple = { x: safeTarget.x, y: safeTarget.y, startedAt: performance.now() };
+  };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      onPointerDown={handleCanvasPointerDown}
+      className="block w-full h-full cursor-pointer touch-none select-none"
+    />
+  );
+};
+
+// =============================================================================
+// HELPER GEOMETRI, KEBUN & RENDER KANVAS
+// =============================================================================
+
+function getGardenPlotRect(index: number) {
+  const col = index % GARDEN_ORIGIN.cols;
+  const row = Math.floor(index / GARDEN_ORIGIN.cols);
+  const x = GARDEN_ORIGIN.x + col * (GARDEN_ORIGIN.cellW + GARDEN_ORIGIN.gap);
+  const y = GARDEN_ORIGIN.y + row * (GARDEN_ORIGIN.cellH + GARDEN_ORIGIN.gap);
+  return { x, y, w: GARDEN_ORIGIN.cellW, h: GARDEN_ORIGIN.cellH };
+}
+
+function getGardenPlotCenter(index: number) {
+  const r = getGardenPlotRect(index);
+  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+}
+
+function hitTestGardenPlot(wx: number, wy: number): number | null {
+  for (let i = 0; i < GARDEN_PLOT_COUNT; i++) {
+    const r = getGardenPlotRect(i);
+    if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+      return i;
+    }
+  }
+  return null;
+}
+
+function findNearestGardenPlot(px: number, py: number, maxDist: number): number | null {
+  let best: number | null = null;
+  let bestD = maxDist;
+  for (let i = 0; i < GARDEN_PLOT_COUNT; i++) {
+    const c = getGardenPlotCenter(i);
+    const d = Math.hypot(px - c.x, py - c.y);
+    if (d <= bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function findNearestReadyForageNode(
+  nodes: ForageNodeDef[],
+  cooldowns: Record<string, number>,
+  px: number,
+  py: number,
+  maxDist: number
+): ForageNodeDef | null {
+  let best: ForageNodeDef | null = null;
+  let bestD = maxDist;
+  for (const n of nodes) {
+    if ((cooldowns[n.id] || 0) > 0) continue;
+    const d = Math.hypot(px - n.x, py - n.y);
+    if (d <= bestD) {
+      bestD = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
+function hitTestForageNode(
+  nodes: ForageNodeDef[],
+  cooldowns: Record<string, number>,
+  wx: number,
+  wy: number
+): ForageNodeDef | null {
+  for (const n of nodes) {
+    if ((cooldowns[n.id] || 0) > 0) continue;
+    if (Math.hypot(wx - n.x, wy - n.y) <= 28) {
+      return n;
+    }
+  }
+  return null;
+}
+
+function getSellableBerryCount(gs: GameStateData): number {
+  let count = 0;
+  for (const [id, v] of Object.entries(gs.homeInventory)) {
+    const qty = v || 0;
+    if (qty <= 0) continue;
+    const b = BERRY_MAP[id];
+    if (!b || b.category === 'spesial' || b.summonOnly) continue;
+    count += qty;
+  }
+  // Sisakan maksimal 3 Berry pemulih (oran/sitrus) di Tas untuk pertarungan; Berry Max tidak dijual otomatis
+  let healReserveLeft = 3;
+  for (const [id, qty] of Object.entries(gs.bag.berries)) {
+    if (!qty || qty <= 0) continue;
+    const b = BERRY_MAP[id];
+    if (!b || b.category === 'spesial' || b.summonOnly) continue;
+    if ((id === 'oran' || id === 'sitrus') && healReserveLeft > 0) {
+      const keep = Math.min(qty, healReserveLeft);
+      healReserveLeft -= keep;
+      count += qty - keep;
+    } else {
+      count += qty;
+    }
+  }
+  return count;
+}
+
+interface AutoPlayPlan {
+  status: string;
+  destArea: AreaId;
+  destX: number;
+  destY: number;
+  arrivalRadius: number;
+  targetForageId?: string;
+  onArrive?: (cbs: {
+    onForageBerry: (nodeId: string, berryId: string) => void;
+    onAutoPlayAction: (action: AutoPlayAction) => void;
+  }) => void;
+}
+
+function planAutoPlayStep(
+  gs: GameStateData,
+  activeAreaId: AreaId,
+  px: number,
+  py: number
+): AutoPlayPlan {
+  const readyPlot = gs.gardenPlots.find((p) => p.readyToHarvest && p.berryId);
+  const unwateredPlot = gs.gardenPlots.find((p) => p.berryId && !p.readyToHarvest && !p.watered);
+  const emptyPlot = gs.gardenPlots.find((p) => !p.berryId);
+  const totalSeeds = Object.values(gs.bag.seeds).reduce((sum, n) => sum + (n || 0), 0);
+  const sellableCount = getSellableBerryCount(gs);
+
+  // 1. Tugas Kebun 32 Petak di Area 00 (Panen -> Siram -> Tanam)
+  if (readyPlot) {
+    const center = getGardenPlotCenter(readyPlot.index);
+    const berryName = BERRY_MAP[readyPlot.berryId!]?.name || 'Berry';
+    return {
+      status: `Panen ${berryName} · Petak #${readyPlot.index + 1}`,
+      destArea: 'area_0',
+      destX: center.x,
+      destY: center.y,
+      arrivalRadius: 30,
+      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'HARVEST', plotIndex: readyPlot.index }),
+    };
+  }
+
+  if (unwateredPlot) {
+    const center = getGardenPlotCenter(unwateredPlot.index);
+    return {
+      status: `Siram tanaman · Petak #${unwateredPlot.index + 1}`,
+      destArea: 'area_0',
+      destX: center.x,
+      destY: center.y,
+      arrivalRadius: 30,
+      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'WATER', plotIndex: unwateredPlot.index }),
+    };
+  }
+
+  if (emptyPlot && totalSeeds > 0) {
+    const center = getGardenPlotCenter(emptyPlot.index);
+    return {
+      status: `Tanam bibit · Petak #${emptyPlot.index + 1}`,
+      destArea: 'area_0',
+      destX: center.x,
+      destY: center.y,
+      arrivalRadius: 30,
+      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'PLANT', plotIndex: emptyPlot.index }),
+    };
+  }
+
+  // 2. Beli bibit musiman di Poke Market (Area 1A) jika masih ada petak kosong / stok bibit tipis
+  if ((emptyPlot || totalSeeds < 6) && totalSeeds < GARDEN_PLOT_COUNT && gs.coins >= 12) {
+    const market = BUILDINGS.poke_market;
+    return {
+      status: 'Ke Poke Market beli bibit musiman',
+      destArea: 'area_1',
+      destX: market.doorX,
+      destY: market.doorY,
+      arrivalRadius: 58,
+      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'BUY_SEEDS' }),
+    };
+  }
+
+  // 3. Jual hasil panen & foraging di Poke Center & Mart (Area 1B)
+  if (sellableCount >= 6) {
+    const mart = BUILDINGS.poke_center_mart;
+    return {
+      status: `Ke Poke Mart jual ${sellableCount} Berry`,
+      destArea: 'area_1b',
+      destX: mart.doorX,
+      destY: mart.doorY,
+      arrivalRadius: 58,
+      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'SELL_BERRIES' }),
+    };
+  }
+
+  // 4. Foraging Berry liar di seluruh 7 area
+  let bestNode: ForageNodeDef | null = null;
+  let bestScore = Infinity;
+  for (const areaObj of Object.values(AREAS)) {
+    const hopDist = getAreaHopDistance(activeAreaId, areaObj.id);
+    for (const node of areaObj.forageNodes) {
+      if ((gs.forageCooldowns[node.id] || 0) > 0) continue;
+      const localDist =
+        areaObj.id === activeAreaId ? Math.hypot(node.x - px, node.y - py) : Math.hypot(node.x - 1800, node.y - 1005) * 0.2;
+      const score = hopDist * 4000 + localDist;
+      if (score < bestScore) {
+        bestScore = score;
+        bestNode = node;
+      }
+    }
+  }
+
+  if (bestNode) {
+    const targetNode = bestNode;
+    const berryName = BERRY_MAP[targetNode.berryId]?.name || 'Berry';
+    return {
+      status: `Foraging ${berryName} · Area ${AREAS[targetNode.areaId].code}`,
+      destArea: targetNode.areaId,
+      destX: targetNode.x,
+      destY: targetNode.y,
+      arrivalRadius: 40,
+      targetForageId: targetNode.id,
+      onArrive: (cbs) => cbs.onForageBerry(targetNode.id, targetNode.berryId),
+    };
+  }
+
+  // 5. Jika semua kebun sudah beres & tidak ada semak siap petik, jual sisa Berry >= 2 atau tunggu di Area 00
+  if (sellableCount >= 2) {
+    const mart = BUILDINGS.poke_center_mart;
+    return {
+      status: `Jual sisa ${sellableCount} Berry di Poke Mart`,
+      destArea: 'area_1b',
+      destX: mart.doorX,
+      destY: mart.doorY,
+      arrivalRadius: 58,
+      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'SELL_BERRIES' }),
+    };
+  }
+
+  return {
+    status: 'Menunggu kebun & semak Berry bertumbuh',
+    destArea: 'area_0',
+    destX: 2350,
+    destY: 940,
+    arrivalRadius: 40,
+  };
+}
+
+function isEveningOrNight(minuteOfDay: number): boolean {
+  return minuteOfDay >= 1050 || minuteOfDay < 360; // >= 17:30 atau < 06:00
+}
+
+function getDirectionArrowInfo(directionHint: string): { angle: number; symbol: string } {
+  const hint = directionHint.toLowerCase();
+  if (hint.includes('utara')) return { angle: -Math.PI / 2, symbol: '↑' };
+  if (hint.includes('selatan')) return { angle: Math.PI / 2, symbol: '↓' };
+  if (hint.includes('timur')) return { angle: 0, symbol: '→' };
+  return { angle: Math.PI, symbol: '←' };
+}
+
+function drawRoadMarkings(
+  ctx: CanvasRenderingContext2D,
+  markings: AreaId extends never ? never : typeof AREAS['area_0']['roadMarkings']
+) {
+  for (const m of markings) {
+    ctx.save();
+    const dx = m.x2 - m.x1;
+    const dy = m.y2 - m.y1;
+    const ang = Math.atan2(dy, dx);
+    const len = Math.hypot(dx, dy);
+
+    ctx.strokeStyle = 'rgba(255, 248, 225, 0.78)';
+    ctx.lineWidth = 6;
+    ctx.setLineDash([28, 22]);
+    ctx.beginPath();
+    ctx.moveTo(m.x1, m.y1);
+    ctx.lineTo(m.x2, m.y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Chevron arah di sepanjang jalur jalan
+    const chevronCount = Math.max(2, Math.floor(len / 120));
+    for (let i = 1; i <= chevronCount; i++) {
+      const t = i / (chevronCount + 0.5);
+      const cx = m.x1 + dx * t;
+      const cy = m.y1 + dy * t;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.92)';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-10, -10);
+      ctx.lineTo(5, 0);
+      ctx.lineTo(-10, 10);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Kepala anak panah tegas di ujung jalan menuju portal
+    ctx.save();
+    ctx.translate(m.x2, m.y2);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#FDE68A';
+    ctx.strokeStyle = 'rgba(74, 55, 40, 0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(15, 0);
+    ctx.lineTo(-13, -13);
+    ctx.lineTo(-7, 0);
+    ctx.lineTo(-13, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (m.label) {
+      const mx = (m.x1 + m.x2) / 2;
+      const my = (m.y1 + m.y2) / 2;
+      const arrowGlyph =
+        Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? '→' : '←') : dy >= 0 ? '↓' : '↑';
+      const labelText = `${arrowGlyph} ${m.label}`;
+      ctx.font = '700 13.5px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const padW = ctx.measureText(labelText).width + 22;
+      ctx.fillStyle = 'rgba(42, 36, 30, 0.80)';
+      roundRect(ctx, mx - padW / 2, my - 14, padW, 28, 7);
+      ctx.fill();
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fillText(labelText, mx, my);
+    }
+    ctx.restore();
+  }
+}
+
+function drawAreaSceneDetails(
+  ctx: CanvasRenderingContext2D,
+  areaId: AreaId,
+  now: number,
+  seasonIndex: number,
+  minuteOfDay: number
+) {
+  ctx.save();
+  const nightMode = isEveningOrNight(minuteOfDay);
+
+  // 1. Detail Khusus Area 00: Kunang-kunang Malam & Lentera Desa
+  if (areaId === 'area_0') {
+    const lanterns = [
+      { x: 1560, y: 510 },
+      { x: 1890, y: 510 },
+      { x: 1110, y: 790 },
+      { x: 1560, y: 790 },
+    ];
+    drawWarmLanterns(ctx, lanterns, nightMode, now);
+
+    // Kunang-kunang saat malam/senja di Desa Permulaan
+    if (nightMode) {
+      for (let f = 0; f < 16; f++) {
+        const fx = 200 + ((f * 187) % (WORLD_WIDTH - 400)) + Math.sin(now * 0.0018 + f) * 28;
+        const fy = 150 + ((f * 211) % (WORLD_HEIGHT - 300)) + Math.cos(now * 0.0022 + f * 1.4) * 22;
+        const pulse = 0.35 + 0.65 * Math.abs(Math.sin(now * 0.004 + f * 2));
+        ctx.fillStyle = `rgba(253, 224, 71, ${pulse})`;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 2. Area 1A & 1B memakai lampu jalan tileset-2 & tileset-3 dengan pendar malam otomatis
+  // 3. Detail Khusus Area 3A (Pelabuhan): Lentera Pelabuhan
+  if (areaId === 'area_3') {
+    drawWarmLanterns(ctx, [{ x: 860, y: 550 }, { x: 1060, y: 550 }], nightMode, now);
+  }
+
+  // 4. Detail Khusus Area 3B (Benteng Dimensi Sinnoh): Cincin Altar & Pecahan Cahaya Dimensi di Pusat Bos
+  if (areaId === 'area_3b') {
+    const ax = 1193;
+    const ay = 672;
+    const rot1 = now * 0.0005;
+    const rot2 = -now * 0.0008;
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(rot1);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([24, 16]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 260, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(rot2);
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.48)';
+    ctx.lineWidth = 2.8;
+    ctx.setLineDash([14, 14]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 180, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Pecahan cahaya dimensi melayang mengelilingi trio Sinnoh
+    for (let d = 0; d < 16; d++) {
+      const ang = now * 0.0009 + (d * Math.PI * 2) / 16;
+      const rad = 210 + Math.sin(now * 0.002 + d) * 45;
+      const dx = ax + Math.cos(ang) * rad;
+      const dy = ay + Math.sin(ang) * rad * 0.65;
+      ctx.fillStyle = d % 2 === 0 ? 'rgba(253, 224, 71, 0.7)' : 'rgba(167, 139, 250, 0.75)';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawWarmLanterns(
+  ctx: CanvasRenderingContext2D,
+  lamps: Array<{ x: number; y: number }>,
+  nightMode: boolean,
+  now: number
+) {
+  for (let i = 0; i < lamps.length; i++) {
+    const l = lamps[i];
+    // Tiang lentera
+    ctx.fillStyle = '#4A3728';
+    ctx.fillRect(l.x - 4, l.y - 38, 8, 38);
+    ctx.fillStyle = nightMode ? '#FEF08A' : '#FDE68A';
+    ctx.beginPath();
+    ctx.arc(l.x, l.y - 42, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (nightMode) {
+      const flicker = Math.max(6, 58 + Math.sin(now * 0.006 + i) * 7);
+      const glow = ctx.createRadialGradient(l.x, l.y - 42, 5, l.x, l.y - 42, flicker);
+      glow.addColorStop(0, 'rgba(253, 224, 71, 0.52)');
+      glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(l.x, l.y - 42, flicker, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function drawGardenPlots(
+  ctx: CanvasRenderingContext2D,
+  plots: GardenPlot[],
+  now: number,
+  seasonIndex: number
+) {
+  const totalW =
+    GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW + (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap + 16;
+  const totalH =
+    GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap + 28;
+
+  ctx.save();
+  // Pagar kayu area kebun 32 petak
+  ctx.fillStyle = 'rgba(92, 64, 40, 0.9)';
+  roundRect(ctx, GARDEN_ORIGIN.x - 10, GARDEN_ORIGIN.y - 22, totalW, totalH, 9);
+  ctx.fill();
+
+  ctx.fillStyle = '#E8D8B9';
+  roundRect(ctx, GARDEN_ORIGIN.x - 7, GARDEN_ORIGIN.y - 19, totalW - 6, totalH - 6, 7);
+  ctx.fill();
+
+  ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = '#4A3728';
+  ctx.textAlign = 'left';
+  ctx.fillText('Kebun 32 Petak (8×4)', GARDEN_ORIGIN.x, GARDEN_ORIGIN.y - 6.5);
+
+  for (let i = 0; i < GARDEN_PLOT_COUNT; i++) {
+    const plot = plots[i];
+    const r = getGardenPlotRect(i);
+
+    // Tanah kering vs disiram
+    ctx.fillStyle = plot?.watered ? '#6B4423' : '#9C6B3F';
+    roundRect(ctx, r.x, r.y, r.w, r.h, 4);
+    ctx.fill();
+
+    ctx.strokeStyle = plot?.readyToHarvest ? '#2F855A' : '#5B3A1E';
+    ctx.lineWidth = plot?.readyToHarvest ? 1.8 : 1;
+    ctx.stroke();
+
+    // Garis alur tanah proporsional ukuran 0.5×
+    ctx.strokeStyle = 'rgba(42, 24, 10, 0.28)';
+    ctx.lineWidth = 0.9;
+    for (let g = 8; g < r.h - 4; g += 7) {
+      ctx.beginPath();
+      ctx.moveTo(r.x + 4, r.y + g);
+      ctx.lineTo(r.x + r.w - 4, r.y + g);
+      ctx.stroke();
+    }
+
+    if (plot?.berryId) {
+      const berry = BERRY_MAP[plot.berryId];
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2 - 2.5;
+
+      if (plot.readyToHarvest) {
+        const bounce = Math.sin(now * 0.005 + i) * 1.2;
+        ctx.fillStyle = '#2F855A';
+        ctx.beginPath();
+        ctx.arc(cx, cy + bounce, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#38A169';
+        ctx.beginPath();
+        ctx.arc(cx - 3, cy - 1.5 + bounce, 4.2, 0, Math.PI * 2);
+        ctx.arc(cx + 3, cy - 1.2 + bounce, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3 Buah Berry berkilau
+        [
+          { dx: -2.8, dy: 0.8, useDual: false },
+          { dx: 2.8, dy: 1.1, useDual: true },
+          { dx: 0, dy: -2.8, useDual: false },
+        ].forEach((bOff) => {
+          ctx.fillStyle =
+            bOff.useDual && berry?.dualColor ? berry.dualColor : berry?.color || '#D94E41';
+          ctx.beginPath();
+          ctx.arc(cx + bOff.dx, cy + bOff.dy + bounce, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.beginPath();
+          ctx.arc(cx + bOff.dx - 0.6, cy + bOff.dy + bounce - 0.6, 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.font = '700 9.75px "DM Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText('PANEN', cx, r.y + r.h - 2);
+      } else if (plot.progress >= 45) {
+        ctx.fillStyle = '#38A169';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 0.5, 6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#68D391';
+        ctx.beginPath();
+        ctx.ellipse(cx - 3, cy + 0.5, 3.2, 2.0, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(cx + 3, cy + 0.5, 3.2, 2.0, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Indikator butuh air
+      if (!plot.watered && !plot.readyToHarvest) {
+        ctx.fillStyle = '#60A5FA';
+        ctx.beginPath();
+        ctx.arc(r.x + r.w - 5, r.y + 5, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Petak kosong bersih tanpa keterangan angka
+    }
+
+    // Nuansa musim salju tipis di tepi petak
+    if (seasonIndex === 3) {
+      ctx.fillStyle = 'rgba(235, 248, 255, 0.25)';
+      roundRect(ctx, r.x, r.y, r.w, 3, 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawForageBush(
+  ctx: CanvasRenderingContext2D,
+  node: ForageNodeDef,
+  remCooldown: number,
+  now: number,
+  seasonIndex: number
+) {
+  const ready = remCooldown <= 0;
+  const berry = BERRY_MAP[node.berryId];
+  const berryColor = berry?.color || '#D94E41';
+  const leafDark = seasonIndex === 3 ? '#3B7A6C' : seasonIndex === 2 ? '#9A5B25' : '#276749';
+  const leafMid = seasonIndex === 3 ? '#5AA392' : seasonIndex === 2 ? '#C0712B' : '#2F855A';
+  const leafBright = seasonIndex === 3 ? '#7EC4B4' : seasonIndex === 2 ? '#D98A3A' : '#48BB78';
+
+  ctx.save();
+  // Bayangan semak
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(node.x, node.y + 12, ready ? 21 : 15, ready ? 8 : 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const scale = ready ? 1 : 0.72;
+  const bob = ready ? Math.sin(now * 0.0045 + node.x * 0.03) * 1.6 : 0;
+
+  ctx.translate(node.x, node.y + bob);
+  ctx.scale(scale, scale);
+
+  // Rumpun semak hijau/musiman
+  ctx.fillStyle = leafDark;
+  ctx.beginPath();
+  ctx.arc(0, 0, 17, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = leafMid;
+  ctx.beginPath();
+  ctx.arc(-9, -3, 11, 0, Math.PI * 2);
+  ctx.arc(9, -2, 11, 0, Math.PI * 2);
+  ctx.arc(0, -8, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = leafBright;
+  ctx.beginPath();
+  ctx.arc(-4, -9, 6.5, 0, Math.PI * 2);
+  ctx.arc(5, -7, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (ready) {
+    // 3 Buah Berry liar matang
+    const offsets = [
+      { dx: -7, dy: 1 },
+      { dx: 7, dy: 2 },
+      { dx: 0, dy: -7 },
+    ];
+    for (const off of offsets) {
+      ctx.fillStyle = berryColor;
+      ctx.beginPath();
+      ctx.arc(off.dx, off.dy, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(off.dx - 1.4, off.dy - 1.4, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Tag nama Berry di bawah semak (1.5×)
+    const label = berry?.name || 'Berry';
+    ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    const lw = ctx.measureText(label).width + 16;
+    ctx.fillStyle = 'rgba(247, 241, 227, 0.92)';
+    roundRect(ctx, -lw / 2, 17, lw, 23, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#4A3728';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#4A3728';
+    ctx.fillText(label, 0, 33.5);
+  } else {
+    // Label waktu tumbuh ulang singkat (1.5×)
+    const mins = Math.ceil(remCooldown);
+    ctx.font = '600 15px "DM Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.9)';
+    ctx.fillText(`${mins}m`, 0, 27);
+  }
+
+  ctx.restore();
+}
+
+function drawPortals(ctx: CanvasRenderingContext2D, portals: PortalDef[], now: number) {
+  for (const p of portals) {
+    const pulse = Math.sin(now * 0.004) * 7;
+    const portalRadius = Math.max(8, p.radius + pulse);
+    const bounce = Math.sin(now * 0.006) * 5;
+    const { angle, symbol } = getDirectionArrowInfo(p.directionHint);
+
+    ctx.save();
+    // Pendaran cahaya portal (skala area 2×)
+    const grad = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, portalRadius);
+    grad.addColorStop(0, 'rgba(255, 250, 220, 0.92)');
+    grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.52)');
+    grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, portalRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cincin portal tipis
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(1, p.radius * 0.74), 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Anak panah besar berdenyut ke arah area tujuan
+    ctx.save();
+    ctx.translate(p.x + Math.cos(angle) * bounce, p.y + Math.sin(angle) * bounce);
+    ctx.rotate(angle);
+    ctx.scale(1.45, 1.45);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#4A3728';
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(20, 0);
+    ctx.lineTo(1, -15);
+    ctx.lineTo(1, -6.5);
+    ctx.lineTo(-18, -6.5);
+    ctx.lineTo(-18, 6.5);
+    ctx.lineTo(1, 6.5);
+    ctx.lineTo(1, 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Label arah portal dengan simbol panah (1.5×)
+    const labelText = `${symbol} ${p.label}`;
+    ctx.font = '700 19.5px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    const textW = ctx.measureText(labelText).width + 30;
+    const labelY = p.y < 190 ? p.y + p.radius + 24 : p.y - p.radius - 24;
+    ctx.fillStyle = 'rgba(74, 55, 40, 0.92)';
+    roundRect(ctx, p.x - textW / 2, labelY - 17, textW, 34, 9);
+    ctx.fill();
+    ctx.fillStyle = '#FFFBEB';
+    ctx.fillText(labelText, p.x, labelY + 6.5);
+    ctx.restore();
+  }
+}
+
+function drawSignposts(
+  ctx: CanvasRenderingContext2D,
+  signposts: typeof AREAS['area_0']['signposts']
+) {
+  for (const s of signposts) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.scale(1.35, 1.35);
+
+    // Bayangan
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(0, 18, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiang kayu
+    ctx.fillStyle = '#5C3A21';
+    ctx.fillRect(-4, -6, 8, 24);
+
+    // Papan kayu (1.5× huruf)
+    ctx.font = '700 16.5px "Plus Jakarta Sans", sans-serif';
+    const w1 = ctx.measureText(s.title).width;
+    ctx.font = '500 15px "DM Sans", sans-serif';
+    const w2 = ctx.measureText(s.subtitle).width;
+    const boxW = Math.max(w1, w2) + 28;
+
+    ctx.fillStyle = '#8B5A2B';
+    roundRect(ctx, -boxW / 2, -58, boxW, 54, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#4A2E14';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#F7F1E3';
+    roundRect(ctx, -boxW / 2 + 3, -55, boxW - 6, 48, 5);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4A3728';
+    ctx.font = '700 16.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(s.title, 0, -34);
+    ctx.fillStyle = '#7A6652';
+    ctx.font = '500 15px "DM Sans", sans-serif';
+    ctx.fillText(s.subtitle, 0, -14);
+    ctx.restore();
+  }
+}
+
+function drawBuilding(
+  ctx: CanvasRenderingContext2D,
+  b: BuildingPlacement,
+  now: number,
+  nightGlow: boolean
+) {
+  ctx.save();
+  // Bayangan kontak bangunan proporsional
+  ctx.fillStyle = 'rgba(20, 28, 18, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(b.x + b.width / 2, b.y + b.height - 10, b.width * 0.46, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = getTilesetBuildingCanvas(b.id);
+  if (img) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, b.x, b.y, b.width, b.height);
+  } else {
+    ctx.fillStyle = '#D97706';
+    roundRect(ctx, b.x, b.y, b.width, b.height, 24);
+    ctx.fill();
+  }
+
+  // Lampu pintu hangat saat senja/malam
+  if (nightGlow) {
+    const glow = ctx.createRadialGradient(b.doorX, b.doorY - 22, 8, b.doorX, b.doorY - 22, 96);
+    glow.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+    glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(b.doorX, b.doorY - 22, 96, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Penanda pintu interaktif (1.5× huruf, rapi di atas atap bangunan)
+  const bob = Math.sin(now * 0.005) * 4;
+  ctx.fillStyle = 'rgba(247, 241, 227, 0.94)';
+  ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
+  const tw = ctx.measureText(b.name).width + 34;
+  const signY = b.y - 46;
+  roundRect(ctx, b.doorX - tw / 2, signY + bob, tw, 38, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#4A3728';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#4A3728';
+  ctx.fillText(b.name, b.doorX, signY + 26 + bob);
+
+  // Keset pintu
+  ctx.fillStyle = 'rgba(217, 78, 65, 0.88)';
+  roundRect(ctx, b.doorX - 30, b.doorY - 6, 60, 16, 6);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawWildPokemon(
+  ctx: CanvasRenderingContext2D,
+  sp: WildSpawnDef,
+  patrol: PatrolRuntime,
+  now: number
+) {
+  const species = POKEMON_SPECIES[sp.speciesId];
+  const size = Math.max(16, species.spriteSize);
+  const bob = Math.sin(now * 0.006 + patrol.x * 0.02) * 3.5;
+
+  ctx.save();
+  // Aura bos Trio Sinnoh
+  if (species.isBoss) {
+    const aura = ctx.createRadialGradient(patrol.x, patrol.y, 10, patrol.x, patrol.y, size * 0.72);
+    aura.addColorStop(0, 'rgba(245, 158, 11, 0.38)');
+    aura.addColorStop(0.7, 'rgba(217, 78, 65, 0.22)');
+    aura.addColorStop(1, 'rgba(217, 78, 65, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(patrol.x, patrol.y, Math.max(12, size * 0.72), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bayangan di tanah
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.beginPath();
+  ctx.ellipse(patrol.x, patrol.y + size * 0.36, Math.max(1, size * 0.32), Math.max(1, size * 0.12), 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = getCachedAsset(species.spritePath, true);
+  if (img) {
+    ctx.save();
+    ctx.translate(patrol.x, patrol.y + bob);
+    if (patrol.facingLeft) ctx.scale(-1, 1);
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#D94E41';
+    ctx.beginPath();
+    ctx.arc(patrol.x, patrol.y + bob, Math.max(1, size * 0.35), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Label Lv & Nama (1.5× huruf)
+  const label = `${species.isBoss ? 'BOS · ' : ''}Lv.${sp.level} ${species.name}`;
+  ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  const lw = ctx.measureText(label).width + 18;
+  ctx.fillStyle = species.isBoss ? 'rgba(127, 29, 29, 0.92)' : 'rgba(74, 55, 40, 0.86)';
+  roundRect(ctx, patrol.x - lw / 2, patrol.y + size * 0.42, lw, 25, 6);
+  ctx.fill();
+  ctx.fillStyle = '#FFFBEB';
+  ctx.fillText(label, patrol.x, patrol.y + size * 0.42 + 17.5);
+  ctx.restore();
+}
+
+function drawWorkerPokemon(
+  ctx: CanvasRenderingContext2D,
+  speciesId: string,
+  x: number,
+  y: number,
+  now: number
+) {
+  const species = POKEMON_SPECIES[speciesId];
+  const size = species.spriteSize;
+  const bob = Math.sin(now * 0.008) * 3;
+  ctx.save();
+  ctx.fillStyle = 'rgba(47, 133, 90, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 8, Math.max(22, size * 0.32), Math.max(9, size * 0.12), 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = getCachedAsset(species.spritePath, true);
+  if (img) {
+    ctx.drawImage(img, x - size / 2, y + 12 - size + bob, size, size);
+  }
+  ctx.font = '700 15px "DM Sans", sans-serif';
+  ctx.textAlign = 'center';
+  const lbl = `Pekerja Kebun`;
+  const lw = ctx.measureText(lbl).width + 18;
+  ctx.fillStyle = 'rgba(47, 133, 90, 0.92)';
+  roundRect(ctx, x - lw / 2, y + 16, lw, 24, 6);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(lbl, x, y + 16 + 17);
+  ctx.restore();
+}
+
+function drawRiggedTrainerPose(
+  ctx: CanvasRenderingContext2D,
+  characterId: TrainerCharacterId,
+  facing: 'down' | 'up' | 'left' | 'right',
+  isMoving: boolean,
+  walkTimer: number,
+  targetWidth: number,
+  targetHeight: number
+) {
+  const sprites = getCachedTrainerSprites(characterId);
+  const frame = sprites ? sprites[facing] : null;
+  const rigs = getCachedTrainerRigs(characterId);
+  const rig = rigs ? rigs[facing] : null;
+
+  if (!isMoving || !rig) {
+    if (frame && frame.width > 0 && frame.height > 0) {
+      ctx.drawImage(frame, -targetWidth / 2, -targetHeight, targetWidth, targetHeight);
+    } else {
+      ctx.fillStyle = '#2563EB';
+      roundRect(ctx, -15, -51, 30, 33, 6);
+      ctx.fill();
+      ctx.fillStyle = '#FDE68A';
+      roundRect(ctx, -12, -72, 24, 22, 7);
+      ctx.fill();
+      ctx.fillStyle = '#DC2626';
+      roundRect(ctx, -13, -81, 26, 13, 6);
+      ctx.fill();
+    }
+    return;
+  }
+
+  const sx = targetWidth / rig.fullW;
+  const sy = targetHeight / rig.fullH;
+  const stride = Math.sin(walkTimer);
+
+  ctx.save();
+  ctx.translate(-targetWidth / 2, -targetHeight);
+
+  if (rig.kind === 'front_back') {
+    const liftL = Math.max(0, stride);
+    const liftR = Math.max(0, -stride);
+    const hipY = rig.hipY * sy;
+    const armTopY = rig.armTopY * sy;
+
+    const drawLeg = (
+      legCanvas: HTMLCanvasElement,
+      offsetX: number,
+      lift: number,
+      rot: number
+    ) => {
+      const lw = legCanvas.width * sx;
+      const lh = legCanvas.height * sy;
+      const px = offsetX + lw * 0.5;
+      ctx.save();
+      ctx.translate(px, hipY - lift * 5.2);
+      ctx.rotate(rot);
+      ctx.scale(1 + lift * 0.05, 1 - lift * 0.14);
+      ctx.drawImage(legCanvas, -lw * 0.5, 0, lw, lh);
+      ctx.restore();
+    };
+
+    if (liftL >= liftR) {
+      drawLeg(rig.rightLeg, rig.midX * sx, liftR, -stride * 0.075);
+      drawLeg(rig.leftLeg, 0, liftL, stride * 0.075);
+    } else {
+      drawLeg(rig.leftLeg, 0, liftL, stride * 0.075);
+      drawLeg(rig.rightLeg, rig.midX * sx, liftR, -stride * 0.075);
+    }
+
+    // Torso, Kepala & Ransel
+    ctx.drawImage(
+      rig.torso,
+      0,
+      0,
+      rig.torso.width * sx,
+      rig.torso.height * sy
+    );
+
+    // Ayunan Lengan Kiri & Kanan (berlawanan dengan langkah kaki)
+    const lArmW = rig.leftArm.width * sx;
+    const lArmH = rig.leftArm.height * sy;
+    ctx.save();
+    ctx.translate(lArmW * 0.65, armTopY + 2 * sy);
+    ctx.rotate(stride * 0.28);
+    ctx.scale(1, 1 - liftL * 0.05);
+    ctx.drawImage(rig.leftArm, -lArmW * 0.65, -2 * sy, lArmW, lArmH);
+    ctx.restore();
+
+    const rArmW = rig.rightArm.width * sx;
+    const rArmH = rig.rightArm.height * sy;
+    const rPivotX = rig.armRMinX * sx + rArmW * 0.35;
+    ctx.save();
+    ctx.translate(rPivotX, armTopY + 2 * sy);
+    ctx.rotate(-stride * 0.28);
+    ctx.scale(1, 1 - liftR * 0.05);
+    ctx.drawImage(rig.rightArm, -rArmW * 0.35, -2 * sy, rArmW, rArmH);
+    ctx.restore();
+  } else {
+    const dir = facing === 'right' ? 1 : -1;
+    const hipX = rig.hipX * sx;
+    const hipY = rig.hipY * sy;
+    const shoulderX = rig.shoulderX * sx;
+    const shoulderY = rig.shoulderY * sy;
+
+    const nearLegAngle = stride * 0.36;
+    const farLegAngle = -stride * 0.36;
+    const nearArmAngle = -stride * 0.32;
+    const farArmAngle = stride * 0.28;
+
+    const armW = rig.nearArm.width * sx;
+    const armH = rig.nearArm.height * sy;
+    const armOffsetX = rig.armMinX * sx - shoulderX;
+    const armOffsetY = rig.armTopY * sy - shoulderY;
+
+    const legW = rig.nearLeg.width * sx;
+    const legH = rig.nearLeg.height * sy;
+
+    // Sedikit condong ke depan sesuai arah lari
+    ctx.translate(targetWidth * 0.5, targetHeight * 0.5);
+    ctx.rotate(dir * 0.045);
+    ctx.translate(-targetWidth * 0.5, -targetHeight * 0.5);
+
+    // 1. Lengan belakang (far arm)
+    ctx.save();
+    ctx.translate(shoulderX, shoulderY);
+    ctx.rotate(farArmAngle);
+    ctx.drawImage(rig.farArm, armOffsetX, armOffsetY, armW, armH);
+    ctx.restore();
+
+    // 2. Kaki belakang (far leg)
+    ctx.save();
+    ctx.translate(hipX, hipY - Math.max(0, -stride * dir) * 2.4);
+    ctx.rotate(farLegAngle);
+    ctx.drawImage(rig.farLeg, -hipX, 0, legW, legH);
+    ctx.restore();
+
+    // 3. Kaki depan (near leg)
+    ctx.save();
+    ctx.translate(hipX, hipY - Math.max(0, stride * dir) * 2.4);
+    ctx.rotate(nearLegAngle);
+    ctx.drawImage(rig.nearLeg, -hipX, 0, legW, legH);
+    ctx.restore();
+
+    // 4. Torso, Kepala & Ransel
+    ctx.drawImage(
+      rig.torso,
+      0,
+      0,
+      rig.torso.width * sx,
+      rig.torso.height * sy
+    );
+
+    // 5. Lengan depan (near arm)
+    ctx.save();
+    ctx.translate(shoulderX, shoulderY);
+    ctx.rotate(nearArmAngle);
+    ctx.drawImage(rig.nearArm, armOffsetX, armOffsetY, armW, armH);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawTrainerCharacter(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 'down' | 'up' | 'left' | 'right',
+  isMoving: boolean,
+  walkTimer: number,
+  playerName: string,
+  characterId: TrainerCharacterId
+) {
+  const sprites = getCachedTrainerSprites(characterId);
+  const frame = sprites ? sprites[facing] : null;
+  const targetHeight = PLAYER_SPRITE_HEIGHT;
+  const aspect = frame && frame.height > 0 ? frame.width / frame.height : 0.38;
+  const targetWidth = Math.max(28, Math.round(targetHeight * aspect));
+
+  const footY = y + 22;
+  const bob = isMoving ? Math.abs(Math.sin(walkTimer)) * 4.5 : 0;
+  const swayX = isMoving && (facing === 'up' || facing === 'down') ? Math.sin(walkTimer) * 1.6 : 0;
+  const shadowScale = 1 - bob * 0.035;
+
+  ctx.save();
+
+  // Jejak debu langkah kaki saat berjalan
+  if (isMoving) {
+    const dustPulse = (Math.sin(walkTimer * 2) + 1) * 0.5;
+    const backDx = facing === 'left' ? 13 : facing === 'right' ? -13 : 0;
+    const backDy = facing === 'up' ? 7 : facing === 'down' ? -5 : 2;
+    ctx.fillStyle = `rgba(247, 241, 227, ${0.28 + dustPulse * 0.24})`;
+    ctx.beginPath();
+    ctx.arc(x + backDx, footY - 1 + backDy, Math.max(0.5, 3.0 + dustPulse * 2.0), 0, Math.PI * 2);
+    ctx.arc(
+      x + backDx * 1.55 + Math.cos(walkTimer) * 3.2,
+      footY - 2 + backDy * 1.35,
+      Math.max(0.5, 2.2 + (1 - dustPulse) * 1.6),
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // Bayangan lembut di bawah kaki
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+  ctx.beginPath();
+  ctx.ellipse(
+    x + swayX * 0.4,
+    footY,
+    Math.max(1, Math.max(15, targetWidth * 0.48) * shadowScale),
+    Math.max(1, 7 * shadowScale),
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  // Sprite Pelatih dengan tinggi seragam & animasi langkah 4 arah
+  ctx.save();
+  ctx.translate(x + swayX, footY - bob);
+  drawRiggedTrainerPose(ctx, characterId, facing, isMoving, walkTimer, targetWidth, targetHeight);
+  ctx.restore();
+
+  // Tag Nama Player di atas kepala
+  const labelX = Math.round(x + swayX * 0.5);
+  const labelY = Math.round(footY - bob - targetHeight - 33);
+  ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  const nw = ctx.measureText(playerName).width + 22;
+  ctx.fillStyle = 'rgba(247, 241, 227, 0.94)';
+  roundRect(ctx, labelX - nw / 2, labelY, nw, 27, 7);
+  ctx.fill();
+  ctx.strokeStyle = '#4A3728';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#4A3728';
+  ctx.fillText(playerName, labelX, labelY + 19);
+
+  ctx.restore();
+}
+
+function drawOnlineTrainer(
+  ctx: CanvasRenderingContext2D,
+  player: OnlinePlayerPresence,
+  x: number,
+  y: number,
+  facing: 'down' | 'up' | 'left' | 'right',
+  isMoving: boolean,
+  walkTimer: number,
+  now: number
+) {
+  const charId: TrainerCharacterId = player.characterId || 'ash';
+  const sprites = getCachedTrainerSprites(charId);
+  const frame = sprites ? sprites[facing] : null;
+  const targetHeight = PLAYER_SPRITE_HEIGHT;
+  const aspect = frame && frame.height > 0 ? frame.width / frame.height : 0.38;
+  const targetWidth = Math.max(28, Math.round(targetHeight * aspect));
+  const footY = y + 22;
+  const bob = isMoving ? Math.abs(Math.sin(walkTimer)) * 4.5 : 0;
+  const swayX = isMoving && (facing === 'up' || facing === 'down') ? Math.sin(walkTimer) * 1.6 : 0;
+
+  ctx.save();
+
+  // Cincin penanda pemain lain (skala 1.5x)
+  const pulse = (Math.sin(now * 0.005) + 1) * 0.5;
+  ctx.strokeStyle = player.status === 'IN_BATTLE' ? '#D97706' : '#0284C7';
+  ctx.lineWidth = 2.2;
+  ctx.globalAlpha = 0.55 + pulse * 0.25;
+  ctx.beginPath();
+  ctx.ellipse(x, footY, 22, 9.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(x + swayX * 0.4, footY, Math.max(15, targetWidth * 0.48), 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(x + swayX, footY - bob);
+  drawRiggedTrainerPose(ctx, charId, facing, isMoving, walkTimer, targetWidth, targetHeight);
+  ctx.restore();
+
+  const tag =
+    player.status === 'IN_BATTLE'
+      ? `${player.displayName} · Duel`
+      : `${player.displayName} · ${player.pvpRating}`;
+  const labelY = Math.round(footY - bob - targetHeight - 34);
+  ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  const nw = ctx.measureText(tag).width + 22;
+  ctx.fillStyle = player.status === 'IN_BATTLE' ? 'rgba(254, 243, 199, 0.95)' : 'rgba(224, 242, 254, 0.95)';
+  roundRect(ctx, x - nw / 2, labelY, nw, 27, 7);
+  ctx.fill();
+  ctx.strokeStyle = player.status === 'IN_BATTLE' ? '#B45309' : '#0369A1';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#1E293B';
+  ctx.fillText(tag, x, labelY + 19);
+
+  ctx.restore();
+}
+
+function drawSeasonParticles(
+  ctx: CanvasRenderingContext2D,
+  particles: WeatherParticle[],
+  seasonIndex: number
+) {
+  ctx.save();
+  for (const p of particles) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.globalAlpha = p.alpha;
+    const ps = Math.max(0.5, p.size);
+    if (seasonIndex === 0) {
+      // Semi: kelopak sakura merah muda
+      ctx.fillStyle = '#F9A8D4';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, ps * 0.9, ps * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (seasonIndex === 1) {
+      // Panas: kilau hangat matahari
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(0, 0, ps * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (seasonIndex === 2) {
+      // Gugur: daun oranye-cokelat
+      ctx.fillStyle = '#EA580C';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, ps, ps * 0.55, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Salju: butiran salju putih
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, ps * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawDayNightOverlay(ctx: CanvasRenderingContext2D, minuteOfDay: number) {
+  // 0..1440 menit
+  // 05:00-07:30 (300..450): pagi keemasan
+  // 07:30-16:30 (450..990): siang cerah
+  // 16:30-19:30 (990..1170): senja hangat oranye-ungu
+  // 19:30-05:00 (1170..1440 & 0..300): malam biru tua cozy
+  let color = 'rgba(0,0,0,0)';
+  if (minuteOfDay >= 300 && minuteOfDay < 450) {
+    const t = 1 - (minuteOfDay - 300) / 150;
+    color = `rgba(251, 191, 36, ${0.14 * t})`;
+  } else if (minuteOfDay >= 990 && minuteOfDay < 1170) {
+    const t = (minuteOfDay - 990) / 180;
+    color = `rgba(194, 65, 12, ${0.24 * Math.sin(t * Math.PI)})`;
+  } else if (minuteOfDay >= 1170 || minuteOfDay < 300) {
+    let factor = 1;
+    if (minuteOfDay >= 1170 && minuteOfDay < 1260) {
+      factor = (minuteOfDay - 1170) / 90;
+    } else if (minuteOfDay >= 210 && minuteOfDay < 300) {
+      factor = 1 - (minuteOfDay - 210) / 90;
+    }
+    color = `rgba(15, 23, 42, ${0.38 * factor})`;
+  }
+
+  if (color !== 'rgba(0,0,0,0)') {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    ctx.restore();
+  }
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}

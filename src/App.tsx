@@ -1,0 +1,2161 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { User, onAuthStateChanged } from 'firebase/auth';
+import { soundEngine } from './audio/soundEngine';
+import { BattleOverlay } from './components/BattleOverlay';
+import { BuildingModals } from './components/BuildingModals';
+import { CharacterSelectScreen } from './components/CharacterSelectScreen';
+import { CodeAdModal } from './components/CodeAdModal';
+import { CoopBattleOverlay } from './components/CoopBattleOverlay';
+import { HudOverlay } from './components/HudOverlay';
+import { InitialCoinBonusScreen } from './components/InitialCoinBonusScreen';
+import { LoadGameSelectScreen } from './components/LoadGameSelectScreen';
+import { NewGameSetupScreen } from './components/NewGameSetupScreen';
+import { PvpArenaOverlay } from './components/PvpArenaOverlay';
+import {
+  IncomingDuelToast,
+  LeaderboardModal,
+  PlayerChallengeModal,
+} from './components/PvpModals';
+import { ScreenTransitionWrapper } from './components/ScreenTransitionWrapper';
+import { SideDrawers } from './components/SideDrawers';
+import { StarterSelectScreen } from './components/StarterSelectScreen';
+import { TitleScreen } from './components/TitleScreen';
+import { WorldCanvas, AutoPlayAction } from './components/WorldCanvas';
+import { auth, signInWithGooglePopup, signOutFirebase } from './firebase';
+import { preloadWorldMaps } from './utils/imageCache';
+import {
+  ensureTrainerProfile,
+  ensureUserAccountDoc,
+  listCloudSaves,
+  loadGameFromCloud,
+  recordPvpResultToProfile,
+  saveGameToCloud,
+  syncTrainerSnapshot,
+} from './services/cloudService';
+import { pvpSocket, serializeTeamForCoop, serializeTeamForPvp } from './services/pvpSocket';
+import {
+  AD_REWARD_COINS,
+  AREAS,
+  BERRIES,
+  BERRY_MAP,
+  BUILDINGS,
+  DAYS_PER_SEASON,
+  GIFT_CODES,
+  MAX_POKEMON_LEVEL,
+  POKE_BALLS,
+  POKEMON_SPECIES,
+  StarterSpeciesId,
+  createInitialGameState,
+  createPokemonInstance,
+  consumeMaxBerries,
+} from './data/gameData';
+import {
+  ActiveBattleState,
+  ActiveModal,
+  AppScreen,
+  AreaId,
+  BallId,
+  BuildingId,
+  CloudSaveSummary,
+  CoopBattleState,
+  CoopPartyState,
+  DuelInvite,
+  GameStateData,
+  OnlinePlayerPresence,
+  PortalDef,
+  PvpBattleState,
+  SaveSlotSummary,
+  SeasonId,
+  SpeedMultiplier,
+  TrainerCharacterId,
+  TrainerProfile,
+  WildSpawnDef,
+  ZoomLevel,
+} from './types/game';
+import { grantPokemonExp } from './utils/battleLogic';
+import {
+  exportSaveAsJsonFile,
+  getAllSlotSummaries,
+  loadGameFromSlot,
+  normalizeLoadedGameState,
+  saveGameToSlot,
+} from './utils/saveManager';
+
+const SEASON_IDS: SeasonId[] = ['semi', 'panas', 'gugur', 'salju'];
+
+export default function App() {
+  const [screen, setScreen] = useState<AppScreen>('TITLE');
+  const [draftPlayerName, setDraftPlayerName] = useState('');
+  const [draftSlot, setDraftSlot] = useState<number>(1);
+  const [draftCharacter, setDraftCharacter] = useState<TrainerCharacterId>('ash');
+  const [draftStarter, setDraftStarter] = useState<StarterSpeciesId>('celebi');
+  const [gameState, setGameState] = useState<GameStateData>(() =>
+    createInitialGameState('Petualang', 1)
+  );
+  const [slotSummaries, setSlotSummaries] = useState<SaveSlotSummary[]>(() =>
+    getAllSlotSummaries()
+  );
+  const [muted, setMuted] = useState<boolean>(false);
+  const [masterVolume, setMasterVolume] = useState<number>(() => soundEngine.getMasterVolume());
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [battle, setBattle] = useState<ActiveBattleState | null>(null);
+  const [proximityPrompt, setProximityPrompt] = useState<{
+    label: string;
+    action: () => void;
+  } | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [autoPlayStatus, setAutoPlayStatus] = useState<string | null>(null);
+  const [zoomLevel, setZoomLevel] = useState<ZoomLevel>(1);
+  const [smartphoneMode, setSmartphoneMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dunia_pokemon_smartphone_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+  const toastTimerRef = useRef<number | null>(null);
+
+  // Firebase Auth, Cloud Save, & Real-Time PvP State
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [trainerProfile, setTrainerProfile] = useState<TrainerProfile | null>(null);
+  const [cloudSaves, setCloudSaves] = useState<CloudSaveSummary[]>([
+    { slotIndex: 1, empty: true },
+    { slotIndex: 2, empty: true },
+    { slotIndex: 3, empty: true },
+  ]);
+  const [cloudBusy, setCloudBusy] = useState<boolean>(false);
+  const [areaOnlinePlayers, setAreaOnlinePlayers] = useState<OnlinePlayerPresence[]>([]);
+  const [globalOnlinePlayers, setGlobalOnlinePlayers] = useState<OnlinePlayerPresence[]>([]);
+  const [onlineCount, setOnlineCount] = useState<number>(0);
+  const [selectedOnlinePlayer, setSelectedOnlinePlayer] = useState<OnlinePlayerPresence | null>(null);
+  const [incomingInvite, setIncomingInvite] = useState<DuelInvite | null>(null);
+  const [pvpBattle, setPvpBattle] = useState<PvpBattleState | null>(null);
+  const [coopParty, setCoopParty] = useState<CoopPartyState | null>(null);
+  const [coopBattle, setCoopBattle] = useState<CoopBattleState | null>(null);
+
+  const gameStateRef = useRef(gameState);
+  gameStateRef.current = gameState;
+  const trainerProfileRef = useRef(trainerProfile);
+  trainerProfileRef.current = trainerProfile;
+  const authUserRef = useRef(authUser);
+  authUserRef.current = authUser;
+  const coopPartyRef = useRef(coopParty);
+  coopPartyRef.current = coopParty;
+  const coopBattleRef = useRef(coopBattle);
+  coopBattleRef.current = coopBattle;
+  const recordedPvpRoomRef = useRef<string | null>(null);
+  const recordedCoopRoomRef = useRef<string | null>(null);
+  const coopEncounterPendingRef = useRef<number>(0);
+  const lastMoveSyncAtRef = useRef<number>(0);
+  const lastSnapshotKeyRef = useRef<string>('');
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
+  }, []);
+
+  // Sinkronkan kelas root html.smartphone-mode & simpan preferensi ke browser
+  useEffect(() => {
+    document.documentElement.classList.toggle('smartphone-mode', smartphoneMode);
+    try {
+      localStorage.setItem('dunia_pokemon_smartphone_mode', smartphoneMode ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [smartphoneMode]);
+
+  // Pantau status Fullscreen browser (termasuk saat keluar lewat tombol Esc)
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const handleToggleSmartphoneMode = useCallback(() => {
+    soundEngine.playClick();
+    setSmartphoneMode((prev) => {
+      const next = !prev;
+      showToast(next ? 'Mode Smartphone aktif (teks 0.6×).' : 'Kembali ke Mode Desktop.');
+      return next;
+    });
+  }, [showToast]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    soundEngine.playClick();
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      showToast('Layar penuh tidak diizinkan oleh browser atau frame pratinjau ini.');
+    }
+  }, [showToast]);
+
+  // Preload aset peta dunia, gedung, dan karakter di awal game
+  useEffect(() => {
+    preloadWorldMaps();
+  }, []);
+
+  // Pantau status login Google & sambungkan WebSocket PvP
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      if (!user) {
+        setAuthLoading(false);
+        setTrainerProfile(null);
+        setCloudSaves([
+          { slotIndex: 1, empty: true },
+          { slotIndex: 2, empty: true },
+          { slotIndex: 3, empty: true },
+        ]);
+        setAreaOnlinePlayers([]);
+        setGlobalOnlinePlayers([]);
+        setOnlineCount(0);
+        setSelectedOnlinePlayer(null);
+        setIncomingInvite(null);
+        setPvpBattle(null);
+        setCoopParty(null);
+        setCoopBattle(null);
+        pvpSocket.disconnect();
+        return;
+      }
+
+      try {
+        await ensureUserAccountDoc(user);
+        const gs = gameStateRef.current;
+        const activePoke =
+          gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+        const [profile, saves] = await Promise.all([
+          ensureTrainerProfile(
+            user,
+            activePoke?.speciesId || 'celebi',
+            gs.team.length,
+            user.displayName || gs.playerName
+          ),
+          listCloudSaves(user.uid),
+        ]);
+        setTrainerProfile(profile);
+        setCloudSaves(saves);
+
+        pvpSocket.connect(async () => {
+          const current = auth.currentUser;
+          if (!current) return null;
+          const token = await current.getIdToken();
+          const curGs = gameStateRef.current;
+          const curLead =
+            curGs.team.find((p) => p.uid === curGs.activePokemonUid) || curGs.team[0];
+          const curProf = trainerProfileRef.current || profile;
+          return {
+            token,
+            displayName: curProf.displayName,
+            photoUrl: curProf.photoUrl,
+            characterId: curGs.characterId || 'ash',
+            areaId: curGs.areaId,
+            x: curGs.playerX,
+            y: curGs.playerY,
+            facing: 'down',
+            pvpRating: curProf.pvpRating,
+            wins: curProf.wins,
+            losses: curProf.losses,
+            activeSpeciesId: curLead?.speciesId || 'celebi',
+            team: serializeTeamForPvp(curGs.team),
+            coopTeam: serializeTeamForCoop(curGs.team),
+            activeUid: curGs.activePokemonUid,
+            balls: curGs.bag.balls,
+          };
+        });
+      } catch (err) {
+        console.error('Auth/Cloud init error:', err);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+
+    return () => unsubAuth();
+  }, []);
+
+  // Langganan event WebSocket PvP real-time
+  useEffect(() => {
+    const unsubWs = pvpSocket.subscribe((ev) => {
+      switch (ev.type) {
+        case 'connected':
+          setOnlineCount(ev.onlineCount);
+          break;
+        case 'area_sync':
+          if (ev.areaId === gameStateRef.current.areaId) {
+            setAreaOnlinePlayers(ev.players);
+          }
+          setOnlineCount(ev.onlineCount);
+          break;
+        case 'player_moved':
+          if (ev.player.areaId === gameStateRef.current.areaId) {
+            setAreaOnlinePlayers((prev) => {
+              const idx = prev.findIndex((p) => p.uid === ev.player.uid);
+              if (idx === -1) return [...prev, ev.player];
+              const next = [...prev];
+              next[idx] = ev.player;
+              return next;
+            });
+          }
+          break;
+        case 'global_sync':
+          setGlobalOnlinePlayers(ev.players);
+          setOnlineCount(ev.onlineCount);
+          break;
+        case 'incoming_invite':
+          soundEngine.playClick();
+          setIncomingInvite(ev.invite);
+          break;
+        case 'invite_sent':
+          showToast(
+            ev.kind === 'COOP'
+              ? `Ajakan Tim Battle dikirim ke ${ev.targetName}...`
+              : `Tantangan duel dikirim ke ${ev.targetName}...`
+          );
+          break;
+        case 'invite_declined':
+          showToast(
+            ev.kind === 'COOP'
+              ? `${ev.byName} menolak ajakan Tim Battle.`
+              : `${ev.byName} menolak tantangan duel.`
+          );
+          break;
+        case 'invite_expired':
+          setIncomingInvite((prev) => (prev?.inviteId === ev.inviteId ? null : prev));
+          break;
+        case 'duel_error':
+          showToast(ev.error);
+          break;
+        case 'coop_party_sync': {
+          const hadParty = Boolean(coopPartyRef.current);
+          setCoopParty(ev.party);
+          if (ev.notice) {
+            showToast(ev.notice);
+          } else if (!hadParty && ev.party) {
+            const partner = ev.party.members.find((m) => m.uid !== authUserRef.current?.uid);
+            showToast(
+              `Tim Battle terbentuk bersama ${partner?.displayName || 'rekan'}! Bertemu Pokémon liar akan memicu pertarungan 2v2.`
+            );
+          }
+          break;
+        }
+        case 'coop_state': {
+          coopEncounterPendingRef.current = 0;
+          setIncomingInvite(null);
+          setSelectedOnlinePlayer(null);
+          setActiveModal(null);
+          if (!coopBattleRef.current) {
+            setGameState((prev) =>
+              prev.autoPlay || prev.speedMultiplier !== 1
+                ? { ...prev, autoPlay: false, speedMultiplier: 1 }
+                : prev
+            );
+          }
+          setCoopBattle(ev.state);
+
+          if (
+            ev.state.phase === 'ENDED' &&
+            ev.state.roomId !== recordedCoopRoomRef.current
+          ) {
+            recordedCoopRoomRef.current = ev.state.roomId;
+            const myUid = authUserRef.current?.uid || ev.state.self.uid;
+            const consumed = ev.state.ballsConsumedByUid?.[myUid] || {};
+
+            if (ev.state.outcome === 'VICTORY') {
+              soundEngine.playVictory();
+            } else if (ev.state.outcome === 'DEFEAT') {
+              soundEngine.playDefeat();
+            }
+
+            setGameState((prev) => {
+              const nextBalls: Record<BallId, number> = {
+                poke_ball: Math.max(0, (prev.bag.balls.poke_ball || 0) - (consumed.poke_ball || 0)),
+                ultra_ball: Math.max(0, (prev.bag.balls.ultra_ball || 0) - (consumed.ultra_ball || 0)),
+                master_ball: Math.max(0, (prev.bag.balls.master_ball || 0) - (consumed.master_ball || 0)),
+              };
+
+              if (ev.state.outcome === 'DEFEAT') {
+                showToast('Seluruh tim kelelahan di Tim Battle. Kembali ke Rumah Player di Area 00 untuk pemulihan.');
+                return {
+                  ...prev,
+                  autoPlay: false,
+                  speedMultiplier: 1,
+                  areaId: 'area_0',
+                  playerX: BUILDINGS.rumah_player.doorX,
+                  playerY: BUILDINGS.rumah_player.doorY + 44,
+                  team: prev.team.map((p) => ({ ...p, hp: p.maxHp })),
+                  bag: { ...prev.bag, balls: nextBalls },
+                };
+              }
+
+              const hpByUid = new Map(ev.state.self.team.map((p) => [p.uid, p.hp]));
+              let nextTeam = prev.team.map((p) => {
+                const syncedHp = hpByUid.get(p.uid);
+                return syncedHp !== undefined
+                  ? { ...p, hp: Math.max(0, Math.min(p.maxHp, syncedHp)) }
+                  : p;
+              });
+
+              let nextActiveUid = prev.activePokemonUid;
+              const curActive = nextTeam.find((p) => p.uid === nextActiveUid);
+              if (!curActive || curActive.hp <= 0) {
+                const firstAlive = nextTeam.find((p) => p.hp > 0);
+                if (firstAlive) nextActiveUid = firstAlive.uid;
+              }
+
+              if (ev.state.outcome === 'FLED') {
+                return {
+                  ...prev,
+                  autoPlay: false,
+                  speedMultiplier: 1,
+                  activePokemonUid: nextActiveUid,
+                  team: nextTeam,
+                  bag: { ...prev.bag, balls: nextBalls },
+                };
+              }
+
+              // VICTORY: berikan EXP penuh + Koin penuh + Pokémon yang berhasil ditangkap
+              let leveledUp = false;
+              let levelMsg = '';
+              if (ev.state.self.expGained > 0) {
+                nextTeam = nextTeam.map((p) => {
+                  if (p.uid !== nextActiveUid) return p;
+                  const granted = grantPokemonExp(p, ev.state.self.expGained);
+                  if (granted.leveledUp) {
+                    leveledUp = true;
+                    levelMsg = `${POKEMON_SPECIES[p.speciesId].name} naik ke Lv.${granted.updated.level}!`;
+                  }
+                  return granted.updated;
+                });
+              }
+              if (leveledUp) {
+                soundEngine.playLevelUp();
+              }
+
+              let finalStorage = prev.storage;
+              let caughtIds = prev.caughtSpeciesIds;
+              const caughtNames: string[] = [];
+
+              for (const caughtSpec of ev.state.self.caughtEnemies) {
+                const inst = createPokemonInstance(
+                  caughtSpec.speciesId,
+                  10,
+                  caughtSpec.areaId,
+                  prev.totalDays
+                );
+                if (!caughtIds.includes(inst.speciesId)) {
+                  caughtIds = [...caughtIds, inst.speciesId];
+                }
+                if (nextTeam.length < 6) {
+                  nextTeam = [...nextTeam, inst];
+                } else {
+                  finalStorage = [...finalStorage, inst];
+                }
+                caughtNames.push(POKEMON_SPECIES[inst.speciesId]?.name || inst.speciesId);
+              }
+
+              if (levelMsg) {
+                showToast(levelMsg);
+              } else if (caughtNames.length > 0) {
+                showToast(`Berhasil menangkap ${caughtNames.join(' & ')} dalam Tim Battle!`);
+              }
+
+              return {
+                ...prev,
+                autoPlay: false,
+                speedMultiplier: 1,
+                activePokemonUid: nextActiveUid,
+                coins: prev.coins + (ev.state.self.coinsGained || 0),
+                team: nextTeam,
+                storage: finalStorage,
+                caughtSpeciesIds: caughtIds,
+                bag: { ...prev.bag, balls: nextBalls },
+              };
+            });
+          }
+          break;
+        }
+        case 'pvp_state':
+          setIncomingInvite(null);
+          setSelectedOnlinePlayer(null);
+          setActiveModal(null);
+          setPvpBattle(ev.state);
+          if (
+            ev.state.phase === 'ENDED' &&
+            ev.state.roomId !== recordedPvpRoomRef.current
+          ) {
+            recordedPvpRoomRef.current = ev.state.roomId;
+            const u = authUserRef.current;
+            const prof = trainerProfileRef.current;
+            if (u && prof) {
+              const didWin = ev.state.winnerUid === u.uid;
+              const gs = gameStateRef.current;
+              const lead =
+                gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+              void recordPvpResultToProfile(
+                u,
+                prof,
+                didWin,
+                ev.state.ratingDeltaSelf ?? 0,
+                prof.displayName,
+                lead?.speciesId || 'celebi',
+                gs.team.length
+              ).then((updated) => {
+                setTrainerProfile(updated);
+                pvpSocket.send({
+                  type: 'presence:sync_team',
+                  team: serializeTeamForPvp(gs.team),
+                  coopTeam: serializeTeamForCoop(gs.team),
+                  activeUid: gs.activePokemonUid,
+                  balls: gs.bag.balls,
+                  displayName: updated.displayName,
+                  activeSpeciesId: lead?.speciesId || 'celebi',
+                  pvpRating: updated.pvpRating,
+                });
+              });
+            }
+          }
+          break;
+      }
+    });
+    return () => unsubWs();
+  }, [showToast]);
+
+  // Sinkronkan perubahan tim & identitas ke presence online & profil publik
+  useEffect(() => {
+    if (!authUser || !trainerProfile || screen !== 'PLAYING') return;
+    const lead =
+      gameState.team.find((p) => p.uid === gameState.activePokemonUid) || gameState.team[0];
+    const activeSpeciesId = lead?.speciesId || 'celebi';
+    const displayName = gameState.playerName.trim() || trainerProfile.displayName;
+    pvpSocket.send({
+      type: 'presence:sync_team',
+      team: serializeTeamForPvp(gameState.team),
+      coopTeam: serializeTeamForCoop(gameState.team),
+      activeUid: gameState.activePokemonUid,
+      balls: gameState.bag.balls,
+      displayName,
+      characterId: gameState.characterId || 'ash',
+      activeSpeciesId,
+      pvpRating: trainerProfile.pvpRating,
+    });
+
+    const snapKey = `${displayName}:${activeSpeciesId}:${gameState.team.length}`;
+    if (snapKey !== lastSnapshotKeyRef.current) {
+      lastSnapshotKeyRef.current = snapKey;
+      void syncTrainerSnapshot(authUser, displayName, activeSpeciesId, gameState.team.length).catch(
+        () => {}
+      );
+    }
+  }, [
+    authUser,
+    trainerProfile,
+    screen,
+    gameState.team,
+    gameState.activePokemonUid,
+    gameState.bag.balls,
+    gameState.playerName,
+    gameState.characterId,
+  ]);
+
+  useEffect(() => {
+    if (!authUser || screen !== 'PLAYING') return;
+    const gs = gameStateRef.current;
+    const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+    pvpSocket.send({
+      type: 'presence:move',
+      areaId: gs.areaId,
+      x: gs.playerX,
+      y: gs.playerY,
+      facing: 'down',
+      displayName: gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih',
+      characterId: gs.characterId || 'ash',
+      activeSpeciesId: lead?.speciesId || 'celebi',
+    });
+  }, [authUser, screen, gameState.areaId]);
+
+
+
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = soundEngine.toggleMute();
+    setMuted(nextMuted);
+  }, []);
+
+  const handleSetMasterVolume = useCallback((level: number) => {
+    const nextVol = soundEngine.setMasterVolume(level);
+    setMasterVolume(nextVol);
+  }, []);
+
+  // Layar Awal: New Game & Load Game
+  const handleStartNewGame = useCallback(
+    (
+      playerName: string,
+      targetSlot: number,
+      starterSpeciesId: StarterSpeciesId,
+      bonusCoins = 0,
+      characterId: TrainerCharacterId = 'ash'
+    ) => {
+      const initial = createInitialGameState(
+        playerName,
+        targetSlot,
+        starterSpeciesId,
+        bonusCoins,
+        characterId
+      );
+      const saved = saveGameToSlot(targetSlot, initial);
+      setGameState(saved);
+      setSlotSummaries(getAllSlotSummaries());
+      setActiveModal(null);
+      setBattle(null);
+      setAutoPlayStatus(null);
+      setZoomLevel(1);
+      setScreen('PLAYING');
+      setDraftPlayerName('');
+      setDraftSlot(1);
+      setDraftCharacter('ash');
+      setDraftStarter('celebi');
+      const starterName = POKEMON_SPECIES[starterSpeciesId].name;
+      showToast(
+        bonusCoins > 0
+          ? `Selamat datang, ${saved.playerName}! Partner: ${starterName} · Saldo awal ${saved.coins.toLocaleString('id-ID')} Koin.`
+          : `Selamat datang di Dunia Pokemon, ${saved.playerName}! Partner awal: ${starterName}.`
+      );
+    },
+    [showToast]
+  );
+
+  const handleLoadSlot = useCallback(
+    (slotIndex: number) => {
+      const loaded = loadGameFromSlot(slotIndex);
+      if (!loaded) return;
+      setGameState(loaded);
+      setActiveModal(null);
+      setBattle(null);
+      setAutoPlayStatus(null);
+      setZoomLevel(1);
+      setScreen('PLAYING');
+      showToast(`Permainan ${loaded.playerName} (Slot ${slotIndex}) dimuat.`);
+    },
+    [showToast]
+  );
+
+  const handleLoadUploadedSave = useCallback(
+    (data: GameStateData) => {
+      setGameState({ ...data, slotIndex: data.slotIndex ?? null });
+      setActiveModal(null);
+      setBattle(null);
+      setAutoPlayStatus(null);
+      setZoomLevel(1);
+      setScreen('PLAYING');
+      showToast(`Berkas simpanan ${data.playerName} berhasil dimuat!`);
+    },
+    [showToast]
+  );
+
+  const loginInFlightRef = useRef(false);
+
+  const handleGoogleLogin = useCallback(async () => {
+    if (loginInFlightRef.current) return;
+    loginInFlightRef.current = true;
+    try {
+      await signInWithGooglePopup();
+      showToast('Berhasil masuk dengan Akun Google!');
+    } catch (err) {
+      if (auth.currentUser) {
+        showToast('Berhasil masuk dengan Akun Google!');
+        return;
+      }
+      const msg = err instanceof Error ? err.message : '';
+      if (
+        !msg.includes('popup-closed-by-user') &&
+        !msg.includes('cancelled-popup-request')
+      ) {
+        showToast('Gagal masuk dengan Google. Pastikan pop-up diizinkan.');
+      }
+    } finally {
+      loginInFlightRef.current = false;
+    }
+  }, [showToast]);
+
+  const handleGoogleLogout = useCallback(async () => {
+    try {
+      await signOutFirebase();
+      showToast('Anda telah keluar dari Akun Google.');
+    } catch {
+      showToast('Gagal keluar dari Akun Google.');
+    }
+  }, [showToast]);
+
+  const handleSaveToCloud = useCallback(
+    async (slotIndex: number) => {
+      if (!authUser) {
+        showToast('Masuk dengan Akun Google terlebih dahulu untuk menyimpan ke Cloud.');
+        return;
+      }
+      setCloudBusy(true);
+      try {
+        await saveGameToCloud(authUser, slotIndex, gameState);
+        const refreshed = await listCloudSaves(authUser.uid);
+        setCloudSaves(refreshed);
+        showToast(`Progres berhasil disimpan ke Cloud Slot ${slotIndex}!`);
+      } catch {
+        showToast('Gagal menyimpan ke Cloud. Periksa koneksi Anda.');
+      } finally {
+        setCloudBusy(false);
+      }
+    },
+    [authUser, gameState, showToast]
+  );
+
+  const handleLoadFromCloud = useCallback(
+    async (slotIndex: number) => {
+      if (!authUser) return;
+      setCloudBusy(true);
+      try {
+        const loaded = await loadGameFromCloud(authUser.uid, slotIndex);
+        if (!loaded) {
+          showToast(`Cloud Slot ${slotIndex} kosong.`);
+          return;
+        }
+        const normalized = normalizeLoadedGameState(loaded);
+        setGameState(normalized);
+        setActiveModal(null);
+        setBattle(null);
+        setPvpBattle(null);
+        setAutoPlayStatus(null);
+        setZoomLevel(1);
+        setScreen('PLAYING');
+        showToast(`Simpanan Cloud Slot ${slotIndex} (${normalized.playerName}) dimuat!`);
+      } catch {
+        showToast('Gagal memuat simpanan Cloud.');
+      } finally {
+        setCloudBusy(false);
+      }
+    },
+    [authUser, showToast]
+  );
+
+  const handleSyncPlayerMove = useCallback(
+    (areaId: AreaId, x: number, y: number, facing: 'down' | 'up' | 'left' | 'right') => {
+      if (!authUserRef.current) return;
+      const now = performance.now();
+      if (now - lastMoveSyncAtRef.current < 110) return;
+      lastMoveSyncAtRef.current = now;
+      const gs = gameStateRef.current;
+      const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+      pvpSocket.send({
+        type: 'presence:move',
+        areaId,
+        x,
+        y,
+        facing,
+        displayName: gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih',
+        characterId: gs.characterId || 'ash',
+        activeSpeciesId: lead?.speciesId || 'celebi',
+      });
+    },
+    []
+  );
+
+  const handleChallengePlayer = useCallback(
+    (targetUid: string) => {
+      if (!authUserRef.current) {
+        showToast('Masuk dengan Akun Google terlebih dahulu untuk duel PvP.');
+        return;
+      }
+      pvpSocket.send({
+        type: 'duel:send_invite',
+        targetUid,
+        team: serializeTeamForPvp(gameStateRef.current.team),
+      });
+      setSelectedOnlinePlayer(null);
+    },
+    [showToast]
+  );
+
+  const handleInviteCoop = useCallback(
+    (targetUid: string) => {
+      if (!authUserRef.current) {
+        showToast('Masuk dengan Akun Google terlebih dahulu untuk Tim Battle.');
+        return;
+      }
+      const gs = gameStateRef.current;
+      pvpSocket.send({
+        type: 'coop:send_invite',
+        targetUid,
+        coopTeam: serializeTeamForCoop(gs.team),
+        activeUid: gs.activePokemonUid,
+        balls: gs.bag.balls,
+      });
+      setSelectedOnlinePlayer(null);
+    },
+    [showToast]
+  );
+
+  const handleRespondInvite = useCallback(
+    (inviteId: string, accept: boolean, kind?: 'DUEL' | 'COOP') => {
+      const gs = gameStateRef.current;
+      const isCoop = kind === 'COOP' || incomingInvite?.kind === 'COOP';
+      if (isCoop) {
+        pvpSocket.send({
+          type: 'coop:respond_invite',
+          inviteId,
+          accept,
+          coopTeam: serializeTeamForCoop(gs.team),
+          activeUid: gs.activePokemonUid,
+          balls: gs.bag.balls,
+        });
+      } else {
+        pvpSocket.send({
+          type: 'duel:respond_invite',
+          inviteId,
+          accept,
+          team: serializeTeamForPvp(gs.team),
+        });
+      }
+      setIncomingInvite(null);
+    },
+    [incomingInvite?.kind]
+  );
+
+  const handleLeaveCoopParty = useCallback(() => {
+    pvpSocket.send({ type: 'coop:leave_party' });
+    setCoopParty(null);
+    showToast('Tim Battle Co-op dibubarkan.');
+  }, [showToast]);
+
+  // Sinkronisasi posisi dari WorldCanvas
+  const handleSyncPlayerPos = useCallback((areaId: AreaId, x: number, y: number) => {
+    setGameState((prev) => {
+      if (prev.areaId === areaId && Math.abs(prev.playerX - x) < 1 && Math.abs(prev.playerY - y) < 1) {
+        return prev;
+      }
+      return { ...prev, areaId, playerX: x, playerY: y };
+    });
+  }, []);
+
+  // Kemajuan waktu, siklus 4 musim 14 hari, dan pertumbuhan kebun 16 petak
+  const advanceWorldMinutes = useCallback(
+    (
+      prev: GameStateData,
+      minutesDelta: number,
+      autoHarvestPlots?: number[],
+      autoWaterPlots?: number[]
+    ): GameStateData => {
+      let minuteOfDay = prev.minuteOfDay + minutesDelta;
+      let day = prev.day;
+      let totalDays = prev.totalDays;
+      let seasonIndex = prev.seasonIndex;
+
+      while (minuteOfDay >= 1440) {
+        minuteOfDay -= 1440;
+        day += 1;
+        totalDays += 1;
+        if (day > DAYS_PER_SEASON) {
+          day = 1;
+          seasonIndex = (seasonIndex + 1) % 4;
+        }
+      }
+
+      const currentSeasonId = SEASON_IDS[seasonIndex % 4];
+      const nextHome = { ...prev.homeInventory };
+      const nextPlots = prev.gardenPlots.map((plot) => {
+        let updated = plot;
+
+        if (autoWaterPlots?.includes(plot.index) && updated.berryId && !updated.watered) {
+          updated = { ...updated, watered: true };
+        }
+
+        if (updated.berryId && !updated.readyToHarvest && minutesDelta > 0) {
+          const berry = BERRY_MAP[updated.berryId];
+          if (berry) {
+            const waterMult = updated.watered ? 2.0 : 1.0;
+            const seasonMult =
+              berry.category === 'spesial'
+                ? 1.0
+                : !berry.preferredSeason || berry.preferredSeason === currentSeasonId
+                  ? 1.5
+                  : 0.9;
+            const gainPct = (minutesDelta / berry.growthMinutes) * 100 * waterMult * seasonMult;
+            const nextProg = Math.min(100, updated.progress + gainPct);
+            updated = {
+              ...updated,
+              progress: nextProg,
+              readyToHarvest: nextProg >= 100,
+            };
+          }
+        }
+
+        // Panen otomatis Pekerja Kebun -> 2x masuk Inventori Rumah tanpa EXP
+        if (autoHarvestPlots?.includes(updated.index) && updated.readyToHarvest && updated.berryId) {
+          nextHome[updated.berryId] = (nextHome[updated.berryId] || 0) + 2;
+          updated = {
+            index: updated.index,
+            berryId: null,
+            progress: 0,
+            watered: false,
+            readyToHarvest: false,
+          };
+        }
+
+        return updated;
+      });
+
+      let nextForageCooldowns = prev.forageCooldowns;
+      if (minutesDelta > 0 && Object.keys(prev.forageCooldowns).length > 0) {
+        nextForageCooldowns = {};
+        for (const [nodeId, rem] of Object.entries(prev.forageCooldowns)) {
+          const nextRem = rem - minutesDelta;
+          if (nextRem > 0.01) {
+            nextForageCooldowns[nodeId] = nextRem;
+          }
+        }
+      }
+
+      return {
+        ...prev,
+        minuteOfDay,
+        day,
+        totalDays,
+        seasonIndex,
+        gardenPlots: nextPlots,
+        forageCooldowns: nextForageCooldowns,
+        homeInventory: nextHome,
+      };
+    },
+    []
+  );
+
+  const handleAdvanceTime = useCallback(
+    (minutesDelta: number, autoHarvestPlots?: number[], autoWaterPlots?: number[]) => {
+      setGameState((prev) =>
+        advanceWorldMinutes(prev, minutesDelta, autoHarvestPlots, autoWaterPlots)
+      );
+    },
+    [advanceWorldMinutes]
+  );
+
+  const handleEnterPortal = useCallback(
+    (portal: PortalDef) => {
+      setAreaOnlinePlayers([]);
+      setGameState((prev) => ({
+        ...prev,
+        areaId: portal.targetArea,
+        playerX: portal.targetX,
+        playerY: portal.targetY,
+      }));
+      if (authUserRef.current) {
+        const gs = gameStateRef.current;
+        const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+        pvpSocket.send({
+          type: 'presence:move',
+          areaId: portal.targetArea,
+          x: portal.targetX,
+          y: portal.targetY,
+          facing: 'down',
+          displayName: gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih',
+          characterId: gs.characterId || 'ash',
+          activeSpeciesId: lead?.speciesId || 'celebi',
+        });
+      }
+      setProximityPrompt(null);
+      showToast(`Memasuki ${AREAS[portal.targetArea].name}`);
+    },
+    [showToast]
+  );
+
+  const handleOpenBuilding = useCallback((buildingId: BuildingId) => {
+    setActiveModal({ type: 'BUILDING', buildingId });
+  }, []);
+
+  const handleOpenGardenPlot = useCallback((plotIndex: number) => {
+    setActiveModal({ type: 'GARDEN_PLOT', plotIndex });
+  }, []);
+
+  const handleForageBerry = useCallback(
+    (nodeId: string, berryId: string) => {
+      setGameState((prev) => {
+        if ((prev.forageCooldowns[nodeId] || 0) > 0) return prev;
+        const areaNode =
+          AREAS[prev.areaId]?.forageNodes.find((n) => n.id === nodeId) ||
+          Object.values(AREAS)
+            .flatMap((a) => a.forageNodes)
+            .find((n) => n.id === nodeId);
+        const respawn = areaNode?.respawnMinutes ?? 160;
+        const berryName = BERRY_MAP[berryId]?.name || 'Berry';
+        soundEngine.playHarvest();
+        if (!prev.autoPlay) {
+          showToast(`Memetik 1× ${berryName} dari semak liar!`);
+        }
+        return {
+          ...prev,
+          forageCooldowns: {
+            ...prev.forageCooldowns,
+            [nodeId]: respawn,
+          },
+          bag: {
+            ...prev.bag,
+            berries: {
+              ...prev.bag.berries,
+              [berryId]: (prev.bag.berries[berryId] || 0) + 1,
+            },
+          },
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleAutoPlayAction = useCallback((action: AutoPlayAction) => {
+    setGameState((prev) => {
+      const currentSeasonId = SEASON_IDS[prev.seasonIndex % 4];
+
+      if (action.type === 'HARVEST') {
+        const plot = prev.gardenPlots[action.plotIndex];
+        if (!plot || !plot.readyToHarvest || !plot.berryId) return prev;
+        soundEngine.playHarvest();
+        return {
+          ...prev,
+          homeInventory: {
+            ...prev.homeInventory,
+            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + 2,
+          },
+          gardenPlots: prev.gardenPlots.map((p) =>
+            p.index === action.plotIndex
+              ? { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false }
+              : p
+          ),
+        };
+      }
+
+      if (action.type === 'WATER') {
+        const plot = prev.gardenPlots[action.plotIndex];
+        if (!plot || !plot.berryId || plot.watered || plot.readyToHarvest) return prev;
+        soundEngine.playClick();
+        return {
+          ...prev,
+          gardenPlots: prev.gardenPlots.map((p) =>
+            p.index === action.plotIndex ? { ...p, watered: true } : p
+          ),
+        };
+      }
+
+      if (action.type === 'PLANT') {
+        const plot = prev.gardenPlots[action.plotIndex];
+        if (!plot || plot.berryId) return prev;
+        const ownedSeedIds = Object.keys(prev.bag.seeds).filter(
+          (id) => (prev.bag.seeds[id] || 0) > 0
+        );
+        if (ownedSeedIds.length === 0) return prev;
+
+        // Prioritaskan bibit musiman sesuai musim aktif, lalu bibit lain
+        const seasonalPick = ownedSeedIds.find(
+          (id) => BERRY_MAP[id]?.preferredSeason === currentSeasonId
+        );
+        const chosenId = seasonalPick || ownedSeedIds[0];
+        soundEngine.playClick();
+        return {
+          ...prev,
+          gardenPlots: prev.gardenPlots.map((p) =>
+            p.index === action.plotIndex
+              ? { ...p, berryId: chosenId, progress: 0, watered: false, readyToHarvest: false }
+              : p
+          ),
+          bag: {
+            ...prev.bag,
+            seeds: {
+              ...prev.bag.seeds,
+              [chosenId]: prev.bag.seeds[chosenId] - 1,
+            },
+          },
+        };
+      }
+
+      if (action.type === 'BUY_SEEDS') {
+        const emptyCount = prev.gardenPlots.filter((p) => !p.berryId).length;
+        const currentSeeds = Object.values(prev.bag.seeds).reduce((s, v) => s + (v || 0), 0);
+        const desiredTotal = Math.max(emptyCount, 12);
+        let toBuy = Math.max(0, Math.min(14, desiredTotal - currentSeeds));
+        if (toBuy <= 0) return prev;
+
+        const seasonalBerries = BERRIES.filter((b) => b.preferredSeason === currentSeasonId);
+        const fallbackBerries = BERRIES.filter((b) => b.category === 'alam').sort(
+          (a, b) => a.seedPrice - b.seedPrice
+        );
+        const candidates = [...seasonalBerries, ...fallbackBerries];
+
+        let coins = prev.coins;
+        const nextSeeds = { ...prev.bag.seeds };
+        let bought = 0;
+
+        while (toBuy > 0) {
+          const affordable = candidates.find((b) => b.seedPrice <= coins);
+          if (!affordable) break;
+          coins -= affordable.seedPrice;
+          nextSeeds[affordable.id] = (nextSeeds[affordable.id] || 0) + 1;
+          bought += 1;
+          toBuy -= 1;
+        }
+
+        if (bought <= 0) return prev;
+        soundEngine.playClick();
+        return {
+          ...prev,
+          coins,
+          bag: {
+            ...prev.bag,
+            seeds: nextSeeds,
+          },
+        };
+      }
+
+      if (action.type === 'SELL_BERRIES') {
+        let earned = 0;
+        const nextHome: Record<string, number> = { ...prev.homeInventory };
+        for (const [id, qty] of Object.entries(nextHome)) {
+          if (!qty || qty <= 0) continue;
+          const b = BERRY_MAP[id];
+          if (!b || b.category === 'spesial' || b.summonOnly) continue;
+          earned += b.berrySellPrice * qty;
+          nextHome[id] = 0;
+        }
+
+        const nextBagBerries: Record<string, number> = { ...prev.bag.berries };
+        let healReserveLeft = 3;
+        for (const [id, qty] of Object.entries(nextBagBerries)) {
+          if (!qty || qty <= 0) continue;
+          const b = BERRY_MAP[id];
+          if (!b || b.category === 'spesial' || b.summonOnly) continue;
+          let sellQty = qty;
+          if ((id === 'oran' || id === 'sitrus') && healReserveLeft > 0) {
+            const keep = Math.min(qty, healReserveLeft);
+            healReserveLeft -= keep;
+            sellQty = qty - keep;
+          }
+          if (sellQty > 0) {
+            earned += b.berrySellPrice * sellQty;
+            nextBagBerries[id] = qty - sellQty;
+          }
+        }
+
+        if (earned <= 0) return prev;
+        soundEngine.playHarvest();
+        return {
+          ...prev,
+          coins: prev.coins + earned,
+          homeInventory: nextHome,
+          bag: {
+            ...prev.bag,
+            berries: nextBagBerries,
+          },
+        };
+      }
+
+      return prev;
+    });
+  }, []);
+
+  // Memulai Pertarungan -> Jika dalam Tim Co-op (2 pemain), kirim ke server untuk 2v2!
+  const handleTriggerWildEncounter = useCallback((spawn: WildSpawnDef) => {
+    setActiveModal(null);
+
+    const activeParty = coopPartyRef.current;
+    if (activeParty && activeParty.members.length === 2 && authUserRef.current) {
+      const now = performance.now();
+      if (now - coopEncounterPendingRef.current < 1600) return;
+      coopEncounterPendingRef.current = now;
+
+      const cur = gameStateRef.current;
+      let activeUid = cur.activePokemonUid;
+      const activeObj = cur.team.find((p) => p.uid === activeUid);
+      if (!activeObj || activeObj.hp <= 0) {
+        const alive = cur.team.find((p) => p.hp > 0);
+        if (alive) activeUid = alive.uid;
+      }
+
+      setGameState((prev) => ({
+        ...prev,
+        autoPlay: false,
+        speedMultiplier: 1,
+        activePokemonUid: activeUid,
+      }));
+
+      pvpSocket.send({
+        type: 'coop:start_encounter',
+        areaId: cur.areaId,
+        speciesId: spawn.speciesId,
+        level: spawn.level,
+        coopTeam: serializeTeamForCoop(cur.team),
+        activeUid,
+        balls: cur.bag.balls,
+      });
+      return;
+    }
+
+    setGameState((prev) => {
+      const prevAutoPlay = prev.autoPlay;
+      const prevSpeedMultiplier = prev.speedMultiplier;
+      // Pastikan Pokémon aktif punya HP > 0
+      let activeUid = prev.activePokemonUid;
+      const activeObj = prev.team.find((p) => p.uid === activeUid);
+      if (!activeObj || activeObj.hp <= 0) {
+        const alive = prev.team.find((p) => p.hp > 0);
+        if (alive) activeUid = alive.uid;
+      }
+
+      const enemy = createPokemonInstance(
+        spawn.speciesId,
+        spawn.level,
+        prev.areaId,
+        prev.totalDays
+      );
+      const sp = POKEMON_SPECIES[spawn.speciesId];
+
+      setBattle({
+        spawnId: spawn.spawnId,
+        enemy,
+        phase: 'PLAYER_CHOICE',
+        phaseStartedAt: performance.now(),
+        phaseDurationMs: 0,
+        prevAutoPlay,
+        prevSpeedMultiplier,
+        turnOwner: 'player',
+        improve: {
+          megaActive: false,
+          fusionActive: false,
+          letsJoinActive: false,
+        },
+        pendingAction: null,
+        logMessage: `${sp.isBoss ? 'Bos Legendaris ' : ''}${sp.name} Lv.${spawn.level} menghadang!`,
+        floatingDamage: null,
+      });
+
+      return {
+        ...prev,
+        autoPlay: false, // Nonaktifkan semua percepatan otomatis saat battle
+        speedMultiplier: 1, // Paksa kecepatan normal 1.0x saat battle
+        activePokemonUid: activeUid,
+      };
+    });
+  }, []);
+
+  // Aksi Kebun 16 Petak
+  const handlePlantSeed = useCallback(
+    (plotIndex: number, berryId: string) => {
+      soundEngine.playClick();
+      setGameState((prev) => {
+        if ((prev.bag.seeds[berryId] || 0) <= 0) return prev;
+        if (prev.gardenPlots[plotIndex]?.berryId) return prev;
+        const nextPlots = prev.gardenPlots.map((p) =>
+          p.index === plotIndex
+            ? { ...p, berryId, progress: 0, watered: false, readyToHarvest: false }
+            : p
+        );
+        return {
+          ...prev,
+          gardenPlots: nextPlots,
+          bag: {
+            ...prev.bag,
+            seeds: { ...prev.bag.seeds, [berryId]: prev.bag.seeds[berryId] - 1 },
+          },
+        };
+      });
+      showToast(`Menanam bibit ${BERRY_MAP[berryId].name} di Petak #${plotIndex + 1}.`);
+    },
+    [showToast]
+  );
+
+  const handleWaterPlot = useCallback((plotIndex: number) => {
+    soundEngine.playClick();
+    setGameState((prev) => ({
+      ...prev,
+      gardenPlots: prev.gardenPlots.map((p) =>
+        p.index === plotIndex && p.berryId ? { ...p, watered: true } : p
+      ),
+    }));
+  }, []);
+
+  const handleHarvestPlot = useCallback(
+    (plotIndex: number) => {
+      setGameState((prev) => {
+        const plot = prev.gardenPlots[plotIndex];
+        if (!plot || !plot.readyToHarvest || !plot.berryId) return prev;
+        const berryName = BERRY_MAP[plot.berryId]?.name || 'Berry';
+        soundEngine.playHarvest();
+        showToast(`Panen 2× ${berryName} masuk ke Inventori Rumah!`);
+        return {
+          ...prev,
+          homeInventory: {
+            ...prev.homeInventory,
+            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + 2,
+          },
+          gardenPlots: prev.gardenPlots.map((p) =>
+            p.index === plotIndex
+              ? { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false }
+              : p
+          ),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleWaterAllPlots = useCallback(() => {
+    soundEngine.playClick();
+    setGameState((prev) => ({
+      ...prev,
+      gardenPlots: prev.gardenPlots.map((p) =>
+        p.berryId && !p.readyToHarvest ? { ...p, watered: true } : p
+      ),
+    }));
+    showToast('Semua petak aktif telah disiram.');
+  }, [showToast]);
+
+  const handleHarvestAllPlots = useCallback(() => {
+    setGameState((prev) => {
+      let count = 0;
+      const nextHome = { ...prev.homeInventory };
+      const nextPlots = prev.gardenPlots.map((p) => {
+        if (p.readyToHarvest && p.berryId) {
+          nextHome[p.berryId] = (nextHome[p.berryId] || 0) + 2;
+          count += 1;
+          return { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
+        }
+        return p;
+      });
+      if (count > 0) {
+        soundEngine.playHarvest();
+        showToast(`Memanen ${count} petak (2× hasil) ke Inventori Rumah!`);
+      }
+      return { ...prev, homeInventory: nextHome, gardenPlots: nextPlots };
+    });
+  }, [showToast]);
+
+  // Aksi Rumah Player
+  const handleHealAndSleep = useCallback(
+    (skipToMorning: boolean) => {
+      soundEngine.playHeal();
+      setGameState((prev) => {
+        const healedTeam = prev.team.map((p) => ({ ...p, hp: p.maxHp }));
+        let nextState: GameStateData = { ...prev, team: healedTeam };
+        if (skipToMorning) {
+          // Hitung menit sampai jam 07:00 hari berikutnya
+          const minsUntilMorning =
+            prev.minuteOfDay < 420 ? 420 - prev.minuteOfDay : 1440 - prev.minuteOfDay + 420;
+          nextState = advanceWorldMinutes(nextState, minsUntilMorning);
+        }
+        return nextState;
+      });
+      showToast(
+        skipToMorning
+          ? 'Tidur nyenyak hingga pagi 07:00! Tim pulih penuh & kebun bertumbuh.'
+          : 'HP seluruh tim Pokémon pulih sepenuhnya!'
+      );
+    },
+    [advanceWorldMinutes, showToast]
+  );
+
+  const handleMoveHomeItemToBag = useCallback((berryId: string, amount: number) => {
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const avail = prev.homeInventory[berryId] || 0;
+      const take = Math.min(avail, amount);
+      if (take <= 0) return prev;
+      return {
+        ...prev,
+        homeInventory: { ...prev.homeInventory, [berryId]: avail - take },
+        bag: {
+          ...prev.bag,
+          berries: { ...prev.bag.berries, [berryId]: (prev.bag.berries[berryId] || 0) + take },
+        },
+      };
+    });
+  }, []);
+
+  const handleSetWorkerPokemon = useCallback(
+    (uid: string | null) => {
+      soundEngine.playClick();
+      setGameState((prev) => ({ ...prev, workerPokemonUid: uid }));
+      showToast(
+        uid ? 'Pekerja Kebun ditugaskan merawat 32 petak secara otomatis.' : 'Pekerja Kebun diistirahatkan.'
+      );
+    },
+    [showToast]
+  );
+
+  const handleRedeemGiftCode = useCallback(
+    (code: string) => {
+      const normalizedCode = code.trim().toLowerCase();
+      const rewardCoins = normalizedCode ? GIFT_CODES[normalizedCode] : undefined;
+      if (!rewardCoins) {
+        return { ok: false, message: 'Kode hadiah tidak valid.' };
+      }
+      const alreadyRedeemed = gameState.redeemedCodes.some(
+        (savedCode) => savedCode.trim().toLowerCase() === normalizedCode
+      );
+      if (alreadyRedeemed) {
+        return { ok: false, message: 'Kode rahasia ini sudah pernah diklaim sebelumnya.' };
+      }
+      soundEngine.playLevelUp();
+      setGameState((prev) => ({
+        ...prev,
+        coins: prev.coins + rewardCoins,
+        redeemedCodes: [...prev.redeemedCodes, normalizedCode],
+      }));
+      showToast(`Kode rahasia berhasil! +${rewardCoins.toLocaleString('id-ID')} Koin.`);
+      return {
+        ok: true,
+        message: `Berhasil! +${rewardCoins.toLocaleString('id-ID')} Koin ditambahkan.`,
+      };
+    },
+    [gameState.redeemedCodes, showToast]
+  );
+
+  const handleCompleteSimulatedAd = useCallback(() => {
+    soundEngine.playHarvest();
+    setGameState((prev) => ({ ...prev, coins: prev.coins + AD_REWARD_COINS }));
+    showToast(`Iklan selesai! +${AD_REWARD_COINS.toLocaleString('id-ID')} Koin diterima.`);
+  }, [showToast]);
+
+  // Aksi Poke Market & Poke Center & Mart & Training Center
+  const handleBuySeed = useCallback((berryId: string, qty: number) => {
+    const b = BERRY_MAP[berryId];
+    if (!b) return;
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const cost = b.seedPrice * qty;
+      if (prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        bag: {
+          ...prev.bag,
+          seeds: { ...prev.bag.seeds, [berryId]: (prev.bag.seeds[berryId] || 0) + qty },
+        },
+      };
+    });
+  }, []);
+
+  const handleSellSeed = useCallback((berryId: string, qty: number) => {
+    const b = BERRY_MAP[berryId];
+    if (!b) return;
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const owned = prev.bag.seeds[berryId] || 0;
+      const sellQty = Math.min(owned, qty);
+      if (sellQty <= 0) return prev;
+      return {
+        ...prev,
+        coins: prev.coins + Math.max(1, Math.floor(b.seedPrice * 0.5)) * sellQty,
+        bag: {
+          ...prev.bag,
+          seeds: { ...prev.bag.seeds, [berryId]: owned - sellQty },
+        },
+      };
+    });
+  }, []);
+
+  const handleHealTeamFree = useCallback(() => {
+    soundEngine.playHeal();
+    setGameState((prev) => ({
+      ...prev,
+      team: prev.team.map((p) => ({ ...p, hp: p.maxHp })),
+    }));
+    showToast('HP seluruh tim Pokémon dipulihkan secara gratis!');
+  }, [showToast]);
+
+  const handleBuyBall = useCallback((ballId: BallId, qty: number) => {
+    const ball = POKE_BALLS[ballId];
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const cost = ball.buyPrice * qty;
+      if (prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        bag: {
+          ...prev.bag,
+          balls: { ...prev.bag.balls, [ballId]: (prev.bag.balls[ballId] || 0) + qty },
+        },
+      };
+    });
+  }, []);
+
+  const handleSellBall = useCallback((ballId: BallId, qty: number) => {
+    const ball = POKE_BALLS[ballId];
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const owned = prev.bag.balls[ballId] || 0;
+      const sellQty = Math.min(owned, qty);
+      if (sellQty <= 0) return prev;
+      return {
+        ...prev,
+        coins: prev.coins + ball.sellPrice * sellQty,
+        bag: {
+          ...prev.bag,
+          balls: { ...prev.bag.balls, [ballId]: owned - sellQty },
+        },
+      };
+    });
+  }, []);
+
+  const handleBuyBerry = useCallback((berryId: string, qty: number) => {
+    const b = BERRY_MAP[berryId];
+    if (!b || b.berryBuyPrice <= 0 || b.summonOnly) return;
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const cost = b.berryBuyPrice * qty;
+      if (prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        bag: {
+          ...prev.bag,
+          berries: { ...prev.bag.berries, [berryId]: (prev.bag.berries[berryId] || 0) + qty },
+        },
+      };
+    });
+  }, []);
+
+  const handleSellBerry = useCallback((berryId: string, qty: number) => {
+    const b = BERRY_MAP[berryId];
+    if (!b) return;
+    soundEngine.playClick();
+    setGameState((prev) => {
+      const owned = prev.bag.berries[berryId] || 0;
+      const sellQty = Math.min(owned, qty);
+      if (sellQty <= 0) return prev;
+      return {
+        ...prev,
+        coins: prev.coins + b.berrySellPrice * sellQty,
+        bag: {
+          ...prev.bag,
+          berries: { ...prev.bag.berries, [berryId]: owned - sellQty },
+        },
+      };
+    });
+  }, []);
+
+  const handleTrainPokemonExp = useCallback(
+    (uid: string, expGain: number, costCoins: number) => {
+      setGameState((prev) => {
+        if (prev.coins < costCoins) return prev;
+        const targetPoke = prev.team.find((p) => p.uid === uid);
+        if (!targetPoke || targetPoke.level >= MAX_POKEMON_LEVEL) {
+          showToast(`Pokémon sudah mencapai level maksimal (Lv.${MAX_POKEMON_LEVEL}).`);
+          return prev;
+        }
+        let leveled = false;
+        let newLv = 10;
+        let pokeName = '';
+        const nextTeam = prev.team.map((p) => {
+          if (p.uid !== uid) return p;
+          const res = grantPokemonExp(p, expGain);
+          leveled = res.leveledUp;
+          newLv = res.updated.level;
+          pokeName = POKEMON_SPECIES[p.speciesId].name;
+          return res.updated;
+        });
+
+        if (leveled) {
+          soundEngine.playLevelUp();
+          showToast(`${pokeName} naik ke Level ${newLv}!`);
+        } else {
+          soundEngine.playClick();
+          showToast(`${pokeName} memperoleh +${expGain} EXP.`);
+        }
+
+        return {
+          ...prev,
+          coins: prev.coins - costCoins,
+          team: nextTeam,
+        };
+      });
+    },
+    [showToast]
+  );
+
+  // Tim, Tas, & Simpanan
+  const handleSetActivePokemon = useCallback((uid: string) => {
+    soundEngine.playClick();
+    setGameState((prev) => ({ ...prev, activePokemonUid: uid }));
+  }, []);
+
+  const handleSwapTeamStorage = useCallback(
+    (fromTeamUid: string | null, fromStorageUid: string | null) => {
+      soundEngine.playClick();
+      setGameState((prev) => {
+        if (fromTeamUid && prev.team.length > 1) {
+          const target = prev.team.find((p) => p.uid === fromTeamUid);
+          if (!target) return prev;
+          const nextTeam = prev.team.filter((p) => p.uid !== fromTeamUid);
+          const nextActive =
+            prev.activePokemonUid === fromTeamUid ? nextTeam[0].uid : prev.activePokemonUid;
+          return {
+            ...prev,
+            activePokemonUid: nextActive,
+            team: nextTeam,
+            storage: [...prev.storage, target],
+          };
+        }
+        if (fromStorageUid && prev.team.length < 6) {
+          const target = prev.storage.find((p) => p.uid === fromStorageUid);
+          if (!target) return prev;
+          return {
+            ...prev,
+            team: [...prev.team, target],
+            storage: prev.storage.filter((p) => p.uid !== fromStorageUid),
+          };
+        }
+        return prev;
+      });
+    },
+    []
+  );
+
+  const handleUseBerryOnPokemon = useCallback(
+    (berryId: string, pokemonUid: string) => {
+      const berry = BERRY_MAP[berryId];
+      if (!berry || berry.healAmount <= 0 || berry.summonOnly) return;
+      soundEngine.playHeal();
+      setGameState((prev) => {
+        if ((prev.bag.berries[berryId] || 0) <= 0) return prev;
+        return {
+          ...prev,
+          bag: {
+            ...prev.bag,
+            berries: { ...prev.bag.berries, [berryId]: prev.bag.berries[berryId] - 1 },
+          },
+          team: prev.team.map((p) =>
+            p.uid === pokemonUid ? { ...p, hp: Math.min(p.maxHp, p.hp + berry.healAmount) } : p
+          ),
+        };
+      });
+      showToast(`Memakai ${berry.name} (+${berry.healAmount} HP).`);
+    },
+    [showToast]
+  );
+
+  const handleSaveToSlot = useCallback(
+    (slotIndex: number) => {
+      soundEngine.playClick();
+      const saved = saveGameToSlot(slotIndex, gameState);
+      setGameState(saved);
+      setSlotSummaries(getAllSlotSummaries());
+      showToast(`Permainan disimpan ke Slot ${slotIndex}!`);
+    },
+    [gameState, showToast]
+  );
+
+  const handleDownloadJson = useCallback(() => {
+    soundEngine.playClick();
+    exportSaveAsJsonFile(gameState);
+    showToast(`Mengunduh berkas ${gameState.playerName}.json`);
+  }, [gameState, showToast]);
+
+  // Handler Battle
+  const handleApplyPlayerDamage = useCallback((newHp: number) => {
+    setGameState((prev) => ({
+      ...prev,
+      team: prev.team.map((p) =>
+        p.uid === prev.activePokemonUid ? { ...p, hp: newHp } : p
+      ),
+    }));
+  }, []);
+
+  const handleConsumeBall = useCallback((ballId: BallId) => {
+    setGameState((prev) => ({
+      ...prev,
+      bag: {
+        ...prev.bag,
+        balls: { ...prev.bag.balls, [ballId]: Math.max(0, (prev.bag.balls[ballId] || 0) - 1) },
+      },
+    }));
+  }, []);
+
+  const handleUseBerryInBattle = useCallback(
+    (berryId: string): number => {
+      const berry = BERRY_MAP[berryId];
+      const active =
+        gameState.team.find((p) => p.uid === gameState.activePokemonUid) || gameState.team[0];
+      if (!berry || berry.healAmount <= 0 || berry.summonOnly) return active.hp;
+      const newHp = Math.min(active.maxHp, active.hp + berry.healAmount);
+      soundEngine.playHeal();
+      setGameState((prev) => ({
+        ...prev,
+        bag: {
+          ...prev.bag,
+          berries: {
+            ...prev.bag.berries,
+            [berryId]: Math.max(0, (prev.bag.berries[berryId] || 0) - 1),
+          },
+        },
+        team: prev.team.map((p) => (p.uid === active.uid ? { ...p, hp: newHp } : p)),
+      }));
+      return newHp;
+    },
+    [gameState.activePokemonUid, gameState.team]
+  );
+
+  const handleConsumeBerryOnly = useCallback((berryId: string) => {
+    soundEngine.playHeal();
+    setGameState((prev) => ({
+      ...prev,
+      bag: {
+        ...prev.bag,
+        berries: {
+          ...prev.bag.berries,
+          [berryId]: Math.max(0, (prev.bag.berries[berryId] || 0) - 1),
+        },
+      },
+    }));
+  }, []);
+
+  const handleConsumeMaxBerries = useCallback((berryId: string, count: number) => {
+    soundEngine.playHeal();
+    setGameState((prev) => ({
+      ...prev,
+      bag: {
+        ...prev.bag,
+        berries: consumeMaxBerries(prev.bag.berries, berryId, count),
+      },
+    }));
+  }, []);
+
+  const handleFinishBattle = useCallback(
+    (result: {
+      outcome: 'WIN' | 'LOSE' | 'CAUGHT' | 'FLED';
+      expGained: number;
+      coinsGained: number;
+      caughtEnemy?: ActiveBattleState['enemy'];
+    }) => {
+      const restoreAuto = battle?.prevAutoPlay ?? false;
+      const restoreSpeed = battle?.prevSpeedMultiplier ?? 1;
+      setBattle(null);
+
+      setGameState((prev) => {
+        if (result.outcome === 'LOSE') {
+          showToast('Tim kelelahan. Kembali ke Rumah Player di Area 00 untuk pemulihan.');
+          return {
+            ...prev,
+            autoPlay: restoreAuto,
+            speedMultiplier: restoreSpeed,
+            areaId: 'area_0',
+            playerX: BUILDINGS.rumah_player.doorX,
+            playerY: BUILDINGS.rumah_player.doorY + 44,
+            team: prev.team.map((p) => ({ ...p, hp: p.maxHp })),
+          };
+        }
+
+        if (result.outcome === 'FLED') {
+          return { ...prev, autoPlay: restoreAuto, speedMultiplier: restoreSpeed };
+        }
+
+        let leveledUp = false;
+        let levelMsg = '';
+        const nextTeam = prev.team.map((p) => {
+          if (p.uid !== prev.activePokemonUid) return p;
+          const granted = grantPokemonExp(p, result.expGained);
+          if (granted.leveledUp) {
+            leveledUp = true;
+            levelMsg = `${POKEMON_SPECIES[p.speciesId].name} naik ke Lv.${granted.updated.level}!`;
+          }
+          return granted.updated;
+        });
+
+        if (leveledUp) {
+          soundEngine.playLevelUp();
+        }
+
+        let finalTeam = nextTeam;
+        let finalStorage = prev.storage;
+        let caughtIds = prev.caughtSpeciesIds;
+
+        if (result.outcome === 'CAUGHT' && result.caughtEnemy) {
+          const caught = createPokemonInstance(
+            result.caughtEnemy.speciesId,
+            10,
+            result.caughtEnemy.caughtArea,
+            prev.totalDays
+          );
+          if (!caughtIds.includes(caught.speciesId)) {
+            caughtIds = [...caughtIds, caught.speciesId];
+          }
+          if (finalTeam.length < 6) {
+            finalTeam = [...finalTeam, caught];
+          } else {
+            finalStorage = [...finalStorage, caught];
+          }
+        }
+
+        if (levelMsg) {
+          showToast(levelMsg);
+        } else if (result.outcome === 'CAUGHT' && result.caughtEnemy) {
+          const spName = POKEMON_SPECIES[result.caughtEnemy.speciesId].name;
+          showToast(
+            finalTeam.length <= 6 && prev.team.length < 6
+              ? `${spName} bergabung ke Tim!`
+              : `${spName} disimpan ke Kotak Penyimpanan!`
+          );
+        }
+
+        return {
+          ...prev,
+          autoPlay: restoreAuto,
+          speedMultiplier: restoreSpeed,
+          coins: prev.coins + result.coinsGained,
+          team: finalTeam,
+          storage: finalStorage,
+          caughtSpeciesIds: caughtIds,
+        };
+      });
+    },
+    [battle?.prevAutoPlay, battle?.prevSpeedMultiplier, showToast]
+  );
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden bg-[#2B2118] select-none">
+      {/* Kanvas 60fps Terisolasi */}
+      <WorldCanvas
+        mode={screen === 'PLAYING' ? (battle || pvpBattle || coopBattle ? 'PAUSED' : 'EXPLORING') : 'TITLE'}
+        gameState={gameState}
+        zoomLevel={zoomLevel}
+        onSyncPlayerPos={handleSyncPlayerPos}
+        onAdvanceTime={handleAdvanceTime}
+        onEnterPortal={handleEnterPortal}
+        onOpenBuilding={handleOpenBuilding}
+        onOpenGardenPlot={handleOpenGardenPlot}
+        onForageBerry={handleForageBerry}
+        onAutoPlayAction={handleAutoPlayAction}
+        onAutoPlayStatusChange={setAutoPlayStatus}
+        onTriggerWildEncounter={handleTriggerWildEncounter}
+        onProximityChange={setProximityPrompt}
+        activeModal={activeModal}
+        onlinePlayers={screen === 'PLAYING' && authUser ? areaOnlinePlayers : []}
+        onClickOnlinePlayer={(player) => {
+          soundEngine.playClick();
+          setSelectedOnlinePlayer(player);
+        }}
+        onSyncPlayerMove={handleSyncPlayerMove}
+      />
+
+      {/* Wrapper Transisi Halus Antar-Layar: Menu Awal <-> Pengaturan/Muat <-> Pilih Pokémon <-> Koin Awal <-> Permainan Aktif */}
+      <ScreenTransitionWrapper screenKey={screen}>
+        {screen === 'TITLE' && (
+          <TitleScreen
+            muted={muted}
+            authUser={authUser}
+            authLoading={authLoading}
+            trainerProfile={trainerProfile}
+            onToggleMute={handleToggleMute}
+            onSelectNewGame={() => setScreen('NEW_SETUP')}
+            onSelectLoadGame={() => setScreen('LOAD_SELECT')}
+            onGoogleLogin={() => void handleGoogleLogin()}
+            onGoogleLogout={() => void handleGoogleLogout()}
+          />
+        )}
+
+        {screen === 'NEW_SETUP' && (
+          <NewGameSetupScreen
+            slots={slotSummaries}
+            muted={muted}
+            playerName={draftPlayerName}
+            selectedSlot={draftSlot}
+            onChangePlayerName={setDraftPlayerName}
+            onChangeSelectedSlot={setDraftSlot}
+            onToggleMute={handleToggleMute}
+            onBack={() => setScreen('TITLE')}
+            onProceedToStarter={() => setScreen('CHARACTER')}
+          />
+        )}
+
+        {screen === 'CHARACTER' && (
+          <CharacterSelectScreen
+            playerName={draftPlayerName}
+            selectedSlot={draftSlot}
+            selectedCharacter={draftCharacter}
+            muted={muted}
+            onToggleMute={handleToggleMute}
+            onSelectCharacter={setDraftCharacter}
+            onBack={() => setScreen('NEW_SETUP')}
+            onProceedToStarter={() => setScreen('STARTER')}
+          />
+        )}
+
+        {screen === 'LOAD_SELECT' && (
+          <LoadGameSelectScreen
+            slots={slotSummaries}
+            muted={muted}
+            authUser={authUser}
+            cloudSaves={cloudSaves}
+            cloudBusy={cloudBusy}
+            onToggleMute={handleToggleMute}
+            onBack={() => setScreen('TITLE')}
+            onLoadSlot={handleLoadSlot}
+            onLoadCloudSlot={(idx) => void handleLoadFromCloud(idx)}
+            onLoadUploadedSave={handleLoadUploadedSave}
+          />
+        )}
+
+        {screen === 'STARTER' && (
+          <StarterSelectScreen
+            playerName={draftPlayerName}
+            selectedSlot={draftSlot}
+            selectedCharacter={draftCharacter}
+            selectedStarter={draftStarter}
+            muted={muted}
+            onToggleMute={handleToggleMute}
+            onSelectStarter={setDraftStarter}
+            onBack={() => setScreen('CHARACTER')}
+            onConfirmStart={() => setScreen('COIN_BONUS')}
+          />
+        )}
+
+        {screen === 'COIN_BONUS' && (
+          <InitialCoinBonusScreen
+            playerName={draftPlayerName}
+            selectedSlot={draftSlot}
+            selectedStarter={draftStarter}
+            muted={muted}
+            onToggleMute={handleToggleMute}
+            onBack={() => setScreen('STARTER')}
+            onStartGame={(bonusCoins) =>
+              handleStartNewGame(
+                draftPlayerName.trim(),
+                draftSlot,
+                draftStarter,
+                bonusCoins,
+                draftCharacter
+              )
+            }
+          />
+        )}
+
+        {screen === 'PLAYING' && !battle && !pvpBattle && !coopBattle && (
+          <HudOverlay
+            gameState={gameState}
+            slotSummaries={slotSummaries}
+            zoomLevel={zoomLevel}
+            autoPlayStatus={autoPlayStatus}
+            proximityPrompt={proximityPrompt}
+            toastMessage={toastMessage}
+            onlineCount={onlineCount}
+            trainerProfile={trainerProfile}
+            coopParty={coopParty}
+            currentUid={authUser?.uid || null}
+            smartphoneMode={smartphoneMode}
+            isFullscreen={isFullscreen}
+            onToggleSmartphoneMode={handleToggleSmartphoneMode}
+            onToggleFullscreen={() => void handleToggleFullscreen()}
+            onLeaveCoopParty={handleLeaveCoopParty}
+            onSetZoom={setZoomLevel}
+            onToggleAutoPlay={() =>
+              setGameState((prev) => ({ ...prev, autoPlay: !prev.autoPlay }))
+            }
+            onSetSpeed={(speed: SpeedMultiplier) =>
+              setGameState((prev) => ({ ...prev, speedMultiplier: speed }))
+            }
+            onOpenModal={setActiveModal}
+          />
+        )}
+      </ScreenTransitionWrapper>
+
+      {/* Modal 4 Bangunan */}
+      {screen === 'PLAYING' && activeModal?.type === 'BUILDING' && (
+        <BuildingModals
+          buildingId={activeModal.buildingId}
+          gameState={gameState}
+          onClose={() => setActiveModal(null)}
+          onHealAndSleep={handleHealAndSleep}
+          onMoveHomeItemToBag={handleMoveHomeItemToBag}
+          onSetWorkerPokemon={handleSetWorkerPokemon}
+          onBuySeed={handleBuySeed}
+          onSellSeed={handleSellSeed}
+          onHealTeamFree={handleHealTeamFree}
+          onBuyBall={handleBuyBall}
+          onSellBall={handleSellBall}
+          onBuyBerry={handleBuyBerry}
+          onSellBerry={handleSellBerry}
+          onTrainPokemonExp={handleTrainPokemonExp}
+        />
+      )}
+
+      {/* Modal Kebun, Tim, Tas, Peta, Simpan */}
+      {screen === 'PLAYING' &&
+        activeModal &&
+        activeModal.type !== 'BUILDING' &&
+        activeModal.type !== 'LEADERBOARD' &&
+        activeModal.type !== 'CODE_AD' && (
+          <SideDrawers
+            modal={activeModal}
+            gameState={gameState}
+            slotSummaries={slotSummaries}
+            authUser={authUser}
+            trainerProfile={trainerProfile}
+            cloudSaves={cloudSaves}
+            cloudBusy={cloudBusy}
+            muted={muted}
+            masterVolume={masterVolume}
+            onToggleMute={handleToggleMute}
+            onSetMasterVolume={handleSetMasterVolume}
+            onGoogleLogin={() => void handleGoogleLogin()}
+            onGoogleLogout={() => void handleGoogleLogout()}
+            onSaveToCloud={(slotIdx) => void handleSaveToCloud(slotIdx)}
+            onLoadFromCloud={(slotIdx) => void handleLoadFromCloud(slotIdx)}
+            onClose={() => setActiveModal(null)}
+            onPlantSeed={handlePlantSeed}
+            onWaterPlot={handleWaterPlot}
+            onHarvestPlot={handleHarvestPlot}
+            onWaterAllPlots={handleWaterAllPlots}
+            onHarvestAllPlots={handleHarvestAllPlots}
+            onSetActivePokemon={handleSetActivePokemon}
+            onSwapTeamStorage={handleSwapTeamStorage}
+            onUseBerryOnPokemon={handleUseBerryOnPokemon}
+            onSaveToSlot={handleSaveToSlot}
+            onDownloadJson={handleDownloadJson}
+            onExitToTitle={() => {
+              soundEngine.playClick();
+              setActiveModal(null);
+              setAutoPlayStatus(null);
+              setSlotSummaries(getAllSlotSummaries());
+              setScreen('TITLE');
+            }}
+          />
+        )}
+
+      {/* Modal Papan Peringkat & Pemain Online */}
+      {screen === 'PLAYING' && activeModal?.type === 'LEADERBOARD' && (
+        <LeaderboardModal
+          currentUid={authUser?.uid || null}
+          onlinePlayers={globalOnlinePlayers}
+          canChallenge={Boolean(authUser && !battle && !pvpBattle && !coopBattle)}
+          inCoopParty={Boolean(coopParty)}
+          onChallengePlayer={handleChallengePlayer}
+          onInviteCoopPlayer={handleInviteCoop}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* Modal Menu Kode & Iklan */}
+      {screen === 'PLAYING' && activeModal?.type === 'CODE_AD' && (
+        <CodeAdModal
+          gameState={gameState}
+          onClose={() => setActiveModal(null)}
+          onRedeemGiftCode={handleRedeemGiftCode}
+          onCompleteSimulatedAd={handleCompleteSimulatedAd}
+        />
+      )}
+
+      {/* Modal Tantang Pemain Online di Peta */}
+      {screen === 'PLAYING' && selectedOnlinePlayer && !battle && !pvpBattle && !coopBattle && (
+        <PlayerChallengeModal
+          target={selectedOnlinePlayer}
+          canChallenge={Boolean(authUser && !battle && !pvpBattle && !coopBattle)}
+          inCoopParty={Boolean(coopParty)}
+          onChallenge={handleChallengePlayer}
+          onInviteCoop={handleInviteCoop}
+          onClose={() => setSelectedOnlinePlayer(null)}
+        />
+      )}
+
+      {/* Notifikasi Undangan Duel PvP & Tim Battle Masuk */}
+      {screen === 'PLAYING' && incomingInvite && !battle && !pvpBattle && !coopBattle && (
+        <IncomingDuelToast
+          invite={incomingInvite}
+          onRespond={handleRespondInvite}
+        />
+      )}
+
+      {/* Pertarungan Turn-Based Wild Battle */}
+      {screen === 'PLAYING' && battle && (
+        <BattleOverlay
+          battle={battle}
+          gameState={gameState}
+          onUpdateBattle={setBattle}
+          onApplyPlayerDamage={handleApplyPlayerDamage}
+          onConsumeBall={handleConsumeBall}
+          onUseBerryInBattle={handleUseBerryInBattle}
+          onConsumeBerryOnly={handleConsumeBerryOnly}
+          onConsumeMaxBerries={handleConsumeMaxBerries}
+          onSwitchActivePokemon={handleSetActivePokemon}
+          onFinishBattle={handleFinishBattle}
+        />
+      )}
+
+      {/* Arena Duel PvP Real-Time */}
+      {screen === 'PLAYING' && pvpBattle && (
+        <PvpArenaOverlay
+          battle={pvpBattle}
+          onSelectMove={(moveIndex) =>
+            pvpSocket.send({
+              type: 'pvp:action',
+              roomId: pvpBattle.roomId,
+              action: { kind: 'MOVE', moveIndex },
+            })
+          }
+          onSelectSwitch={(targetIndex) =>
+            pvpSocket.send({
+              type: 'pvp:action',
+              roomId: pvpBattle.roomId,
+              action: { kind: 'SWITCH', targetIndex },
+            })
+          }
+          onForfeit={() =>
+            pvpSocket.send({
+              type: 'pvp:forfeit',
+              roomId: pvpBattle.roomId,
+            })
+          }
+          onCloseEnded={() => setPvpBattle(null)}
+        />
+      )}
+
+      {/* Arena Tim Battle 2v2 Co-op Real-Time */}
+      {screen === 'PLAYING' && coopBattle && (
+        <CoopBattleOverlay
+          battle={coopBattle}
+          onSelectMove={(moveIndex, targetEnemyIndex) =>
+            pvpSocket.send({
+              type: 'coop:action',
+              roomId: coopBattle.roomId,
+              action: { kind: 'MOVE', moveIndex, targetEnemyIndex },
+            })
+          }
+          onThrowBall={(ballId, targetEnemyIndex) =>
+            pvpSocket.send({
+              type: 'coop:action',
+              roomId: coopBattle.roomId,
+              action: { kind: 'CATCH', ballId, targetEnemyIndex },
+            })
+          }
+          onSelectSwitch={(targetIndex) =>
+            pvpSocket.send({
+              type: 'coop:action',
+              roomId: coopBattle.roomId,
+              action: { kind: 'SWITCH', targetIndex },
+            })
+          }
+          onFlee={() =>
+            pvpSocket.send({
+              type: 'coop:action',
+              roomId: coopBattle.roomId,
+              action: { kind: 'FLEE' },
+            })
+          }
+          onCloseEnded={() => setCoopBattle(null)}
+        />
+      )}
+    </div>
+  );
+}

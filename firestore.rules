@@ -1,0 +1,189 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 60
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSaveSlot(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'slotIndex', 'playerName', 'areaId', 'coins', 'gameState', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'slotIndex', 'playerName', 'areaId', 'coins', 'gameState', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.ownerUid)
+        && data.slotIndex is int
+        && data.slotIndex >= 1
+        && data.slotIndex <= 3
+        && data.playerName is string
+        && data.playerName.size() >= 3
+        && data.playerName.size() <= 9
+        && data.areaId is string
+        && data.areaId.size() >= 4
+        && data.areaId.size() <= 20
+        && data.coins is int
+        && data.coins >= 0
+        && data.coins <= 999999999
+        && data.gameState is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainerProfile(data, trainerId) {
+      return data.keys().hasAll(['uid', 'displayName', 'pvpRating', 'wins', 'losses', 'activeSpeciesId', 'teamCount', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'pvpRating', 'wins', 'losses', 'activeSpeciesId', 'teamCount', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == trainerId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 30
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.pvpRating is int
+        && data.pvpRating >= 0
+        && data.pvpRating <= 5000
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= 100000
+        && data.losses is int
+        && data.losses >= 0
+        && data.losses <= 100000
+        && data.activeSpeciesId is string
+        && data.activeSpeciesId.size() >= 1
+        && data.activeSpeciesId.size() <= 40
+        && data.teamCount is int
+        && data.teamCount >= 1
+        && data.teamCount <= 6
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      match /saves/{saveId} {
+        allow get: if isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(saveId)
+          && isVerifiedOwner(userId)
+          && isValidCloudSaveSlot(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow update: if isValidId(userId)
+          && isValidId(saveId)
+          && isVerifiedOwner(userId)
+          && isValidCloudSaveSlot(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().slotIndex == existing().slotIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'areaId', 'coins', 'gameState', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow delete: if isValidId(userId)
+          && isValidId(saveId)
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+    }
+
+    match /trainers/{trainerId} {
+      allow get: if isValidId(trainerId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow create: if isValidId(trainerId)
+        && isVerifiedOwner(trainerId)
+        && isValidTrainerProfile(incoming(), trainerId)
+        && incoming().pvpRating == 1000
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(trainerId)
+        && isVerifiedOwner(trainerId)
+        && isValidTrainerProfile(incoming(), trainerId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'activeSpeciesId', 'teamCount', 'isPublic', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'pvpRating', 'wins', 'losses', 'activeSpeciesId', 'teamCount', 'isPublic', 'updatedAt'])
+            && incoming().pvpRating <= existing().pvpRating + 60
+            && incoming().pvpRating >= existing().pvpRating - 60
+            && (incoming().wins == existing().wins || incoming().wins == existing().wins + 1)
+            && (incoming().losses == existing().losses || incoming().losses == existing().losses + 1)
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}

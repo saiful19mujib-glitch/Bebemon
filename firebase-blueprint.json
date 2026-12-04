@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private owner record for an authenticated player account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address (private).",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google account.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "CloudSaveSlot": {
+      "title": "CloudSaveSlot",
+      "description": "Cloud-persisted Dunia Pokemon save slot belonging to a user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the owning player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotIndex": {
+          "type": "integer",
+          "description": "Save slot index (1, 2, or 3)."
+        },
+        "playerName": {
+          "type": "string",
+          "description": "In-game trainer name.",
+          "minLength": 3,
+          "maxLength": 9
+        },
+        "areaId": {
+          "type": "string",
+          "description": "Current area identifier.",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Current coin balance."
+        },
+        "gameState": {
+          "type": "object",
+          "description": "Full native GameStateData map."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerUid", "slotIndex", "playerName", "areaId", "coins", "gameState", "createdAt", "updatedAt"]
+    },
+    "TrainerProfile": {
+      "title": "TrainerProfile",
+      "description": "Public non-PII trainer profile and PvP rating entry for leaderboard display.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Trainer UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public trainer name shown on map and leaderboard.",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL.",
+          "maxLength": 500
+        },
+        "pvpRating": {
+          "type": "integer",
+          "description": "Current PvP rating points (0 to 5000)."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total PvP wins."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total PvP losses."
+        },
+        "activeSpeciesId": {
+          "type": "string",
+          "description": "Lead Pokémon species ID.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "teamCount": {
+          "type": "integer",
+          "description": "Number of Pokémon in active team (1 to 6)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Explicit opt-in flag for public leaderboard queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "pvpRating", "wins", "losses", "activeSpeciesId", "teamCount", "isPublic", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private owner account document (PII isolated to owner only)."
+    },
+    "/users/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/CloudSaveSlot" },
+      "description": "Private cloud save slots owned by userId."
+    },
+    "/trainers/{trainerId}": {
+      "schema": { "$ref": "#/entities/TrainerProfile" },
+      "description": "Public non-PII trainer profile and PvP leaderboard stats."
+    }
+  }
+}

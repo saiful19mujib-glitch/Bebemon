@@ -1,0 +1,382 @@
+import React from 'react';
+import {
+  Backpack,
+  Clock,
+  Coins,
+  FastForward,
+  Gift,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Smartphone,
+  Swords,
+  Tv,
+  Users,
+} from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine';
+import { AREAS, DAYS_PER_SEASON } from '../data/gameData';
+import {
+  ActiveModal,
+  CoopPartyState,
+  GameStateData,
+  SaveSlotSummary,
+  SpeedMultiplier,
+  TrainerCharacterId,
+  TrainerProfile,
+  ZoomLevel,
+} from '../types/game';
+import { SEASON_NAMES } from '../utils/saveManager';
+import { getCachedTrainerHead } from '../utils/imageCache';
+
+const TrainerHeadAvatar: React.FC<{ characterId: TrainerCharacterId }> = ({ characterId }) => {
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+
+  React.useEffect(() => {
+    let animId = 0;
+    const render = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const head = getCachedTrainerHead(characterId);
+      if (head && head.width > 0 && head.height > 0) {
+        canvas.width = 40;
+        canvas.height = 40;
+        ctx.clearRect(0, 0, 40, 40);
+        const scale = Math.max(40 / head.width, 40 / head.height);
+        const dw = head.width * scale;
+        const dh = head.height * scale;
+        const dx = (40 - dw) / 2;
+        const dy = (40 - dh) / 2;
+        ctx.drawImage(head, dx, dy, dw, dh);
+      } else {
+        animId = requestAnimationFrame(render);
+      }
+    };
+    render();
+    return () => cancelAnimationFrame(animId);
+  }, [characterId]);
+
+  return (
+    <div className="w-10 h-10 rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] flex items-center justify-center shrink-0 overflow-hidden">
+      <canvas ref={canvasRef} className="w-9 h-9 object-contain" />
+    </div>
+  );
+};
+
+interface HudOverlayProps {
+  gameState: GameStateData;
+  slotSummaries: SaveSlotSummary[];
+  zoomLevel: ZoomLevel;
+  autoPlayStatus: string | null;
+  proximityPrompt: { label: string; action: () => void } | null;
+  toastMessage: string | null;
+  onlineCount: number;
+  trainerProfile: TrainerProfile | null;
+  coopParty: CoopPartyState | null;
+  currentUid: string | null;
+  smartphoneMode: boolean;
+  isFullscreen: boolean;
+  onToggleSmartphoneMode: () => void;
+  onToggleFullscreen: () => void;
+  onLeaveCoopParty: () => void;
+  onSetZoom: (zoom: ZoomLevel) => void;
+  onToggleAutoPlay: () => void;
+  onSetSpeed: (speed: SpeedMultiplier) => void;
+  onOpenModal: (modal: ActiveModal) => void;
+}
+
+const SPEED_OPTIONS: SpeedMultiplier[] = [0.5, 1, 2];
+const ZOOM_OPTIONS: ZoomLevel[] = [0.5, 0.75, 1, 1.5];
+
+export const HudOverlay: React.FC<HudOverlayProps> = ({
+  gameState,
+  slotSummaries,
+  zoomLevel,
+  autoPlayStatus,
+  proximityPrompt,
+  toastMessage,
+  onlineCount,
+  trainerProfile,
+  coopParty,
+  currentUid,
+  smartphoneMode,
+  isFullscreen,
+  onToggleSmartphoneMode,
+  onToggleFullscreen,
+  onLeaveCoopParty,
+  onSetZoom,
+  onToggleAutoPlay,
+  onSetSpeed,
+  onOpenModal,
+}) => {
+  const coopPartner = coopParty?.members.find((m) => m.uid !== currentUid);
+  const area = AREAS[gameState.areaId];
+
+  const hour = Math.floor(gameState.minuteOfDay / 60) % 24;
+  const minute = Math.floor(gameState.minuteOfDay % 60);
+  const clockStr = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const seasonName = SEASON_NAMES[gameState.seasonIndex % 4];
+  const filledSlotsCount = slotSummaries.filter((s) => !s.empty).length;
+  const activeSlotLabel = gameState.slotIndex ? `Slot ${gameState.slotIndex}` : 'Simpanan JSON';
+
+  return (
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+      {/* BARIS ATAS HUD */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* POJOK KIRI ATAS: Nama Player, Ringkasan Slot Save & Status Tim Co-op */}
+        <div className="pointer-events-auto flex flex-col items-start gap-2">
+          <div className="bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md px-3.5 py-2.5 max-w-md sm:max-w-lg">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <TrainerHeadAvatar characterId={gameState.characterId || 'ash'} />
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-bold text-[#4A3728] truncate">
+                    {gameState.playerName}
+                  </div>
+                  <div className="text-xs text-[#7A6652] truncate">
+                    Area {area.code} · {area.name}
+                  </div>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-xs font-semibold text-[#4A3728] tabular-nums">
+                  {trainerProfile ? `${trainerProfile.pvpRating} Poin PvP` : activeSlotLabel}
+                </div>
+                <div className="text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
+                  {trainerProfile
+                    ? `${trainerProfile.wins}M / ${trainerProfile.losses}K`
+                    : `${filledSlotsCount}/3 slot terisi`}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Tombol Ikon Mode Smartphone (kiri) & Layar Penuh (kanan) di bawah HUD Nama */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleSmartphoneMode}
+              title={smartphoneMode ? 'Kembali ke Mode Desktop' : 'Mode Smartphone (Teks 0.6×)'}
+              aria-label={smartphoneMode ? 'Kembali ke Mode Desktop' : 'Mode Smartphone (Teks 0.6×)'}
+              aria-pressed={smartphoneMode}
+              className={`w-10 h-10 rounded-xl border shadow-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                smartphoneMode
+                  ? 'bg-[#2F855A] border-[#276749] text-white'
+                  : 'bg-[#F7F1E3]/95 border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
+              }`}
+            >
+              <Smartphone className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              title={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+              aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+              aria-pressed={isFullscreen}
+              className={`w-10 h-10 rounded-xl border shadow-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                isFullscreen
+                  ? 'bg-[#4A3728] border-[#3A2B1F] text-[#FFFBEB]'
+                  : 'bg-[#F7F1E3]/95 border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          {coopPartner && (
+            <div className="bg-[#F7F1E3]/95 border border-[#2F855A] rounded-xl shadow-md px-3 py-1.5 flex items-center gap-2.5 text-xs">
+              <Users className="w-3.5 h-3.5 text-[#2F855A] shrink-0" />
+              <span className="font-semibold text-[#4A3728]">
+                Tim Battle Co-op · Rekan: {coopPartner.displayName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onLeaveCoopParty();
+                }}
+                className="px-2 py-0.5 rounded-md bg-[#EFE6D2] border border-[#D9CCB4] text-xs font-semibold text-[#D94E41] hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
+              >
+                Bubarkan
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* POJOK KANAN ATAS: Musim/Hari/Jam/Koin + Menu Tas & PvP */}
+        <div className="pointer-events-auto flex flex-col items-end gap-2">
+          <div className="bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md px-3.5 py-2 flex flex-wrap items-center gap-3 sm:gap-4 text-xs">
+            <div className="flex items-center gap-1.5 text-[#4A3728] font-medium tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-[#7A6652]" />
+              <span>
+                Musim {seasonName} · Hari {gameState.day}/{DAYS_PER_SEASON} · {clockStr}
+              </span>
+            </div>
+            <span className="text-[#D9CCB4]" aria-hidden="true">
+              |
+            </span>
+            <div className="flex items-center gap-1.5 font-bold text-[#B45309] tabular-nums">
+              <Coins className="w-3.5 h-3.5" />
+              <span>{gameState.coins.toLocaleString('id-ID')} Koin</span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-1.5 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenModal({ type: 'BAG' });
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#4A3728] text-[#FFFBEB] text-xs font-semibold hover:bg-[#3A2B1F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Backpack className="w-3.5 h-3.5 text-[#FBBF24]" />
+              <span>Tas</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenModal({ type: 'LEADERBOARD' });
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+            >
+              <Swords className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span>PvP ({onlineCount})</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* TOAST PEMBERITAHUAN SINGKAT */}
+      {toastMessage && (
+        <div className="self-center px-4 py-2 rounded-lg bg-[#4A3728] text-[#FFFBEB] text-xs font-semibold shadow-lg text-center max-w-[90vw]">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* BARIS BAWAH HUD */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 items-end gap-3">
+        {/* POJOK KIRI BAWAH: Play Otomatis + Opsi Speed (0.5x, 1.0x, 2.0x) */}
+        <div className="pointer-events-auto justify-self-start bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-2 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onToggleAutoPlay();
+            }}
+            className={`w-full inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              gameState.autoPlay
+                ? 'bg-[#2F855A] border-[#276749] text-white'
+                : 'bg-[#EFE6D2] border-[#D9CCB4] text-[#4A3728] hover:bg-[#E5D8BC]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              {gameState.autoPlay ? (
+                <FastForward className="w-3.5 h-3.5" />
+              ) : (
+                <Pause className="w-3.5 h-3.5" />
+              )}
+              <span>{gameState.autoPlay ? 'Play Otomatis: Aktif' : 'Play Otomatis: Mati'}</span>
+            </span>
+          </button>
+
+          {gameState.autoPlay && autoPlayStatus && (
+            <div className="px-1 text-[16.5px] leading-snug font-medium text-[#2F855A] truncate max-w-[340px]">
+              {autoPlayStatus}
+            </div>
+          )}
+
+          {/* Opsi Speed di bawah Play Otomatis */}
+          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+            <span className="text-[16.5px] leading-snug font-semibold text-[#7A6652] px-1">Speed</span>
+            {SPEED_OPTIONS.map((spd) => {
+              const active = gameState.speedMultiplier === spd;
+              return (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onSetSpeed(spd);
+                  }}
+                  className={`px-2 py-1 rounded-md text-xs font-bold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#D94E41] text-white shadow-sm'
+                      : 'bg-[#EFE6D2] text-[#4A3728] hover:bg-[#E5D8BC]'
+                  }`}
+                >
+                  {spd.toFixed(1)}x
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* BAWAH TENGAH: Prompt Interaksi Kontekstual */}
+        <div className="pointer-events-auto justify-self-center">
+          {proximityPrompt && (
+            <button
+              type="button"
+              onClick={proximityPrompt.action}
+              className="px-4 py-2.5 rounded-xl bg-[#D94E41] text-white text-xs sm:text-sm font-semibold shadow-lg hover:bg-[#C03E32] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {proximityPrompt.label}
+            </button>
+          )}
+        </div>
+
+        {/* POJOK KANAN BAWAH: Menu Kode & Iklan (Di Atas Zoom) + Menu Zoom */}
+        <div className="pointer-events-auto justify-self-end flex flex-col items-end gap-2">
+          {/* Menu Kode & Iklan */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenModal({ type: 'CODE_AD' });
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F7F1E3]/95 border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2] hover:border-[#D94E41] shadow-md text-xs font-bold transition-all hover:scale-102 cursor-pointer whitespace-nowrap shrink-0"
+            title="Buka Menu Kode & Iklan"
+          >
+            <Gift className="w-4 h-4 text-[#D94E41]" />
+            <Tv className="w-4 h-4 text-[#D97706]" />
+            <span>Kode &amp; Iklan</span>
+          </button>
+
+          {/* Menu Zoom */}
+          <div className="bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-1.5 flex flex-wrap items-center gap-1">
+            <span className="text-[16.5px] leading-snug font-semibold text-[#7A6652] px-1.5">Zoom</span>
+            {ZOOM_OPTIONS.map((z) => {
+              const active = zoomLevel === z;
+              return (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onSetZoom(z);
+                  }}
+                  className={`px-2 py-1 rounded-md text-xs font-bold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#D94E41] text-white shadow-sm'
+                      : 'bg-[#EFE6D2] text-[#4A3728] hover:bg-[#E5D8BC]'
+                  }`}
+                >
+                  {z.toFixed(2)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

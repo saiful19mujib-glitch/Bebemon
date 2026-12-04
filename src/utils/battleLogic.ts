@@ -1,0 +1,173 @@
+import {
+  FUSION_FORMS,
+  MAX_POKEMON_LEVEL,
+  POKEMON_LEVEL_STEP,
+  POKEMON_SPECIES,
+  POKE_BALLS,
+  TYPE_CHART,
+  clampPokemonLevel,
+  computeRealPokemonStats,
+  nextExpForLevel,
+} from '../data/gameData';
+import {
+  BallId,
+  BattleImproveState,
+  FusionFormId,
+  MoveDef,
+  PokemonInstance,
+  PokemonType,
+} from '../types/game';
+
+export const BATTLE_DAMAGE_DURATION_MS = 3000;
+export const BATTLE_CAPTURE_DURATION_MS = 5000;
+export const BATTLE_IMPROVE_DURATION_MS = 5000;
+export const BATTLE_END_DURATION_MS = 4000;
+export const LOW_HP_GUARANTEED_THRESHOLD = 0.15; // <= 15% HP = 100% pasti tertangkap
+
+function getSpeciesTypes(speciesId: string): PokemonType[] {
+  if (POKEMON_SPECIES[speciesId]) {
+    return POKEMON_SPECIES[speciesId].types;
+  }
+  const fusion = FUSION_FORMS[speciesId as FusionFormId];
+  if (fusion) {
+    return fusion.types;
+  }
+  return ['Normal'];
+}
+
+function getEffectivenessMultiplier(move: MoveDef, defenderSpeciesId: string): {
+  multiplier: number;
+  label: string;
+} {
+  const defenderTypes = getSpeciesTypes(defenderSpeciesId);
+  let mult = 1;
+  for (const defType of defenderTypes) {
+    const chartRow = TYPE_CHART[move.type];
+    if (chartRow && chartRow[defType] !== undefined) {
+      mult *= chartRow[defType]!;
+    }
+  }
+  let label = '';
+  if (mult >= 1.5) label = 'Sangat Efektif!';
+  else if (mult <= 0.7) label = 'Kurang Efektif...';
+  return { multiplier: mult, label };
+}
+
+export function calculateMoveDamage(
+  attacker: PokemonInstance,
+  defender: PokemonInstance,
+  move: MoveDef,
+  improve?: BattleImproveState,
+  attackerRole: 'player' | 'enemy' = 'player'
+): { damage: number; effectivenessLabel: string } {
+  const attackerTypes = getSpeciesTypes(attacker.speciesId);
+  const stab = attackerTypes.includes(move.type) ? 1.25 : 1.0;
+
+  let atkMult = 1;
+  let defMult = 1;
+  const megaBoostApplies =
+    Boolean(improve?.megaActive) && !improve?.fusionPokemon && !improve?.summonedAlly;
+  if (megaBoostApplies) {
+    if (attackerRole === 'player') {
+      atkMult *= 1.5;
+    } else {
+      defMult *= 1.5;
+    }
+  }
+
+  const { multiplier, label } = getEffectivenessMultiplier(move, defender.speciesId);
+
+  const effectiveAtk = attacker.atk * atkMult;
+  const effectiveDef = defender.def * defMult;
+  const levelFactor = (2 * attacker.level) / 5 + 2;
+  const raw =
+    ((levelFactor * move.power * (effectiveAtk / Math.max(10, effectiveDef))) / 50 + 2) *
+    stab *
+    multiplier;
+  const variance = 0.92 + Math.random() * 0.16;
+  const damage = Math.max(2, Math.round(raw * variance));
+  return { damage, effectivenessLabel: label };
+}
+
+export function calculateCatchAttempt(
+  enemy: PokemonInstance,
+  ballId: BallId
+): { caught: boolean; guaranteedLowHp: boolean; chance: number } {
+  const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
+  const ball = POKE_BALLS[ballId];
+  const threshold = ball.catchThreshold ?? 0.10;
+
+  if (hpRatio <= threshold) {
+    return { caught: true, guaranteedLowHp: true, chance: 1 };
+  }
+
+  return {
+    caught: false,
+    guaranteedLowHp: false,
+    chance: 0,
+  };
+}
+
+export function grantPokemonExp(
+  pokemon: PokemonInstance,
+  gainedExp: number
+): { updated: PokemonInstance; leveledUp: boolean; levelsGained: number } {
+  let level = clampPokemonLevel(pokemon.level);
+  if (level >= MAX_POKEMON_LEVEL) {
+    return {
+      updated: {
+        ...pokemon,
+        level: MAX_POKEMON_LEVEL,
+        exp: 0,
+        nextExp: nextExpForLevel(MAX_POKEMON_LEVEL),
+      },
+      leveledUp: false,
+      levelsGained: 0,
+    };
+  }
+
+  let exp = pokemon.exp + gainedExp;
+  let nextExp = nextExpForLevel(level);
+  let maxHp = pokemon.maxHp;
+  let hp = pokemon.hp;
+  let atk = pokemon.atk;
+  let def = pokemon.def;
+  let spd = pokemon.spd;
+  let levelsGained = 0;
+
+  while (exp >= nextExp && level < MAX_POKEMON_LEVEL) {
+    exp -= nextExp;
+    const prevLevel = level;
+    level = clampPokemonLevel(level + POKEMON_LEVEL_STEP);
+    levelsGained += Math.max(0, level - prevLevel);
+    nextExp = nextExpForLevel(level);
+
+    const prevMaxHp = maxHp;
+    const stats = computeRealPokemonStats(pokemon.speciesId, level);
+    maxHp = stats.maxHp;
+    atk = stats.atk;
+    def = stats.def;
+    spd = stats.spd;
+    hp = Math.min(maxHp, hp + Math.max(1, maxHp - prevMaxHp));
+  }
+
+  if (level >= MAX_POKEMON_LEVEL) {
+    exp = 0;
+  }
+
+  return {
+    updated: {
+      ...pokemon,
+      level,
+      exp,
+      nextExp,
+      maxHp,
+      hp,
+      atk,
+      def,
+      spd,
+    },
+    leveledUp: levelsGained > 0,
+    levelsGained,
+  };
+}

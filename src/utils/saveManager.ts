@@ -1,0 +1,177 @@
+import {
+  CURRENT_SAVE_VERSION,
+  GARDEN_PLOT_COUNT,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  normalizePokemonInstance,
+} from '../data/gameData';
+import {
+  AreaId,
+  GameStateData,
+  GardenPlot,
+  SaveSlotSummary,
+  SpeedMultiplier,
+  TrainerCharacterId,
+} from '../types/game';
+
+const SLOT_KEY_PREFIX = 'dunia_pokemon_save_slot_';
+
+export function normalizeCharacterId(val: unknown): TrainerCharacterId {
+  if (val === 'ash' || val === 'misty' || val === 'brock') return val;
+  return 'ash';
+}
+
+export function normalizeSpeedMultiplier(val: unknown): SpeedMultiplier {
+  if (val === 0.5 || val === 1 || val === 2) return val;
+  if (typeof val === 'number' && val > 2) return 2;
+  return 1;
+}
+
+function normalizeGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
+  const list = Array.isArray(plots) ? plots : [];
+  return Array.from({ length: GARDEN_PLOT_COUNT }, (_, index) => {
+    const existing = list[index];
+    return existing
+      ? { ...existing, index }
+      : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
+  });
+}
+
+export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
+  const prevVersion = parsed.version ?? 1;
+  const needsWorldScaleMigration = prevVersion < CURRENT_SAVE_VERSION;
+  const rawX = typeof parsed.playerX === 'number' ? parsed.playerX : 1030;
+  const rawY = typeof parsed.playerY === 'number' ? parsed.playerY : 390;
+  const scaledX = needsWorldScaleMigration ? rawX * 2 : rawX;
+  const scaledY = needsWorldScaleMigration ? rawY * 2 : rawY;
+
+  return {
+    ...parsed,
+    version: CURRENT_SAVE_VERSION,
+    characterId: normalizeCharacterId(parsed.characterId),
+    playerX: Math.max(30, Math.min(WORLD_WIDTH - 30, scaledX)),
+    playerY: Math.max(30, Math.min(WORLD_HEIGHT - 30, scaledY)),
+    team: parsed.team.map(normalizePokemonInstance),
+    storage: (parsed.storage || []).map(normalizePokemonInstance),
+    gardenPlots: normalizeGardenPlots(parsed.gardenPlots),
+    speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
+    forageCooldowns: parsed.forageCooldowns ?? {},
+  };
+}
+
+export const AREA_LABELS: Record<AreaId, string> = {
+  area_0: 'Area 00 · Desa Permulaan',
+  area_1: 'Area 1A · Kota Pasar',
+  area_1b: 'Area 1B · Kota Metropolitan',
+  area_2a: 'Area 2A · Lembah Air Terjun',
+  area_2b: 'Area 2B · Desa Dataran Tinggi',
+  area_3: 'Area 3A · Pelabuhan Pesisir',
+  area_3b: 'Area 3B · Benteng Dimensi Sinnoh',
+};
+
+export const SEASON_NAMES = ['Semi', 'Panas', 'Gugur', 'Salju'] as const;
+
+export function validatePlayerName(raw: string): { valid: boolean; error: string | null } {
+  const trimmed = raw.trim();
+  if (raw.length === 0) {
+    return { valid: false, error: 'Nama Player wajib diisi.' };
+  }
+  if (!/^[a-zA-Z0-9 ]+$/.test(raw)) {
+    return { valid: false, error: 'Hanya boleh huruf, angka, dan spasi.' };
+  }
+  if (trimmed.length < 3 || raw.length < 3) {
+    return { valid: false, error: 'Minimal 3 karakter.' };
+  }
+  if (raw.length > 9) {
+    return { valid: false, error: 'Maksimal 9 karakter.' };
+  }
+  return { valid: true, error: null };
+}
+
+export function saveGameToSlot(slotIndex: number, state: GameStateData): GameStateData {
+  const updated: GameStateData = {
+    ...state,
+    version: CURRENT_SAVE_VERSION,
+    slotIndex,
+    savedAt: new Date().toISOString(),
+  };
+  localStorage.setItem(`${SLOT_KEY_PREFIX}${slotIndex}`, JSON.stringify(updated));
+  return updated;
+}
+
+export function loadGameFromSlot(slotIndex: number): GameStateData | null {
+  try {
+    const raw = localStorage.getItem(`${SLOT_KEY_PREFIX}${slotIndex}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GameStateData;
+    if (!parsed || !parsed.playerName || !Array.isArray(parsed.team)) return null;
+    return normalizeLoadedGameState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function getAllSlotSummaries(): SaveSlotSummary[] {
+  return [1, 2, 3].map((slotIndex) => {
+    const data = loadGameFromSlot(slotIndex);
+    if (!data) {
+      return { slotIndex, empty: true };
+    }
+    return {
+      slotIndex,
+      empty: false,
+      playerName: data.playerName,
+      characterId: normalizeCharacterId(data.characterId),
+      areaName: AREA_LABELS[data.areaId] ?? data.areaId,
+      seasonName: SEASON_NAMES[data.seasonIndex % 4] ?? 'Semi',
+      day: data.day,
+      coins: data.coins,
+      caughtCount: data.caughtSpeciesIds?.length ?? data.team.length,
+      savedAt: data.savedAt,
+    };
+  });
+}
+
+export function exportSaveAsJsonFile(state: GameStateData): void {
+  const safeName = state.playerName.trim().replace(/[^a-zA-Z0-9 _-]/g, '') || 'Trainer';
+  const payload: GameStateData = {
+    ...state,
+    version: CURRENT_SAVE_VERSION,
+    savedAt: new Date().toISOString(),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function parseUploadedSaveFile(content: string): {
+  ok: boolean;
+  data?: GameStateData;
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(content) as GameStateData;
+    if (
+      !parsed ||
+      typeof parsed.playerName !== 'string' ||
+      !Array.isArray(parsed.team) ||
+      parsed.team.length === 0 ||
+      !Array.isArray(parsed.gardenPlots) ||
+      !parsed.areaId
+    ) {
+      return { ok: false, error: 'Struktur berkas .json tidak sesuai format Dunia Pokemon.' };
+    }
+    return {
+      ok: true,
+      data: normalizeLoadedGameState(parsed),
+    };
+  } catch {
+    return { ok: false, error: 'Berkas .json rusak atau tidak valid.' };
+  }
+}

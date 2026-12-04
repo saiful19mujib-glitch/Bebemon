@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --text-xs: 1.125rem;
+  --text-xs--line-height: calc(1.55 / 1.125);
+  --text-sm: 1.3125rem;
+  --text-sm--line-height: calc(1.8 / 1.3125);
+  --text-base: 1.5rem;
+  --text-base--line-height: calc(2.1 / 1.5);
+  --text-lg: 1.6875rem;
+  --text-lg--line-height: calc(2.25 / 1.6875);
+  --text-xl: 1.875rem;
+  --text-xl--line-height: calc(2.4 / 1.875);
+  --text-2xl: 2.25rem;
+  --text-2xl--line-height: calc(2.8 / 2.25);
+  --text-3xl: 2.8125rem;
+  --text-3xl--line-height: calc(3.3 / 2.8125);
+  --text-4xl: 3.375rem;
+  --text-4xl--line-height: calc(3.85 / 3.375);
+  --text-5xl: 4.5rem;
+  --text-5xl--line-height: 1.1;
+  --color-parchment: #f7f1e3;
+  --color-parchment-deep: #efe6d2;
+  --color-ink: #4a3728;
+  --color-ink-muted: #7a6652;
+  --color-line: #d9ccb4;
+  --color-accent: #d94e41;
+  --color-emerald-cozy: #2f855a;
+  --color-amber-cozy: #d97706;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: #f7f1e3;
+    color: #4a3728;
+  }
+
+  body {
+    font-size: 1.5rem;
+    line-height: 1.45;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+html.smartphone-mode {
+  font-size: 60%;
+}
+
+html.smartphone-mode .text-\[16\.5px\] {
+  font-size: 9.9px;
+}
+
+html.smartphone-mode .text-\[15px\] {
+  font-size: 9px;
+}
+
+html.smartphone-mode .text-\[13\.5px\] {
+  font-size: 8.1px;
+}
+
+html.smartphone-mode .text-\[13px\] {
+  font-size: 7.8px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Animasi pertarungan & efek UI */
+@keyframes battle-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-10px, 3px, 0) rotate(-2deg); }
+  25% { transform: translate3d(10px, -4px, 0) rotate(2deg); }
+  37% { transform: translate3d(-8px, -2px, 0) rotate(-1.5deg); }
+  50% { transform: translate3d(8px, 3px, 0) rotate(1.5deg); }
+  62% { transform: translate3d(-5px, 2px, 0) rotate(-1deg); }
+  75% { transform: translate3d(5px, -2px, 0) rotate(1deg); }
+  88% { transform: translate3d(-2px, 1px, 0); }
+}
+
+@keyframes float-damage {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 12px, 0) scale(0.8);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(-50%, -8px, 0) scale(1.12);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(-50%, -32px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -44px, 0) scale(0.95);
+  }
+}
+
+@keyframes ball-wobble {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(-6px, -2px, 0) rotate(-18deg); }
+  50% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  75% { transform: translate3d(6px, -2px, 0) rotate(18deg); }
+}
+
+.animate-battle-shake {
+  animation: battle-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}
+
+.animate-float-damage {
+  animation: float-damage 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ball-wobble {
+  animation: ball-wobble 0.65s ease-in-out infinite;
+}
+
+/* Scrollbar perkamen lembut */
+.parchment-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.parchment-scroll::-webkit-scrollbar-track {
+  background: #efe6d2;
+  border-radius: 4px;
+}
+
+.parchment-scroll::-webkit-scrollbar-thumb {
+  background: #c7b598;
+  border-radius: 4px;
+}

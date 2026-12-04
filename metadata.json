@@ -1,0 +1,8 @@
+{
+  "name": "Bertani bersama Pokemon",
+  "description": "Meananam, merawat dan memanen Berry. Explore dunia uantuk melawan dan menangkap pokemon.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

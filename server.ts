@@ -1,0 +1,1758 @@
+import express from 'express';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  BALL_CATCH_INFO,
+  buildCoopWildEnemy,
+  pickRandomAreaWildSpecies,
+} from './src/shared/coopCatalog';
+import { computeEloDelta, computePvpDamage } from './src/shared/pvpRules';
+import {
+  AreaId,
+  BallId,
+  CoopBattleMemberState,
+  CoopBattleState,
+  CoopPartyState,
+  CoopTurnEvent,
+  CoopWildEnemyState,
+  MoveDef,
+  OnlinePlayerPresence,
+  PvpBattlePokemon,
+  PvpBattleState,
+  PvpTurnEvent,
+  TrainerCharacterId,
+} from './src/types/game';
+
+const PORT = Number(process.env.PORT) || 3000;
+const TURN_TIMEOUT_MS = 25000;
+const INVITE_TIMEOUT_MS = 20000;
+
+interface FirebaseConfigShape {
+  projectId?: string;
+}
+
+function loadFirebaseProjectId(): string | undefined {
+  try {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as FirebaseConfigShape;
+    return parsed.projectId;
+  } catch {
+    return undefined;
+  }
+}
+
+const projectId = loadFirebaseProjectId();
+const adminApp =
+  getApps().length > 0
+    ? getApp()
+    : initializeApp(projectId ? { projectId } : undefined);
+const adminAuth = getAuth(adminApp);
+
+interface ConnectedPlayer {
+  uid: string;
+  ws: WebSocket;
+  displayName: string;
+  characterId: TrainerCharacterId;
+  photoUrl?: string;
+  areaId: AreaId;
+  x: number;
+  y: number;
+  facing: 'down' | 'up' | 'left' | 'right';
+  pvpRating: number;
+  wins: number;
+  losses: number;
+  activeSpeciesId: string;
+  activeUid: string;
+  team: PvpBattlePokemon[];
+  coopTeam: PvpBattlePokemon[];
+  balls: Record<BallId, number>;
+  status: 'IDLE' | 'IN_BATTLE' | 'IN_COOP_BATTLE';
+  roomId: string | null;
+  partyId: string | null;
+  coopRoomId: string | null;
+}
+
+interface PendingInvite {
+  inviteId: string;
+  kind: 'DUEL' | 'COOP';
+  fromUid: string;
+  toUid: string;
+  expiresAt: number;
+}
+
+interface CoopParty {
+  partyId: string;
+  leaderUid: string;
+  memberUids: [string, string];
+}
+
+type CoopPendingAction =
+  | null
+  | { kind: 'MOVE'; moveIndex: number; targetEnemyIndex: 0 | 1 }
+  | { kind: 'CATCH'; ballId: BallId; targetEnemyIndex: 0 | 1 }
+  | { kind: 'SWITCH'; targetIndex: number }
+  | { kind: 'FLEE' };
+
+interface CoopRoomMember {
+  uid: string;
+  displayName: string;
+  activeIndex: number;
+  team: PvpBattlePokemon[];
+  balls: Record<BallId, number>;
+  pendingAction: CoopPendingAction;
+  needSwitchOnly: boolean;
+  expGained: number;
+  coinsGained: number;
+  caughtEnemies: Array<{ speciesId: string; level: number; areaId: AreaId }>;
+}
+
+interface CoopRoom {
+  roomId: string;
+  partyId: string;
+  areaId: AreaId;
+  turnNumber: number;
+  phase: 'CHOOSING' | 'ENDED';
+  outcome?: 'VICTORY' | 'DEFEAT' | 'FLED';
+  turnDeadlineAt: number;
+  members: [CoopRoomMember, CoopRoomMember];
+  enemies: [CoopWildEnemyState, CoopWildEnemyState];
+  events: CoopTurnEvent[];
+  logMessage: string;
+  endReason?: string;
+  ballsConsumedByUid: Record<string, Partial<Record<BallId, number>>>;
+}
+
+type PvpPendingAction =
+  | null
+  | { kind: 'MOVE'; moveIndex: number }
+  | { kind: 'SWITCH'; targetIndex: number };
+
+interface PvpRoomSide {
+  uid: string;
+  displayName: string;
+  pvpRating: number;
+  activeIndex: number;
+  team: PvpBattlePokemon[];
+  pendingAction: PvpPendingAction;
+  needSwitchOnly: boolean;
+}
+
+interface PvpRoom {
+  roomId: string;
+  turnNumber: number;
+  phase: 'CHOOSING' | 'ENDED';
+  turnDeadlineAt: number;
+  sides: [PvpRoomSide, PvpRoomSide];
+  events: PvpTurnEvent[];
+  logMessage: string;
+  winnerUid: string | null;
+  ratingDeltaByUid: Record<string, number>;
+  endReason?: string;
+}
+
+const players = new Map<string, ConnectedPlayer>();
+const invites = new Map<string, PendingInvite>();
+const rooms = new Map<string, PvpRoom>();
+const parties = new Map<string, CoopParty>();
+const coopRooms = new Map<string, CoopRoom>();
+
+function sanitizeBalls(rawBalls: unknown): Record<BallId, number> {
+  const b = (rawBalls && typeof rawBalls === 'object' ? rawBalls : {}) as Partial<Record<BallId, unknown>>;
+  return {
+    poke_ball: Math.max(0, Math.min(999, Math.round(Number(b.poke_ball) || 0))),
+    ultra_ball: Math.max(0, Math.min(999, Math.round(Number(b.ultra_ball) || 0))),
+    master_ball: Math.max(0, Math.min(999, Math.round(Number(b.master_ball) || 0))),
+  };
+}
+
+function sanitizeTeam(rawTeam: unknown, preserveCurrentHp = false): PvpBattlePokemon[] {
+  if (!Array.isArray(rawTeam)) return [];
+  const sanitized: PvpBattlePokemon[] = [];
+  for (const item of rawTeam.slice(0, 6)) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Partial<PvpBattlePokemon>;
+    const maxHp = Math.max(30, Math.min(2500, Math.round(Number(p.maxHp) || 100)));
+    const rawMoves = Array.isArray(p.moves) ? p.moves.slice(0, 4) : [];
+    const moves: MoveDef[] = rawMoves
+      .filter((m): m is MoveDef => Boolean(m && typeof m.name === 'string'))
+      .map((m) => ({
+        id: String(m.id || 'tackle'),
+        name: String(m.name).slice(0, 32),
+        type: m.type || 'Normal',
+        power: Math.max(20, Math.min(180, Math.round(Number(m.power) || 55))),
+        accuracy: Math.max(50, Math.min(100, Math.round(Number(m.accuracy) || 95))),
+        description: String(m.description || '').slice(0, 120),
+      }));
+    if (moves.length === 0) {
+      moves.push({
+        id: 'serangan_dasar',
+        name: 'Serangan Kilat',
+        type: 'Normal',
+        power: 55,
+        accuracy: 100,
+        description: 'Serangan standar cepat.',
+      });
+    }
+    const hpVal = preserveCurrentHp
+      ? Math.max(0, Math.min(maxHp, Math.round(p.hp !== undefined ? Number(p.hp) : maxHp)))
+      : maxHp;
+    sanitized.push({
+      uid: String(p.uid || `poke_${sanitized.length}`),
+      speciesId: String(p.speciesId || 'celebi').slice(0, 40),
+      name: String(p.name || 'Pokémon').slice(0, 30),
+      types: Array.isArray(p.types) && p.types.length > 0 ? p.types.slice(0, 2) : ['Normal'],
+      level: Math.max(5, Math.min(80, Math.round(Number(p.level) || 25))),
+      hp: hpVal,
+      maxHp,
+      atk: Math.max(10, Math.min(900, Math.round(Number(p.atk) || 60))),
+      def: Math.max(10, Math.min(900, Math.round(Number(p.def) || 60))),
+      spd: Math.max(10, Math.min(900, Math.round(Number(p.spd) || 60))),
+      spritePath: String(p.spritePath || ''),
+      moves,
+    });
+  }
+  return sanitized;
+}
+
+function sendJson(ws: WebSocket | undefined, payload: unknown) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify(payload));
+}
+
+function toPresence(p: ConnectedPlayer): OnlinePlayerPresence {
+  return {
+    uid: p.uid,
+    displayName: p.displayName,
+    characterId: p.characterId,
+    photoUrl: p.photoUrl,
+    areaId: p.areaId,
+    x: p.x,
+    y: p.y,
+    facing: p.facing,
+    pvpRating: p.pvpRating,
+    wins: p.wins,
+    losses: p.losses,
+    activeSpeciesId: p.activeSpeciesId,
+    teamCount: Math.max(1, p.team.length),
+    status: p.status,
+    partyId: p.partyId,
+  };
+}
+
+function broadcastAreaPresence(areaId: AreaId) {
+  const inArea: OnlinePlayerPresence[] = [];
+  for (const p of players.values()) {
+    if (p.areaId === areaId) {
+      inArea.push(toPresence(p));
+    }
+  }
+  for (const p of players.values()) {
+    if (p.areaId === areaId) {
+      sendJson(p.ws, {
+        type: 'presence:area_sync',
+        areaId,
+        players: inArea.filter((other) => other.uid !== p.uid),
+        onlineCount: players.size,
+      });
+    }
+  }
+}
+
+function broadcastGlobalOnlineList() {
+  const all = Array.from(players.values()).map(toPresence);
+  for (const p of players.values()) {
+    sendJson(p.ws, {
+      type: 'presence:global_sync',
+      players: all.filter((other) => other.uid !== p.uid),
+      onlineCount: players.size,
+    });
+  }
+}
+
+function buildPvpStateFor(room: PvpRoom, viewerUid: string): PvpBattleState {
+  const selfSide = room.sides[0].uid === viewerUid ? room.sides[0] : room.sides[1];
+  const oppSide = room.sides[0].uid === viewerUid ? room.sides[1] : room.sides[0];
+
+  const mapAction = (side: PvpRoomSide): 'NONE' | 'READY' | 'NEED_SWITCH' => {
+    if (side.needSwitchOnly && !side.pendingAction) return 'NEED_SWITCH';
+    if (side.pendingAction) return 'READY';
+    return 'NONE';
+  };
+
+  return {
+    roomId: room.roomId,
+    turnNumber: room.turnNumber,
+    phase: room.phase === 'ENDED' ? 'ENDED' : 'CHOOSING',
+    turnDeadlineAt: room.turnDeadlineAt,
+    self: {
+      uid: selfSide.uid,
+      displayName: selfSide.displayName,
+      pvpRating: selfSide.pvpRating,
+      activeIndex: selfSide.activeIndex,
+      team: selfSide.team,
+      submittedAction: mapAction(selfSide),
+    },
+    opponent: {
+      uid: oppSide.uid,
+      displayName: oppSide.displayName,
+      pvpRating: oppSide.pvpRating,
+      activeIndex: oppSide.activeIndex,
+      team: oppSide.team,
+      submittedAction: mapAction(oppSide),
+    },
+    events: room.events,
+    logMessage: room.logMessage,
+    winnerUid: room.winnerUid,
+    ratingDeltaSelf: room.ratingDeltaByUid[viewerUid] ?? 0,
+    endReason: room.endReason,
+  };
+}
+
+function emitRoomState(room: PvpRoom) {
+  for (const side of room.sides) {
+    const p = players.get(side.uid);
+    if (p) {
+      sendJson(p.ws, {
+        type: 'pvp:state',
+        state: buildPvpStateFor(room, side.uid),
+      });
+    }
+  }
+}
+
+function finishPvpRoom(room: PvpRoom, winnerUid: string, reason: string) {
+  room.phase = 'ENDED';
+  room.winnerUid = winnerUid;
+  room.endReason = reason;
+
+  const winnerSide = room.sides.find((s) => s.uid === winnerUid) || room.sides[0];
+  const loserSide = room.sides.find((s) => s.uid !== winnerUid) || room.sides[1];
+  const { winnerGain, loserLoss } = computeEloDelta(winnerSide.pvpRating, loserSide.pvpRating);
+
+  room.ratingDeltaByUid = {
+    [winnerSide.uid]: winnerGain,
+    [loserSide.uid]: -loserLoss,
+  };
+  room.logMessage = `${winnerSide.displayName} memenangkan duel PvP! (${reason})`;
+
+  for (const side of room.sides) {
+    const p = players.get(side.uid);
+    if (p) {
+      p.status = 'IDLE';
+      p.roomId = null;
+      if (side.uid === winnerSide.uid) {
+        p.pvpRating = Math.min(5000, p.pvpRating + winnerGain);
+        p.wins += 1;
+      } else {
+        p.pvpRating = Math.max(0, p.pvpRating - loserLoss);
+        p.losses += 1;
+      }
+      broadcastAreaPresence(p.areaId);
+    }
+  }
+
+  emitRoomState(room);
+  broadcastGlobalOnlineList();
+  setTimeout(() => {
+    rooms.delete(room.roomId);
+  }, 15000);
+}
+
+function resolvePvpTurn(room: PvpRoom) {
+  if (room.phase !== 'CHOOSING') return;
+  const [s0, s1] = room.sides;
+  const events: PvpTurnEvent[] = [];
+
+  // Handle forced-switch-only turn if one side had fainted
+  if (s0.needSwitchOnly || s1.needSwitchOnly) {
+    for (const side of room.sides) {
+      if (side.needSwitchOnly) {
+        let nextIdx = side.team.findIndex((p) => p.hp > 0);
+        if (side.pendingAction?.kind === 'SWITCH') {
+          const candidate = side.team[side.pendingAction.targetIndex];
+          if (candidate && candidate.hp > 0) {
+            nextIdx = side.pendingAction.targetIndex;
+          }
+        }
+        if (nextIdx >= 0) {
+          side.activeIndex = nextIdx;
+          events.push({
+            actorUid: side.uid,
+            actorName: side.displayName,
+            kind: 'SWITCH',
+            switchedToName: side.team[nextIdx].name,
+          });
+        }
+      }
+      side.pendingAction = null;
+      side.needSwitchOnly = false;
+    }
+
+    room.events = events;
+    room.turnNumber += 1;
+    room.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+    room.logMessage = events
+      .map((e) => `${e.actorName} mengirim ${e.switchedToName}!`)
+      .join(' ');
+    emitRoomState(room);
+    return;
+  }
+
+  // Fill defaults for any side that timed out
+  for (const side of room.sides) {
+    if (!side.pendingAction) {
+      const active = side.team[side.activeIndex];
+      if (active && active.hp > 0) {
+        side.pendingAction = { kind: 'MOVE', moveIndex: 0 };
+      } else {
+        const aliveIdx = side.team.findIndex((p) => p.hp > 0);
+        if (aliveIdx >= 0) {
+          side.pendingAction = { kind: 'SWITCH', targetIndex: aliveIdx };
+        }
+      }
+    }
+  }
+
+  // 1. Resolve voluntary switches first
+  for (const side of room.sides) {
+    if (side.pendingAction?.kind === 'SWITCH') {
+      const target = side.team[side.pendingAction.targetIndex];
+      if (target && target.hp > 0 && side.pendingAction.targetIndex !== side.activeIndex) {
+        side.activeIndex = side.pendingAction.targetIndex;
+        events.push({
+          actorUid: side.uid,
+          actorName: side.displayName,
+          kind: 'SWITCH',
+          switchedToName: target.name,
+        });
+      }
+    }
+  }
+
+  // 2. Determine move order by speed
+  const attackers: Array<{ side: PvpRoomSide; opp: PvpRoomSide; moveIndex: number }> = [];
+  if (s0.pendingAction?.kind === 'MOVE') {
+    attackers.push({ side: s0, opp: s1, moveIndex: s0.pendingAction.moveIndex });
+  }
+  if (s1.pendingAction?.kind === 'MOVE') {
+    attackers.push({ side: s1, opp: s0, moveIndex: s1.pendingAction.moveIndex });
+  }
+
+  attackers.sort((a, b) => {
+    const spdA = a.side.team[a.side.activeIndex]?.spd ?? 0;
+    const spdB = b.side.team[b.side.activeIndex]?.spd ?? 0;
+    if (spdB !== spdA) return spdB - spdA;
+    return Math.random() - 0.5;
+  });
+
+  for (const act of attackers) {
+    const atkPoke = act.side.team[act.side.activeIndex];
+    const defPoke = act.opp.team[act.opp.activeIndex];
+    if (!atkPoke || atkPoke.hp <= 0 || !defPoke || defPoke.hp <= 0) continue;
+
+    const move = atkPoke.moves[act.moveIndex] || atkPoke.moves[0];
+    const { damage, effectivenessLabel } = computePvpDamage(atkPoke, move, defPoke);
+    defPoke.hp = Math.max(0, defPoke.hp - damage);
+
+    events.push({
+      actorUid: act.side.uid,
+      actorName: act.side.displayName,
+      kind: 'ATTACK',
+      moveName: move.name,
+      damage,
+      effectivenessLabel,
+      targetUid: act.opp.uid,
+      targetRemainingHp: defPoke.hp,
+      fainted: defPoke.hp <= 0,
+    });
+  }
+
+  room.events = events;
+
+  // Check defeat
+  const s0Alive = s0.team.some((p) => p.hp > 0);
+  const s1Alive = s1.team.some((p) => p.hp > 0);
+
+  if (!s0Alive && !s1Alive) {
+    const firstAttackerUid = events.find((e) => e.kind === 'ATTACK')?.actorUid || s0.uid;
+    finishPvpRoom(room, firstAttackerUid, 'Seluruh Pokémon lawan tumbang!');
+    return;
+  }
+  if (!s0Alive) {
+    finishPvpRoom(room, s1.uid, 'Seluruh Pokémon lawan tumbang!');
+    return;
+  }
+  if (!s1Alive) {
+    finishPvpRoom(room, s0.uid, 'Seluruh Pokémon lawan tumbang!');
+    return;
+  }
+
+  // Check if either active fainted and needs switch
+  const s0Fainted = s0.team[s0.activeIndex]?.hp <= 0;
+  const s1Fainted = s1.team[s1.activeIndex]?.hp <= 0;
+
+  s0.pendingAction = null;
+  s1.pendingAction = null;
+
+  if (s0Fainted || s1Fainted) {
+    s0.needSwitchOnly = s0Fainted;
+    s1.needSwitchOnly = s1Fainted;
+    if (!s0Fainted) s0.pendingAction = { kind: 'MOVE', moveIndex: -1 };
+    if (!s1Fainted) s1.pendingAction = { kind: 'MOVE', moveIndex: -1 };
+  } else {
+    s0.needSwitchOnly = false;
+    s1.needSwitchOnly = false;
+  }
+
+  room.turnNumber += 1;
+  room.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+  room.logMessage =
+    events
+      .map((ev) =>
+        ev.kind === 'SWITCH'
+          ? `${ev.actorName} menukar ke ${ev.switchedToName}.`
+          : `${ev.actorName} memakai ${ev.moveName} (-${ev.damage} HP${ev.effectivenessLabel ? `, ${ev.effectivenessLabel}` : ''}).`
+      )
+      .join(' ') || `Giliran ${room.turnNumber} dimulai!`;
+
+  emitRoomState(room);
+}
+
+// =========================================================================
+// CO-OP TIM BATTLE HELPERS & ENGINE
+// =========================================================================
+
+function buildPartyState(party: CoopParty): CoopPartyState {
+  return {
+    partyId: party.partyId,
+    leaderUid: party.leaderUid,
+    members: party.memberUids
+      .map((uid) => players.get(uid))
+      .filter((p): p is ConnectedPlayer => Boolean(p))
+      .map((p) => ({
+        uid: p.uid,
+        displayName: p.displayName,
+        activeSpeciesId: p.activeSpeciesId,
+        teamCount: Math.max(1, p.team.length),
+        areaId: p.areaId,
+      })),
+  };
+}
+
+function emitPartySync(party: CoopParty) {
+  const payload = buildPartyState(party);
+  for (const uid of party.memberUids) {
+    const p = players.get(uid);
+    if (p) {
+      sendJson(p.ws, { type: 'coop:party_sync', party: payload });
+    }
+  }
+}
+
+function disbandParty(partyId: string, noticeMessage?: string, actorUid?: string) {
+  const party = parties.get(partyId);
+  if (!party) return;
+  parties.delete(partyId);
+  for (const uid of party.memberUids) {
+    const p = players.get(uid);
+    if (p) {
+      if (p.partyId === partyId) p.partyId = null;
+      sendJson(p.ws, {
+        type: 'coop:party_sync',
+        party: null,
+        notice: uid !== actorUid ? noticeMessage : undefined,
+      });
+      broadcastAreaPresence(p.areaId);
+    }
+  }
+  broadcastGlobalOnlineList();
+}
+
+function buildCoopStateFor(room: CoopRoom, viewerUid: string): CoopBattleState {
+  const selfM = room.members[0].uid === viewerUid ? room.members[0] : room.members[1];
+  const partnerM = room.members[0].uid === viewerUid ? room.members[1] : room.members[0];
+
+  const mapMember = (m: CoopRoomMember): CoopBattleMemberState => ({
+    uid: m.uid,
+    displayName: m.displayName,
+    activeIndex: m.activeIndex,
+    team: m.team,
+    submittedAction: m.needSwitchOnly && !m.pendingAction ? 'NEED_SWITCH' : m.pendingAction ? 'READY' : 'NONE',
+    balls: m.balls,
+    expGained: m.expGained,
+    coinsGained: m.coinsGained,
+    caughtEnemies: m.caughtEnemies,
+  });
+
+  return {
+    roomId: room.roomId,
+    areaId: room.areaId,
+    turnNumber: room.turnNumber,
+    phase: room.phase,
+    outcome: room.outcome,
+    turnDeadlineAt: room.turnDeadlineAt,
+    self: mapMember(selfM),
+    partner: mapMember(partnerM),
+    enemies: room.enemies,
+    events: room.events,
+    logMessage: room.logMessage,
+    endReason: room.endReason,
+    ballsConsumedByUid: room.ballsConsumedByUid,
+  };
+}
+
+function emitCoopRoomState(room: CoopRoom) {
+  for (const m of room.members) {
+    const p = players.get(m.uid);
+    if (p) {
+      sendJson(p.ws, {
+        type: 'coop:state',
+        state: buildCoopStateFor(room, m.uid),
+      });
+    }
+  }
+}
+
+function finishCoopRoom(
+  room: CoopRoom,
+  outcome: 'VICTORY' | 'DEFEAT' | 'FLED',
+  reason: string
+) {
+  room.phase = 'ENDED';
+  room.outcome = outcome;
+  room.endReason = reason;
+
+  if (outcome === 'VICTORY') {
+    let totalExp = 0;
+    let totalCoins = 0;
+    for (const enemy of room.enemies) {
+      if (enemy.status === 'CAUGHT') {
+        totalExp += Math.round(enemy.baseExpYield * (0.85 + enemy.level * 0.2));
+        totalCoins += Math.max(1, Math.round(enemy.coinReward * 0.6));
+      } else {
+        totalExp += Math.round(enemy.baseExpYield * (1 + enemy.level * 0.22));
+        totalCoins += Math.max(1, Math.round(enemy.coinReward * (1 + enemy.level * 0.08)));
+      }
+    }
+    for (const m of room.members) {
+      m.expGained = totalExp;
+      m.coinsGained = totalCoins;
+    }
+    room.logMessage = `Tim Battle Menang! Kedua pemain memperoleh +${totalExp} EXP & +${totalCoins} Koin.`;
+  } else if (outcome === 'DEFEAT') {
+    room.logMessage = `Seluruh tim kelelahan! Kembali aman ke Rumah Player...`;
+  } else {
+    room.logMessage = reason;
+  }
+
+  for (const m of room.members) {
+    const p = players.get(m.uid);
+    if (p) {
+      p.status = 'IDLE';
+      p.coopRoomId = null;
+      broadcastAreaPresence(p.areaId);
+    }
+  }
+
+  emitCoopRoomState(room);
+  broadcastGlobalOnlineList();
+  setTimeout(() => {
+    coopRooms.delete(room.roomId);
+  }, 15000);
+}
+
+function toWildAsPvpPokemon(e: CoopWildEnemyState): PvpBattlePokemon {
+  return {
+    uid: `wild_${e.slotIndex}`,
+    speciesId: e.speciesId,
+    name: e.name,
+    types: e.types,
+    level: e.level,
+    hp: e.hp,
+    maxHp: e.maxHp,
+    atk: e.atk,
+    def: e.def,
+    spd: e.spd,
+    spritePath: e.spritePath,
+    moves: e.moves,
+  };
+}
+
+function resolveCoopTurn(room: CoopRoom) {
+  if (room.phase !== 'CHOOSING') return;
+  const [m0, m1] = room.members;
+  const events: CoopTurnEvent[] = [];
+
+  // 1. Tangani fase wajib ganti Pokémon tumbang terlebih dahulu
+  if (m0.needSwitchOnly || m1.needSwitchOnly) {
+    for (const m of room.members) {
+      if (m.needSwitchOnly) {
+        let nextIdx = m.team.findIndex((p) => p.hp > 0);
+        if (m.pendingAction?.kind === 'SWITCH') {
+          const candidate = m.team[m.pendingAction.targetIndex];
+          if (candidate && candidate.hp > 0) {
+            nextIdx = m.pendingAction.targetIndex;
+          }
+        }
+        if (nextIdx >= 0) {
+          m.activeIndex = nextIdx;
+          events.push({
+            actorLabel: m.displayName,
+            actorSide: 'PLAYER',
+            kind: 'SWITCH',
+            switchedToName: m.team[nextIdx].name,
+          });
+        }
+      }
+      m.pendingAction = null;
+      m.needSwitchOnly = false;
+    }
+
+    // Jika ada pemain yang seluruh timnya sudah pingsan, tandai siap otomatis agar rekan bisa lanjut
+    for (const m of room.members) {
+      if (!m.team.some((p) => p.hp > 0)) {
+        m.pendingAction = { kind: 'MOVE', moveIndex: -1, targetEnemyIndex: 0 };
+      }
+    }
+
+    room.events = events;
+    room.turnNumber += 1;
+    room.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+    room.logMessage = events
+      .map((ev) => `${ev.actorLabel} mengirim ${ev.switchedToName}!`)
+      .join(' ');
+    emitCoopRoomState(room);
+    return;
+  }
+
+  // 2. Isi aksi default jika ada yang timeout
+  const firstAliveEnemyIdx = (room.enemies.find((e) => e.status === 'ACTIVE')?.slotIndex ?? 0) as 0 | 1;
+  for (const m of room.members) {
+    if (!m.pendingAction) {
+      const active = m.team[m.activeIndex];
+      if (active && active.hp > 0) {
+        m.pendingAction = { kind: 'MOVE', moveIndex: 0, targetEnemyIndex: firstAliveEnemyIdx };
+      } else {
+        const aliveIdx = m.team.findIndex((p) => p.hp > 0);
+        if (aliveIdx >= 0) {
+          m.pendingAction = { kind: 'SWITCH', targetIndex: aliveIdx };
+        } else {
+          m.pendingAction = { kind: 'MOVE', moveIndex: -1, targetEnemyIndex: firstAliveEnemyIdx };
+        }
+      }
+    }
+  }
+
+  // 3. Cek aksi Kabur
+  const fleeingMember = room.members.find((m) => m.pendingAction?.kind === 'FLEE');
+  if (fleeingMember) {
+    room.events = [
+      {
+        actorLabel: fleeingMember.displayName,
+        actorSide: 'PLAYER',
+        kind: 'FLEE',
+      },
+    ];
+    finishCoopRoom(room, 'FLED', `${fleeingMember.displayName} memilih mundur dari Tim Battle.`);
+    return;
+  }
+
+  // 4. Eksekusi ganti Pokémon sukarela
+  for (const m of room.members) {
+    if (m.pendingAction?.kind === 'SWITCH') {
+      const target = m.team[m.pendingAction.targetIndex];
+      if (target && target.hp > 0 && m.pendingAction.targetIndex !== m.activeIndex) {
+        m.activeIndex = m.pendingAction.targetIndex;
+        events.push({
+          actorLabel: m.displayName,
+          actorSide: 'PLAYER',
+          kind: 'SWITCH',
+          switchedToName: target.name,
+        });
+      }
+    }
+  }
+
+  // 5. Eksekusi pelemparan Poké Ball (diurutkan berdasarkan SPD Pokémon aktif)
+  const catchers = room.members
+    .filter((m) => m.pendingAction?.kind === 'CATCH')
+    .sort((a, b) => (b.team[b.activeIndex]?.spd ?? 0) - (a.team[a.activeIndex]?.spd ?? 0));
+
+  for (const m of catchers) {
+    if (m.pendingAction?.kind !== 'CATCH') continue;
+    const { ballId, targetEnemyIndex } = m.pendingAction;
+    const targetEnemy = room.enemies[targetEnemyIndex];
+    if (!targetEnemy || targetEnemy.status !== 'ACTIVE' || targetEnemy.hp <= 0) {
+      events.push({
+        actorLabel: m.displayName,
+        actorSide: 'PLAYER',
+        kind: 'CATCH_FAIL',
+        ballId,
+        targetLabel: targetEnemy ? targetEnemy.name : 'Pokémon liar',
+      });
+      continue;
+    }
+    if ((m.balls[ballId] || 0) <= 0) continue;
+    m.balls[ballId] = Math.max(0, (m.balls[ballId] || 0) - 1);
+    const prevConsumed = room.ballsConsumedByUid[m.uid]?.[ballId] || 0;
+    room.ballsConsumedByUid[m.uid] = {
+      ...room.ballsConsumedByUid[m.uid],
+      [ballId]: prevConsumed + 1,
+    };
+
+    const hpRatio = targetEnemy.hp / Math.max(1, targetEnemy.maxHp);
+    const threshold = BALL_CATCH_INFO[ballId]?.catchThreshold ?? 0.1;
+    if (hpRatio <= threshold) {
+      targetEnemy.status = 'CAUGHT';
+      targetEnemy.hp = 0;
+      targetEnemy.caughtByUid = m.uid;
+      targetEnemy.caughtByName = m.displayName;
+      m.caughtEnemies.push({
+        speciesId: targetEnemy.speciesId,
+        level: targetEnemy.level,
+        areaId: room.areaId,
+      });
+      events.push({
+        actorLabel: m.displayName,
+        actorSide: 'PLAYER',
+        kind: 'CATCH_SUCCESS',
+        ballId,
+        targetLabel: `${targetEnemy.name} Lv.${targetEnemy.level}`,
+      });
+    } else {
+      events.push({
+        actorLabel: m.displayName,
+        actorSide: 'PLAYER',
+        kind: 'CATCH_FAIL',
+        ballId,
+        targetLabel: `${targetEnemy.name} Lv.${targetEnemy.level}`,
+      });
+    }
+  }
+
+  // 6. Kumpulkan aksi serangan pemain + serangan balasan Pokémon liar yang masih aktif, urutkan berdasarkan Speed
+  type CombatantAct =
+    | {
+        kind: 'PLAYER_ATK';
+        member: CoopRoomMember;
+        moveIndex: number;
+        targetEnemyIndex: 0 | 1;
+        spd: number;
+      }
+    | {
+        kind: 'WILD_ATK';
+        enemy: CoopWildEnemyState;
+        spd: number;
+      };
+
+  const combatants: CombatantAct[] = [];
+  for (const m of room.members) {
+    if (m.pendingAction?.kind === 'MOVE' && m.pendingAction.moveIndex >= 0) {
+      const active = m.team[m.activeIndex];
+      if (active && active.hp > 0) {
+        combatants.push({
+          kind: 'PLAYER_ATK',
+          member: m,
+          moveIndex: m.pendingAction.moveIndex,
+          targetEnemyIndex: m.pendingAction.targetEnemyIndex,
+          spd: active.spd,
+        });
+      }
+    }
+  }
+
+  for (const e of room.enemies) {
+    if (e.status === 'ACTIVE' && e.hp > 0) {
+      combatants.push({ kind: 'WILD_ATK', enemy: e, spd: e.spd });
+    }
+  }
+
+  combatants.sort((a, b) => {
+    if (b.spd !== a.spd) return b.spd - a.spd;
+    return Math.random() - 0.5;
+  });
+
+  for (const act of combatants) {
+    if (act.kind === 'PLAYER_ATK') {
+      const atkPoke = act.member.team[act.member.activeIndex];
+      if (!atkPoke || atkPoke.hp <= 0) continue;
+
+      let target = room.enemies[act.targetEnemyIndex];
+      if (!target || target.status !== 'ACTIVE' || target.hp <= 0) {
+        const fallback = room.enemies.find((e) => e.status === 'ACTIVE' && e.hp > 0);
+        if (!fallback) continue;
+        target = fallback;
+      }
+
+      const move = atkPoke.moves[act.moveIndex] || atkPoke.moves[0];
+      const { damage, effectivenessLabel } = computePvpDamage(
+        atkPoke,
+        move,
+        toWildAsPvpPokemon(target)
+      );
+      target.hp = Math.max(0, target.hp - damage);
+      if (target.hp <= 0) {
+        target.status = 'FAINTED';
+      }
+
+      events.push({
+        actorLabel: `${act.member.displayName} (${atkPoke.name})`,
+        actorSide: 'PLAYER',
+        kind: 'ATTACK',
+        moveName: move.name,
+        damage,
+        effectivenessLabel,
+        targetLabel: `${target.name} #${target.slotIndex + 1}`,
+        targetRemainingHp: target.hp,
+        fainted: target.hp <= 0,
+      });
+    } else {
+      const enemy = act.enemy;
+      if (enemy.status !== 'ACTIVE' || enemy.hp <= 0) continue;
+
+      const aliveMembers = room.members.filter((m) => {
+        const active = m.team[m.activeIndex];
+        return Boolean(active && active.hp > 0);
+      });
+      if (aliveMembers.length === 0) continue;
+
+      const targetMember = aliveMembers[Math.floor(Math.random() * aliveMembers.length)];
+      const defPoke = targetMember.team[targetMember.activeIndex];
+      const move = enemy.moves[Math.floor(Math.random() * enemy.moves.length)] || enemy.moves[0];
+
+      const { damage, effectivenessLabel } = computePvpDamage(
+        toWildAsPvpPokemon(enemy),
+        move,
+        defPoke
+      );
+      defPoke.hp = Math.max(0, defPoke.hp - damage);
+
+      events.push({
+        actorLabel: `${enemy.name} #${enemy.slotIndex + 1}`,
+        actorSide: 'WILD',
+        kind: 'ATTACK',
+        moveName: move.name,
+        damage,
+        effectivenessLabel,
+        targetLabel: `${targetMember.displayName} (${defPoke.name})`,
+        targetRemainingHp: defPoke.hp,
+        fainted: defPoke.hp <= 0,
+      });
+    }
+  }
+
+  room.events = events;
+
+  // 7. Cek kemenangan atau kekalahan
+  const anyEnemyActive = room.enemies.some((e) => e.status === 'ACTIVE' && e.hp > 0);
+  if (!anyEnemyActive) {
+    finishCoopRoom(room, 'VICTORY', 'Kedua Pokémon liar berhasil dikalahkan atau ditangkap!');
+    return;
+  }
+
+  const m0Alive = m0.team.some((p) => p.hp > 0);
+  const m1Alive = m1.team.some((p) => p.hp > 0);
+  if (!m0Alive && !m1Alive) {
+    finishCoopRoom(room, 'DEFEAT', 'Seluruh Pokémon tim pemain tumbang!');
+    return;
+  }
+
+  // Cek apakah ada anggota yang Pokémon aktifnya tumbang dan harus memilih pengganti
+  const m0NeedSwitch = m0Alive && (m0.team[m0.activeIndex]?.hp ?? 0) <= 0;
+  const m1NeedSwitch = m1Alive && (m1.team[m1.activeIndex]?.hp ?? 0) <= 0;
+
+  m0.pendingAction = null;
+  m1.pendingAction = null;
+
+  if (m0NeedSwitch || m1NeedSwitch) {
+    m0.needSwitchOnly = m0NeedSwitch;
+    m1.needSwitchOnly = m1NeedSwitch;
+    if (!m0NeedSwitch) m0.pendingAction = { kind: 'MOVE', moveIndex: -1, targetEnemyIndex: 0 };
+    if (!m1NeedSwitch) m1.pendingAction = { kind: 'MOVE', moveIndex: -1, targetEnemyIndex: 0 };
+  } else {
+    m0.needSwitchOnly = false;
+    m1.needSwitchOnly = false;
+    if (!m0Alive) m0.pendingAction = { kind: 'MOVE', moveIndex: -1, targetEnemyIndex: 0 };
+    if (!m1Alive) m1.pendingAction = { kind: 'MOVE', moveIndex: -1, targetEnemyIndex: 0 };
+  }
+
+  room.turnNumber += 1;
+  room.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+  room.logMessage =
+    events
+      .map((ev) => {
+        if (ev.kind === 'SWITCH') return `${ev.actorLabel} menukar ke ${ev.switchedToName}.`;
+        if (ev.kind === 'CATCH_SUCCESS')
+          return `${ev.actorLabel} berhasil menangkap ${ev.targetLabel}!`;
+        if (ev.kind === 'CATCH_FAIL')
+          return `${ev.actorLabel} melempar ${BALL_CATCH_INFO[ev.ballId || 'poke_ball']?.name} ke ${ev.targetLabel}, namun lolos!`;
+        return `${ev.actorLabel} memakai ${ev.moveName} ke ${ev.targetLabel} (-${ev.damage} HP${ev.effectivenessLabel ? `, ${ev.effectivenessLabel}` : ''}).`;
+      })
+      .join(' ') || `Giliran ${room.turnNumber} dimulai!`;
+
+  emitCoopRoomState(room);
+}
+
+// Periodic timer for turn deadlines & expired invites
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, inv] of invites.entries()) {
+    if (now >= inv.expiresAt) {
+      invites.delete(id);
+      const fromPlayer = players.get(inv.fromUid);
+      sendJson(fromPlayer?.ws, {
+        type: 'duel:expired',
+        inviteId: id,
+      });
+    }
+  }
+  for (const room of rooms.values()) {
+    if (room.phase === 'CHOOSING' && now >= room.turnDeadlineAt) {
+      resolvePvpTurn(room);
+    }
+  }
+  for (const cRoom of coopRooms.values()) {
+    if (cRoom.phase === 'CHOOSING' && now >= cRoom.turnDeadlineAt) {
+      resolveCoopTurn(cRoom);
+    }
+  }
+}, 1000);
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, onlineCount: players.size });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    let authedUid: string | null = null;
+
+    ws.on('message', async (raw) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+
+      const type = String(msg.type || '');
+
+      if (type === 'auth') {
+        const token = typeof msg.token === 'string' ? msg.token : '';
+        if (!token) {
+          sendJson(ws, { type: 'auth:error', error: 'Token diperlukan.' });
+          return;
+        }
+        try {
+          const decoded = await adminAuth.verifyIdToken(token);
+          const uid = decoded.uid;
+          authedUid = uid;
+
+          const existing = players.get(uid);
+          if (existing && existing.ws !== ws) {
+            try {
+              existing.ws.close(4000, 'Replaced by new session');
+            } catch {
+              // ignore
+            }
+          }
+
+          const areaId = (msg.areaId as AreaId) || existing?.areaId || 'area_0';
+          const team = sanitizeTeam(msg.team, false);
+          const fallbackTeam = existing?.team || team;
+          const coopTeam = sanitizeTeam(msg.coopTeam, true);
+          const fallbackCoopTeam = existing?.coopTeam || (coopTeam.length > 0 ? coopTeam : fallbackTeam);
+          const balls = msg.balls ? sanitizeBalls(msg.balls) : existing?.balls || { poke_ball: 0, ultra_ball: 0, master_ball: 0 };
+
+          const activePartyId = existing?.partyId && parties.has(existing.partyId) ? existing.partyId : null;
+          const activePvpRoomId = existing?.roomId && rooms.has(existing.roomId) ? existing.roomId : null;
+          const activeCoopRoomId = existing?.coopRoomId && coopRooms.has(existing.coopRoomId) ? existing.coopRoomId : null;
+
+          const player: ConnectedPlayer = {
+            uid,
+            ws,
+            displayName: String(msg.displayName || decoded.name || 'Pelatih').slice(0, 30),
+            characterId:
+              msg.characterId === 'misty' || msg.characterId === 'brock'
+                ? msg.characterId
+                : existing?.characterId || 'ash',
+            photoUrl: typeof msg.photoUrl === 'string' ? msg.photoUrl.slice(0, 500) : existing?.photoUrl,
+            areaId,
+            x: Number(msg.x ?? existing?.x ?? 1030),
+            y: Number(msg.y ?? existing?.y ?? 390),
+            facing: (msg.facing as ConnectedPlayer['facing']) || existing?.facing || 'down',
+            pvpRating: Math.max(0, Math.min(5000, Number(msg.pvpRating ?? existing?.pvpRating ?? 1000))),
+            wins: Math.max(0, Number(msg.wins ?? existing?.wins ?? 0)),
+            losses: Math.max(0, Number(msg.losses ?? existing?.losses ?? 0)),
+            activeSpeciesId: String(msg.activeSpeciesId || fallbackTeam[0]?.speciesId || 'celebi').slice(0, 40),
+            activeUid: String(msg.activeUid || existing?.activeUid || fallbackTeam[0]?.uid || '').slice(0, 80),
+            team: team.length > 0 ? team : fallbackTeam,
+            coopTeam: coopTeam.length > 0 ? coopTeam : fallbackCoopTeam,
+            balls,
+            status: activePvpRoomId ? 'IN_BATTLE' : activeCoopRoomId ? 'IN_COOP_BATTLE' : 'IDLE',
+            roomId: activePvpRoomId,
+            partyId: activePartyId,
+            coopRoomId: activeCoopRoomId,
+          };
+
+          players.set(uid, player);
+          sendJson(ws, { type: 'auth:ok', uid, onlineCount: players.size });
+          broadcastAreaPresence(player.areaId);
+          broadcastGlobalOnlineList();
+
+          if (player.partyId) {
+            const party = parties.get(player.partyId);
+            if (party) {
+              sendJson(ws, { type: 'coop:party_sync', party: buildPartyState(party) });
+            }
+          }
+          if (player.roomId) {
+            const room = rooms.get(player.roomId);
+            if (room) {
+              sendJson(ws, { type: 'pvp:state', state: buildPvpStateFor(room, uid) });
+            }
+          }
+          if (player.coopRoomId) {
+            const cRoom = coopRooms.get(player.coopRoomId);
+            if (cRoom) {
+              sendJson(ws, { type: 'coop:state', state: buildCoopStateFor(cRoom, uid) });
+            }
+          }
+        } catch {
+          sendJson(ws, { type: 'auth:error', error: 'Sesi login tidak valid.' });
+        }
+        return;
+      }
+
+      if (!authedUid) return;
+      const player = players.get(authedUid);
+      if (!player) return;
+
+      if (type === 'presence:move') {
+        const prevArea = player.areaId;
+        const nextArea = (msg.areaId as AreaId) || player.areaId;
+        player.areaId = nextArea;
+        player.x = Math.max(0, Math.min(3600, Number(msg.x ?? player.x)));
+        player.y = Math.max(0, Math.min(2010, Number(msg.y ?? player.y)));
+        if (msg.facing === 'down' || msg.facing === 'up' || msg.facing === 'left' || msg.facing === 'right') {
+          player.facing = msg.facing;
+        }
+        if (typeof msg.displayName === 'string' && msg.displayName.trim()) {
+          player.displayName = msg.displayName.trim().slice(0, 30);
+        }
+        if (msg.characterId === 'ash' || msg.characterId === 'misty' || msg.characterId === 'brock') {
+          player.characterId = msg.characterId;
+        }
+        if (typeof msg.activeSpeciesId === 'string' && msg.activeSpeciesId) {
+          player.activeSpeciesId = msg.activeSpeciesId.slice(0, 40);
+        }
+
+        if (prevArea !== nextArea) {
+          broadcastAreaPresence(prevArea);
+          broadcastAreaPresence(nextArea);
+          broadcastGlobalOnlineList();
+        } else {
+          const presence = toPresence(player);
+          for (const other of players.values()) {
+            if (other.uid !== player.uid && other.areaId === player.areaId) {
+              sendJson(other.ws, { type: 'presence:moved', player: presence });
+            }
+          }
+        }
+        return;
+      }
+
+      if (type === 'presence:sync_team') {
+        const updatedTeam = sanitizeTeam(msg.team, false);
+        if (updatedTeam.length > 0) {
+          player.team = updatedTeam;
+        }
+        const updatedCoopTeam = sanitizeTeam(msg.coopTeam, true);
+        if (updatedCoopTeam.length > 0) {
+          player.coopTeam = updatedCoopTeam;
+        }
+        if (msg.balls) {
+          player.balls = sanitizeBalls(msg.balls);
+        }
+        if (typeof msg.activeUid === 'string' && msg.activeUid) {
+          player.activeUid = msg.activeUid.slice(0, 80);
+        }
+        if (typeof msg.displayName === 'string' && msg.displayName.trim()) {
+          player.displayName = msg.displayName.trim().slice(0, 30);
+        }
+        if (msg.characterId === 'ash' || msg.characterId === 'misty' || msg.characterId === 'brock') {
+          player.characterId = msg.characterId;
+        }
+        if (typeof msg.activeSpeciesId === 'string' && msg.activeSpeciesId) {
+          player.activeSpeciesId = msg.activeSpeciesId.slice(0, 40);
+        }
+        if (typeof msg.pvpRating === 'number') {
+          player.pvpRating = Math.max(0, Math.min(5000, Math.round(msg.pvpRating)));
+        }
+        if (player.partyId) {
+          const party = parties.get(player.partyId);
+          if (party) emitPartySync(party);
+        }
+        broadcastAreaPresence(player.areaId);
+        broadcastGlobalOnlineList();
+        return;
+      }
+
+      if (type === 'duel:send_invite') {
+        const targetUid = String(msg.targetUid || '');
+        const target = players.get(targetUid);
+        const myTeam = sanitizeTeam(msg.team, false);
+        if (myTeam.length > 0) player.team = myTeam;
+
+        if (!target || target.uid === player.uid) {
+          sendJson(ws, { type: 'duel:error', error: 'Pemain tidak ditemukan atau sudah offline.' });
+          return;
+        }
+        if (player.status !== 'IDLE') {
+          sendJson(ws, { type: 'duel:error', error: 'Anda sedang berada dalam pertarungan lain.' });
+          return;
+        }
+        if (target.status !== 'IDLE') {
+          sendJson(ws, { type: 'duel:error', error: `${target.displayName} sedang bertarung.` });
+          return;
+        }
+        if (player.team.length === 0) {
+          sendJson(ws, { type: 'duel:error', error: 'Tim Pokémon Anda kosong.' });
+          return;
+        }
+
+        const inviteId = `inv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const invite: PendingInvite = {
+          inviteId,
+          kind: 'DUEL',
+          fromUid: player.uid,
+          toUid: target.uid,
+          expiresAt: Date.now() + INVITE_TIMEOUT_MS,
+        };
+        invites.set(inviteId, invite);
+
+        sendJson(target.ws, {
+          type: 'duel:incoming_invite',
+          invite: {
+            inviteId,
+            kind: 'DUEL',
+            fromUid: player.uid,
+            fromName: player.displayName,
+            fromRating: player.pvpRating,
+            fromActiveSpeciesId: player.activeSpeciesId,
+            fromTeamCount: player.team.length,
+            expiresAt: invite.expiresAt,
+          },
+        });
+        sendJson(ws, {
+          type: 'duel:invite_sent',
+          kind: 'DUEL',
+          inviteId,
+          targetUid: target.uid,
+          targetName: target.displayName,
+        });
+        return;
+      }
+
+      if (type === 'coop:send_invite') {
+        const targetUid = String(msg.targetUid || '');
+        const target = players.get(targetUid);
+        const myCoopTeam = sanitizeTeam(msg.coopTeam, true);
+        if (myCoopTeam.length > 0) player.coopTeam = myCoopTeam;
+        if (msg.balls) player.balls = sanitizeBalls(msg.balls);
+        if (typeof msg.activeUid === 'string') player.activeUid = msg.activeUid.slice(0, 80);
+
+        if (!target || target.uid === player.uid) {
+          sendJson(ws, { type: 'duel:error', error: 'Pemain tidak ditemukan atau sudah offline.' });
+          return;
+        }
+        if (player.status !== 'IDLE' || target.status !== 'IDLE') {
+          sendJson(ws, { type: 'duel:error', error: 'Salah satu pemain sedang berada dalam pertarungan.' });
+          return;
+        }
+        if (player.partyId || target.partyId) {
+          sendJson(ws, { type: 'duel:error', error: 'Anda atau pemain tersebut sudah tergabung dalam Tim Co-op.' });
+          return;
+        }
+
+        const inviteId = `coop_inv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const invite: PendingInvite = {
+          inviteId,
+          kind: 'COOP',
+          fromUid: player.uid,
+          toUid: target.uid,
+          expiresAt: Date.now() + INVITE_TIMEOUT_MS,
+        };
+        invites.set(inviteId, invite);
+
+        sendJson(target.ws, {
+          type: 'duel:incoming_invite',
+          invite: {
+            inviteId,
+            kind: 'COOP',
+            fromUid: player.uid,
+            fromName: player.displayName,
+            fromRating: player.pvpRating,
+            fromActiveSpeciesId: player.activeSpeciesId,
+            fromTeamCount: player.team.length,
+            expiresAt: invite.expiresAt,
+          },
+        });
+        sendJson(ws, {
+          type: 'duel:invite_sent',
+          kind: 'COOP',
+          inviteId,
+          targetUid: target.uid,
+          targetName: target.displayName,
+        });
+        return;
+      }
+
+      if (type === 'coop:respond_invite') {
+        const inviteId = String(msg.inviteId || '');
+        const accept = Boolean(msg.accept);
+        const invite = invites.get(inviteId);
+        if (!invite || invite.kind !== 'COOP' || invite.toUid !== player.uid) {
+          sendJson(ws, { type: 'duel:error', error: 'Undangan Tim Battle sudah kedaluwarsa.' });
+          return;
+        }
+        invites.delete(inviteId);
+
+        const leader = players.get(invite.fromUid);
+        if (!leader) {
+          sendJson(ws, { type: 'duel:error', error: 'Pengundang sudah keluar.' });
+          return;
+        }
+
+        if (!accept) {
+          sendJson(leader.ws, {
+            type: 'duel:declined',
+            kind: 'COOP',
+            byName: player.displayName,
+          });
+          return;
+        }
+
+        const myCoopTeam = sanitizeTeam(msg.coopTeam, true);
+        if (myCoopTeam.length > 0) player.coopTeam = myCoopTeam;
+        if (msg.balls) player.balls = sanitizeBalls(msg.balls);
+        if (typeof msg.activeUid === 'string') player.activeUid = msg.activeUid.slice(0, 80);
+
+        if (leader.status !== 'IDLE' || player.status !== 'IDLE') {
+          sendJson(ws, { type: 'duel:error', error: 'Salah satu pemain sedang bertarung.' });
+          return;
+        }
+        if (leader.partyId || player.partyId) {
+          sendJson(ws, { type: 'duel:error', error: 'Salah satu pemain sudah berada dalam Tim Co-op lain.' });
+          return;
+        }
+
+        const partyId = `party_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const party: CoopParty = {
+          partyId,
+          leaderUid: leader.uid,
+          memberUids: [leader.uid, player.uid],
+        };
+        parties.set(partyId, party);
+        leader.partyId = partyId;
+        player.partyId = partyId;
+
+        emitPartySync(party);
+        broadcastAreaPresence(leader.areaId);
+        if (player.areaId !== leader.areaId) {
+          broadcastAreaPresence(player.areaId);
+        }
+        broadcastGlobalOnlineList();
+        return;
+      }
+
+      if (type === 'coop:leave_party') {
+        if (!player.partyId) return;
+        disbandParty(
+          player.partyId,
+          `${player.displayName} membubarkan Tim Battle Co-op.`,
+          player.uid
+        );
+        return;
+      }
+
+      if (type === 'coop:start_encounter') {
+        if (!player.partyId) return;
+        const party = parties.get(player.partyId);
+        if (!party) {
+          player.partyId = null;
+          return;
+        }
+        const partnerUid = party.memberUids.find((u) => u !== player.uid);
+        const partner = partnerUid ? players.get(partnerUid) : undefined;
+        if (!partner) {
+          disbandParty(party.partyId, 'Rekan Tim Co-op tidak terhubung.', player.uid);
+          return;
+        }
+        if (player.status !== 'IDLE' || partner.status !== 'IDLE') {
+          sendJson(ws, { type: 'duel:error', error: 'Salah satu anggota tim sedang bertarung.' });
+          return;
+        }
+
+        const triggerTeam = sanitizeTeam(msg.coopTeam, true);
+        if (triggerTeam.length > 0) player.coopTeam = triggerTeam;
+        if (msg.balls) player.balls = sanitizeBalls(msg.balls);
+        if (typeof msg.activeUid === 'string') player.activeUid = msg.activeUid.slice(0, 80);
+
+        const buildMember = (cp: ConnectedPlayer): CoopRoomMember | null => {
+          const teamCopy = (cp.coopTeam.length > 0 ? cp.coopTeam : cp.team).map((p) => ({ ...p }));
+          if (teamCopy.length === 0 || !teamCopy.some((p) => p.hp > 0)) return null;
+          let activeIdx = teamCopy.findIndex((p) => p.uid === cp.activeUid && p.hp > 0);
+          if (activeIdx < 0) activeIdx = teamCopy.findIndex((p) => p.hp > 0);
+          if (activeIdx < 0) return null;
+          return {
+            uid: cp.uid,
+            displayName: cp.displayName,
+            activeIndex: activeIdx,
+            team: teamCopy,
+            balls: { ...cp.balls },
+            pendingAction: null,
+            needSwitchOnly: false,
+            expGained: 0,
+            coinsGained: 0,
+            caughtEnemies: [],
+          };
+        };
+
+        const m0 = buildMember(player);
+        const m1 = buildMember(partner);
+        if (!m0 || !m1) {
+          sendJson(ws, {
+            type: 'duel:error',
+            error: 'Semua Pokémon Anda atau rekan kelelahan. Pulihkan HP terlebih dahulu!',
+          });
+          sendJson(partner.ws, {
+            type: 'duel:error',
+            error: 'Tim Battle batal: salah satu tim perlu pemulihan HP terlebih dahulu.',
+          });
+          return;
+        }
+
+        const areaId = (msg.areaId as AreaId) || player.areaId || 'area_0';
+        const primarySpeciesId = String(msg.speciesId || 'celebi');
+        const level = Math.max(10, Math.min(80, Math.round(Number(msg.level) || 25)));
+        const partnerSpeciesId = pickRandomAreaWildSpecies(areaId, primarySpeciesId);
+
+        const enemy0 = buildCoopWildEnemy(primarySpeciesId, level, 0);
+        const enemy1 = buildCoopWildEnemy(partnerSpeciesId, level, 1);
+
+        const roomId = `coop_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cRoom: CoopRoom = {
+          roomId,
+          partyId: party.partyId,
+          areaId,
+          turnNumber: 1,
+          phase: 'CHOOSING',
+          turnDeadlineAt: Date.now() + TURN_TIMEOUT_MS,
+          members: [m0, m1],
+          enemies: [enemy0, enemy1],
+          events: [],
+          logMessage: `Tim Battle 2v2! ${enemy0.name} Lv.${enemy0.level} & ${enemy1.name} Lv.${enemy1.level} menghadang bersama!`,
+          ballsConsumedByUid: {},
+        };
+
+        coopRooms.set(roomId, cRoom);
+        player.status = 'IN_COOP_BATTLE';
+        player.coopRoomId = roomId;
+        partner.status = 'IN_COOP_BATTLE';
+        partner.coopRoomId = roomId;
+
+        broadcastAreaPresence(player.areaId);
+        if (partner.areaId !== player.areaId) {
+          broadcastAreaPresence(partner.areaId);
+        }
+        broadcastGlobalOnlineList();
+        emitCoopRoomState(cRoom);
+        return;
+      }
+
+      if (type === 'coop:action') {
+        const roomId = String(msg.roomId || '');
+        const cRoom = coopRooms.get(roomId);
+        if (!cRoom || cRoom.phase !== 'CHOOSING') return;
+
+        const member = cRoom.members.find((m) => m.uid === player.uid);
+        if (!member) return;
+
+        const action = msg.action as
+          | { kind?: string; moveIndex?: number; targetEnemyIndex?: number; ballId?: BallId; targetIndex?: number }
+          | undefined;
+        if (!action) return;
+
+        if (member.needSwitchOnly) {
+          if (action.kind !== 'SWITCH') return;
+          const idx = Number(action.targetIndex);
+          if (!Number.isInteger(idx) || !member.team[idx] || member.team[idx].hp <= 0) return;
+          member.pendingAction = { kind: 'SWITCH', targetIndex: idx };
+        } else if (action.kind === 'FLEE') {
+          member.pendingAction = { kind: 'FLEE' };
+        } else if (action.kind === 'MOVE') {
+          const active = member.team[member.activeIndex];
+          if (!active || active.hp <= 0) return;
+          const moveIdx = Math.max(0, Math.min(active.moves.length - 1, Number(action.moveIndex) || 0));
+          const targetIdx = (action.targetEnemyIndex === 1 ? 1 : 0) as 0 | 1;
+          member.pendingAction = { kind: 'MOVE', moveIndex: moveIdx, targetEnemyIndex: targetIdx };
+        } else if (action.kind === 'CATCH') {
+          const ballId = action.ballId;
+          if (!ballId || !BALL_CATCH_INFO[ballId] || (member.balls[ballId] || 0) <= 0) return;
+          const targetIdx = (action.targetEnemyIndex === 1 ? 1 : 0) as 0 | 1;
+          const targetEnemy = cRoom.enemies[targetIdx];
+          if (!targetEnemy || targetEnemy.status !== 'ACTIVE') return;
+          member.pendingAction = { kind: 'CATCH', ballId, targetEnemyIndex: targetIdx };
+        } else if (action.kind === 'SWITCH') {
+          const idx = Number(action.targetIndex);
+          if (
+            !Number.isInteger(idx) ||
+            idx === member.activeIndex ||
+            !member.team[idx] ||
+            member.team[idx].hp <= 0
+          ) {
+            return;
+          }
+          member.pendingAction = { kind: 'SWITCH', targetIndex: idx };
+        } else {
+          return;
+        }
+
+        const bothReady = cRoom.members.every((m) => m.pendingAction !== null);
+        if (bothReady) {
+          resolveCoopTurn(cRoom);
+        } else {
+          emitCoopRoomState(cRoom);
+        }
+        return;
+      }
+
+      if (type === 'duel:respond_invite') {
+        const inviteId = String(msg.inviteId || '');
+        const accept = Boolean(msg.accept);
+        const invite = invites.get(inviteId);
+        if (!invite || invite.kind !== 'DUEL' || invite.toUid !== player.uid) {
+          sendJson(ws, { type: 'duel:error', error: 'Undangan duel sudah kedaluwarsa.' });
+          return;
+        }
+        invites.delete(inviteId);
+
+        const challenger = players.get(invite.fromUid);
+        if (!challenger) {
+          sendJson(ws, { type: 'duel:error', error: 'Penantang sudah keluar.' });
+          return;
+        }
+
+        if (!accept) {
+          sendJson(challenger.ws, {
+            type: 'duel:declined',
+            kind: 'DUEL',
+            byName: player.displayName,
+          });
+          return;
+        }
+
+        const myTeam = sanitizeTeam(msg.team, false);
+        if (myTeam.length > 0) player.team = myTeam;
+
+        if (challenger.status !== 'IDLE' || player.status !== 'IDLE') {
+          sendJson(ws, { type: 'duel:error', error: 'Salah satu pemain sedang dalam pertarungan.' });
+          return;
+        }
+        if (challenger.team.length === 0 || player.team.length === 0) {
+          sendJson(ws, { type: 'duel:error', error: 'Tim Pokémon belum siap untuk duel.' });
+          return;
+        }
+
+        const roomId = `pvp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const sideA: PvpRoomSide = {
+          uid: challenger.uid,
+          displayName: challenger.displayName,
+          pvpRating: challenger.pvpRating,
+          activeIndex: 0,
+          team: challenger.team.map((p) => ({ ...p, hp: p.maxHp })),
+          pendingAction: null,
+          needSwitchOnly: false,
+        };
+        const sideB: PvpRoomSide = {
+          uid: player.uid,
+          displayName: player.displayName,
+          pvpRating: player.pvpRating,
+          activeIndex: 0,
+          team: player.team.map((p) => ({ ...p, hp: p.maxHp })),
+          pendingAction: null,
+          needSwitchOnly: false,
+        };
+
+        const room: PvpRoom = {
+          roomId,
+          turnNumber: 1,
+          phase: 'CHOOSING',
+          turnDeadlineAt: Date.now() + TURN_TIMEOUT_MS,
+          sides: [sideA, sideB],
+          events: [],
+          logMessage: `Duel tim penuh dimulai! ${sideA.displayName} vs ${sideB.displayName}.`,
+          winnerUid: null,
+          ratingDeltaByUid: {},
+        };
+
+        rooms.set(roomId, room);
+        challenger.status = 'IN_BATTLE';
+        challenger.roomId = roomId;
+        player.status = 'IN_BATTLE';
+        player.roomId = roomId;
+
+        broadcastAreaPresence(challenger.areaId);
+        if (player.areaId !== challenger.areaId) {
+          broadcastAreaPresence(player.areaId);
+        }
+        broadcastGlobalOnlineList();
+        emitRoomState(room);
+        return;
+      }
+
+      if (type === 'pvp:action') {
+        const roomId = String(msg.roomId || '');
+        const room = rooms.get(roomId);
+        if (!room || room.phase !== 'CHOOSING') return;
+
+        const side = room.sides.find((s) => s.uid === player.uid);
+        if (!side) return;
+
+        const action = msg.action as { kind?: string; moveIndex?: number; targetIndex?: number } | undefined;
+        if (!action) return;
+
+        if (side.needSwitchOnly) {
+          if (action.kind !== 'SWITCH') return;
+          const idx = Number(action.targetIndex);
+          if (!Number.isInteger(idx) || !side.team[idx] || side.team[idx].hp <= 0) return;
+          side.pendingAction = { kind: 'SWITCH', targetIndex: idx };
+        } else if (action.kind === 'MOVE') {
+          const active = side.team[side.activeIndex];
+          if (!active || active.hp <= 0) return;
+          const moveIdx = Math.max(0, Math.min(active.moves.length - 1, Number(action.moveIndex) || 0));
+          side.pendingAction = { kind: 'MOVE', moveIndex: moveIdx };
+        } else if (action.kind === 'SWITCH') {
+          const idx = Number(action.targetIndex);
+          if (
+            !Number.isInteger(idx) ||
+            idx === side.activeIndex ||
+            !side.team[idx] ||
+            side.team[idx].hp <= 0
+          ) {
+            return;
+          }
+          side.pendingAction = { kind: 'SWITCH', targetIndex: idx };
+        } else {
+          return;
+        }
+
+        const bothReady = room.sides.every((s) => s.pendingAction !== null);
+        if (bothReady) {
+          resolvePvpTurn(room);
+        } else {
+          emitRoomState(room);
+        }
+        return;
+      }
+
+      if (type === 'pvp:forfeit') {
+        const roomId = String(msg.roomId || '');
+        const room = rooms.get(roomId);
+        if (!room || room.phase !== 'CHOOSING') return;
+        const opp = room.sides.find((s) => s.uid !== player.uid);
+        if (opp) {
+          finishPvpRoom(room, opp.uid, `${player.displayName} menyerah.`);
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      if (!authedUid) return;
+      const current = players.get(authedUid);
+      if (!current || current.ws !== ws) return;
+
+      const area = current.areaId;
+      const roomId = current.roomId;
+      const partyId = current.partyId;
+      const coopRoomId = current.coopRoomId;
+      players.delete(authedUid);
+      broadcastAreaPresence(area);
+      broadcastGlobalOnlineList();
+
+      if (roomId) {
+        const room = rooms.get(roomId);
+        if (room && room.phase === 'CHOOSING') {
+          // Give brief 8s grace period on reconnect before awarding forfeit win
+          setTimeout(() => {
+            const reconnected = players.get(authedUid!);
+            const activeRoom = rooms.get(roomId);
+            if (!reconnected && activeRoom && activeRoom.phase === 'CHOOSING') {
+              const opp = activeRoom.sides.find((s) => s.uid !== authedUid);
+              if (opp) {
+                finishPvpRoom(activeRoom, opp.uid, `${current.displayName} terputus dari koneksi.`);
+              }
+            }
+          }, 8000);
+        }
+      }
+
+      if (coopRoomId) {
+        const cRoom = coopRooms.get(coopRoomId);
+        if (cRoom && cRoom.phase === 'CHOOSING') {
+          setTimeout(() => {
+            const reconnected = players.get(authedUid!);
+            const activeCRoom = coopRooms.get(coopRoomId);
+            if (!reconnected && activeCRoom && activeCRoom.phase === 'CHOOSING') {
+              finishCoopRoom(
+                activeCRoom,
+                'FLED',
+                `${current.displayName} terputus dari koneksi. Tim Battle dibubarkan.`
+              );
+            }
+          }, 8000);
+        }
+      }
+
+      if (partyId) {
+        setTimeout(() => {
+          const reconnected = players.get(authedUid!);
+          if (!reconnected && parties.has(partyId)) {
+            disbandParty(partyId, `${current.displayName} keluar dari permainan.`, authedUid!);
+          }
+        }, 8000);
+      }
+    });
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Dunia Pokemon server running at http://0.0.0.0:${PORT}`);
+  });
+}
+
+void startServer();
