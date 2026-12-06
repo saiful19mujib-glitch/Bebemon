@@ -19,8 +19,10 @@ import {
 } from '../types/game';
 
 export const BATTLE_DAMAGE_DURATION_MS = 3000;
+export const BATTLE_FAINT_DURATION_MS = 5000;
 export const BATTLE_CAPTURE_DURATION_MS = 5000;
 export const BATTLE_IMPROVE_DURATION_MS = 5000;
+export const BATTLE_ITEM_DURATION_MS = 4000;
 export const BATTLE_END_DURATION_MS = 4000;
 export const LOW_HP_GUARANTEED_THRESHOLD = 0.15; // <= 15% HP = 100% pasti tertangkap
 
@@ -91,8 +93,18 @@ export function calculateMoveDamage(
 
 export function calculateCatchAttempt(
   enemy: PokemonInstance,
-  ballId: BallId
+  ballId: BallId,
+  isUncatchable = false
 ): { caught: boolean; guaranteedLowHp: boolean; chance: number } {
+  const sp = POKEMON_SPECIES[enemy.speciesId];
+  if (isUncatchable || sp?.uncatchable || (sp && sp.catchRate <= 0)) {
+    return {
+      caught: false,
+      guaranteedLowHp: false,
+      chance: 0,
+    };
+  }
+
   const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
   const ball = POKE_BALLS[ballId];
   const threshold = ball.catchThreshold ?? 0.10;

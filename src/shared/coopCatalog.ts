@@ -1,4 +1,4 @@
-import { AreaId, BallId, CoopWildEnemyState, MoveDef, PokemonType } from '../types/game';
+import { AreaId, BallId, CoopWildEnemyState, MoveDef, PokemonType, PvpBattlePokemon } from '../types/game';
 
 interface WildSpeciesTemplate {
   id: string;
@@ -12,6 +12,7 @@ interface WildSpeciesTemplate {
   baseExpYield: number;
   coinReward: number;
   isBoss?: boolean;
+  uncatchable?: boolean;
   moves: MoveDef[];
 }
 
@@ -24,11 +25,12 @@ export const BALL_CATCH_INFO: Record<BallId, { name: string; catchThreshold: num
 const AREA_WILD_POOL: Record<AreaId, string[]> = {
   area_0: ['pikachu', 'meowth', 'arbok', 'weezing', 'starmie', 'steelix'],
   area_1: ['celebi', 'victini', 'manaphy', 'venusaur', 'charizard', 'blastoise'],
-  area_1b: ['genesect', 'silvally', 'mew', 'mewtwo'],
-  area_2a: ['raikou', 'entei', 'suicune', 'latias', 'latios'],
-  area_2b: ['articuno', 'zapdos', 'moltres'],
-  area_3: ['kyogre', 'groudon', 'rayquaza', 'lugia', 'ho_oh'],
-  area_3b: ['dialga', 'palkia', 'giratina'],
+  area_1b: ['genesect', 'silvally', 'mew', 'mewtwo', 'gardevoir', 'gallade'],
+  area_2a: ['raikou', 'entei', 'suicune', 'latias', 'latios', 'zygarde'],
+  area_2b: ['articuno', 'zapdos', 'moltres', 'terapagos'],
+  area_3: ['kyogre', 'groudon', 'rayquaza', 'lugia', 'ho_oh', 'golisopod'],
+  area_3b: ['dialga', 'palkia', 'giratina', 'nihilego', 'miraidon'],
+  area_4a: ['arbok', 'weezing', 'meowth', 'genesect', 'mewtwo', 'mega_mewtwo_x', 'mega_mewtwo_y', 'arbzeewing'],
 };
 
 const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
@@ -557,24 +559,6 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
       { id: 'nafas_naga_s', name: 'Nafas Naga', type: 'Naga', power: 68, accuracy: 100, description: 'Hembusan energi naga dari rahang baja.' },
     ],
   },
-  onix: {
-    id: 'onix',
-    name: 'Onix',
-    types: ['Tanah', 'Baja'],
-    spritePath: '/assets/aistudio/steelix_cd82cb87.png',
-    baseHp: 35,
-    baseAtk: 45,
-    baseDef: 160,
-    baseSpd: 70,
-    baseExpYield: 110,
-    coinReward: 2,
-    moves: [
-      { id: 'lemparan_batu', name: 'Lemparan Batu', type: 'Tanah', power: 65, accuracy: 95, description: 'Hantaman batu keras ke arah musuh.' },
-      { id: 'ekor_besi_o', name: 'Ekor Besi', type: 'Baja', power: 75, accuracy: 90, description: 'Sabetan ekor batu kokoh.' },
-      { id: 'gempa_o', name: 'Gempa Bumi', type: 'Tanah', power: 85, accuracy: 95, description: 'Guncangan tanah dasyat.' },
-      { id: 'pasir_isap', name: 'Badai Pasir', type: 'Tanah', power: 70, accuracy: 95, description: 'Pusaran badai pasir yang menyulitkan.' },
-    ],
-  },
   arbok: {
     id: 'arbok',
     name: 'Arbok',
@@ -629,11 +613,198 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
       { id: 'sinar_es_s', name: 'Sinar Es', type: 'Es', power: 78, accuracy: 96, description: 'Laser es berkecepatan kilat.' },
     ],
   },
+  gardevoir: {
+    id: 'gardevoir',
+    name: 'Gardevoir',
+    types: ['Psikis', 'Normal'],
+    spritePath: '/assets/aistudio/gardevoir_a9540ba0.png',
+    baseHp: 68,
+    baseAtk: 125,
+    baseDef: 85,
+    baseSpd: 80,
+    baseExpYield: 233,
+    coinReward: 3,
+    moves: [
+      { id: 'psikokinesis_g', name: 'Psikokinesis', type: 'Psikis', power: 90, accuracy: 100, description: 'Gelombang kekuatan pikiran dahsyat yang menghantam lawan.' },
+      { id: 'kilau_bulan', name: 'Kilau Bulan', type: 'Normal', power: 85, accuracy: 100, description: 'Pancaran cahaya magis yang mempesona.' },
+      { id: 'bola_bayangan_g', name: 'Bola Bayangan', type: 'Hantu', power: 80, accuracy: 100, description: 'Gumpalan kegelapan penuh energi misterius.' },
+      { id: 'aura_penyembuh', name: 'Denyut Psikis', type: 'Psikis', power: 75, accuracy: 100, description: 'Tembakan pulsa psikis berfrekuensi tinggi.' },
+    ],
+  },
+  gallade: {
+    id: 'gallade',
+    name: 'Gallade',
+    types: ['Psikis', 'Baja'],
+    spritePath: '/assets/aistudio/gallade_520dff2f.png',
+    baseHp: 68,
+    baseAtk: 125,
+    baseDef: 95,
+    baseSpd: 80,
+    baseExpYield: 233,
+    coinReward: 3,
+    moves: [
+      { id: 'tebasan_baja', name: 'Bilah Pedang Baja', type: 'Baja', power: 90, accuracy: 95, description: 'Tebasan siku berkilat baja yang membelah pertahanan musuh.' },
+      { id: 'pisau_psikis', name: 'Pisau Psikis', type: 'Psikis', power: 85, accuracy: 100, description: 'Tebasan bilah energi pikiran yang menusuk telak.' },
+      { id: 'tinju_kilat', name: 'Pukulan Petir', type: 'Listrik', power: 75, accuracy: 100, description: 'Pukulan tinju bertegangan listrik tinggi.' },
+      { id: 'tebasan_malam', name: 'Tebasan Bayangan', type: 'Hantu', power: 80, accuracy: 100, description: 'Sabetan bilah bayangan tajam dalam kegelapan.' },
+    ],
+  },
+  zygarde: {
+    id: 'zygarde',
+    name: 'Zygarde 10%',
+    types: ['Tanah', 'Naga'],
+    spritePath: '/assets/aistudio/zygarde_1921a4fe.png',
+    baseHp: 75,
+    baseAtk: 105,
+    baseDef: 85,
+    baseSpd: 115,
+    baseExpYield: 245,
+    coinReward: 3,
+    moves: [
+      { id: 'gelombang_tanah', name: 'Gelombang Tanah Inti', type: 'Tanah', power: 90, accuracy: 100, description: 'Getaran gelombang tanah yang meretakkan pijakan musuh.' },
+      { id: 'taring_naga', name: 'Gigitan Taring Naga', type: 'Naga', power: 85, accuracy: 95, description: 'Gigitan taring berbalut aura naga hijau menyala.' },
+      { id: 'seribu_gelombang', name: 'Seribu Gelombang', type: 'Tanah', power: 90, accuracy: 100, description: 'Gelombang geologis sel bumi yang mengunci pergerakan musuh.' },
+      { id: 'naga_purba', name: 'Pulsasi Naga', type: 'Naga', power: 85, accuracy: 100, description: 'Semburan energi naga purba berkekuatan tinggi.' },
+    ],
+  },
+  terapagos: {
+    id: 'terapagos',
+    name: 'Terapagos',
+    types: ['Normal', 'Psikis'],
+    spritePath: '/assets/aistudio/terapagos_bb3c2dc3.png',
+    baseHp: 95,
+    baseAtk: 95,
+    baseDef: 110,
+    baseSpd: 85,
+    baseExpYield: 260,
+    coinReward: 4,
+    moves: [
+      { id: 'bintang_terastal', name: 'Bintang Terastal', type: 'Normal', power: 95, accuracy: 100, description: 'Tembakan pancaran kristal prisma murni berkilau intan.' },
+      { id: 'prisma_psikis', name: 'Prisma Psikis', type: 'Psikis', power: 85, accuracy: 100, description: 'Cahaya pikiran yang dibiaskan oleh cangkang kristal permata.' },
+      { id: 'perisai_kristal', name: 'Hantaman Permata', type: 'Tanah', power: 80, accuracy: 100, description: 'Gumpalan batu permata padat yang menghantam target.' },
+      { id: 'sinar_kuno', name: 'Pancaran Kuno', type: 'Normal', power: 80, accuracy: 100, description: 'Sinar kosmik kuno dari era purba Terastal.' },
+    ],
+  },
+  golisopod: {
+    id: 'golisopod',
+    name: 'Golisopod',
+    types: ['Serangga', 'Air'],
+    spritePath: '/assets/aistudio/golisopod_f4d7c839.png',
+    baseHp: 75,
+    baseAtk: 125,
+    baseDef: 140,
+    baseSpd: 55,
+    baseExpYield: 239,
+    coinReward: 3,
+    moves: [
+      { id: 'cakar_pertama', name: 'Sergapan Cakar Kilat', type: 'Serangga', power: 90, accuracy: 100, description: 'Serbuan cakar mendadak berdaya rusak tinggi.' },
+      { id: 'air_terjun', name: 'Meriam Air Terjun', type: 'Air', power: 85, accuracy: 100, description: 'Benturan semburan air pasang laut berkekuatan besar.' },
+      { id: 'gunting_serangga', name: 'Gunting Serangga', type: 'Serangga', power: 80, accuracy: 100, description: 'Jepitan cakar zirah ganda yang mengoyak pertahanan.' },
+      { id: 'pukulan_baja_g', name: 'Cakar Penghancur Baja', type: 'Baja', power: 80, accuracy: 95, description: 'Pukulan zirah cakar seberat jangkar kapal.' },
+    ],
+  },
+  nihilego: {
+    id: 'nihilego',
+    name: 'Nihilego',
+    types: ['Racun', 'Tanah'],
+    spritePath: '/assets/aistudio/nihilego_0d294ba9.png',
+    baseHp: 109,
+    baseAtk: 127,
+    baseDef: 85,
+    baseSpd: 103,
+    baseExpYield: 257,
+    coinReward: 4,
+    moves: [
+      { id: 'bisa_parasit', name: 'Bisa Neurotoksin', type: 'Racun', power: 90, accuracy: 100, description: 'Semprotan racun parasit yang melumpuhkan syaraf musuh.' },
+      { id: 'serpihan_kaca', name: 'Ledakan Debu Batu', type: 'Tanah', power: 85, accuracy: 95, description: 'Hamburan serpihan kaca kristal dan batu tanah tajam.' },
+      { id: 'bom_lumpur_asam', name: 'Bom Lumpur Asam', type: 'Racun', power: 85, accuracy: 100, description: 'Gumpalan racun pekat berdaya larut tinggi.' },
+      { id: 'kilau_hantu', name: 'Sentuhan Hantu Parasit', type: 'Hantu', power: 80, accuracy: 100, description: 'Rambatan energi bayangan gaib dari tentakel kaca.' },
+    ],
+  },
+  miraidon: {
+    id: 'miraidon',
+    name: 'Miraidon',
+    types: ['Listrik', 'Naga'],
+    spritePath: '/assets/aistudio/miraidon_8587d2dd.png',
+    baseHp: 100,
+    baseAtk: 135,
+    baseDef: 105,
+    baseSpd: 135,
+    baseExpYield: 335,
+    coinReward: 5,
+    isBoss: true,
+    moves: [
+      { id: 'plasma_hadron', name: 'Mesin Plasma Hadron', type: 'Listrik', power: 100, accuracy: 100, description: 'Tembakan pancaran plasma listrik bermuatan hadron masa depan.' },
+      { id: 'denyut_naga_f', name: 'Denyut Naga Futuristik', type: 'Naga', power: 90, accuracy: 100, description: 'Gelombang sonik naga berfrekuensi tinggi.' },
+      { id: 'sambaran_petir_m', name: 'Petir Halilintar Super', type: 'Listrik', power: 95, accuracy: 95, description: 'Sambaran kilat halilintar berdaya jutaan volt.' },
+      { id: 'ekor_naga_plasma', name: 'Ekor Naga Plasma', type: 'Naga', power: 85, accuracy: 100, description: 'Sapuan ekor bersinar energi jet plasma ungu neon.' },
+    ],
+  },
+  mega_mewtwo_x: {
+    id: 'mega_mewtwo_x',
+    name: 'Mega Mewtwo X',
+    types: ['Psikis', 'Baja'],
+    spritePath: '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png',
+    baseHp: 106,
+    baseAtk: 190,
+    baseDef: 100,
+    baseSpd: 130,
+    baseExpYield: 360,
+    coinReward: 12,
+    isBoss: true,
+    uncatchable: true,
+    moves: [
+      { id: 'psikotebas_x', name: 'Psikotebas X', type: 'Psikis', power: 112, accuracy: 96, description: 'Bilah energi psikis jarak dekat berdaya hancur ekstrem.' },
+      { id: 'tinju_baja_x', name: 'Pukulan Baja Aura', type: 'Baja', power: 104, accuracy: 95, description: 'Hantaman tinju bermuatan baja dan aura tempur.' },
+      { id: 'psikostrike_x', name: 'Psikostrike', type: 'Psikis', power: 116, accuracy: 92, description: 'Gelombang kejut telekinetik yang menghancurkan pertahanan.' },
+      { id: 'bola_bayangan_x', name: 'Bola Bayangan', type: 'Hantu', power: 90, accuracy: 95, description: 'Proyektil kegelapan penuh energi psikis.' },
+    ],
+  },
+  mega_mewtwo_y: {
+    id: 'mega_mewtwo_y',
+    name: 'Mega Mewtwo Y',
+    types: ['Psikis'],
+    spritePath: '/assets/aistudio/mega_mewtwo_y_152e53b1.png',
+    baseHp: 106,
+    baseAtk: 194,
+    baseDef: 75,
+    baseSpd: 140,
+    baseExpYield: 360,
+    coinReward: 12,
+    isBoss: true,
+    uncatchable: true,
+    moves: [
+      { id: 'bola_aura_y', name: 'Bola Aura Y', type: 'Psikis', power: 102, accuracy: 100, description: 'Bola energi psikis super padat yang tak pernah meleset.' },
+      { id: 'psikostrike_y', name: 'Psikostrike', type: 'Psikis', power: 118, accuracy: 92, description: 'Ledakan gelombang pikiran berintensitas tertinggi.' },
+      { id: 'kilau_kosmik_y', name: 'Kilau Kosmik', type: 'Psikis', power: 96, accuracy: 96, description: 'Pancaran sinar psikis berkecepatan cahaya.' },
+      { id: 'bola_bayangan_y', name: 'Bola Bayangan', type: 'Hantu', power: 92, accuracy: 96, description: 'Gumpalan bayangan gelap yang meledak hebat.' },
+    ],
+  },
+  arbzeewing: {
+    id: 'arbzeewing',
+    name: 'Arbzeewing',
+    types: ['Racun', 'Terbang'],
+    spritePath: '/assets/aistudio/arbzeewing_3a29ccea.png',
+    baseHp: 94,
+    baseAtk: 134,
+    baseDef: 128,
+    baseSpd: 104,
+    baseExpYield: 315,
+    coinReward: 10,
+    isBoss: true,
+    uncatchable: true,
+    moves: [
+      { id: 'fus_taring_gas', name: 'Taring Gas Beracun', type: 'Racun', power: 88, accuracy: 96, description: 'Gigitan taring kobra berbalut gas asam.' },
+      { id: 'fus_kabut_kobra', name: 'Kabut Tudung Kobra', type: 'Racun', power: 92, accuracy: 94, description: 'Semburan asap pekat penurun pertahanan.' },
+      { id: 'fus_baja_udara', name: 'Sayap Asam', type: 'Terbang', power: 84, accuracy: 95, description: 'Sabetan angin beracun.' },
+      { id: 'fus_nova_arbzeewing', name: 'Nova Arbzeewing', type: 'Racun', power: 114, accuracy: 92, description: 'Ledakan gas racun pamungkas Arbzeewing.' },
+    ],
+  },
 };
 
-function clampCoopLevel(level: number): number {
+function clampCoopLevel(level: number, allowOverCap = false): number {
   const snapped = Math.round(level / 5) * 5;
-  return Math.max(10, Math.min(80, snapped));
+  return Math.max(10, Math.min(allowOverCap ? 85 : 80, snapped));
 }
 
 export function pickRandomAreaWildSpecies(areaId: AreaId, excludeSpeciesId: string): string {
@@ -647,10 +818,13 @@ export function pickRandomAreaWildSpecies(areaId: AreaId, excludeSpeciesId: stri
 export function buildCoopWildEnemy(
   speciesId: string,
   level: number,
-  slotIndex: 0 | 1
+  slotIndex: 0 | 1,
+  areaId?: AreaId
 ): CoopWildEnemyState {
   const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
-  const lv = clampCoopLevel(level);
+  const isArea4a = areaId === 'area_4a';
+  const isUncatchable = Boolean(sp.uncatchable) || isArea4a;
+  const lv = clampCoopLevel(level, isArea4a || Boolean(sp.uncatchable));
   const iv = 31;
   const maxHp = Math.floor(((2 * sp.baseHp + iv) * lv) / 100) + lv + 10;
   const atk = Math.floor(((2 * sp.baseAtk + iv) * lv) / 100) + 5;
@@ -671,8 +845,54 @@ export function buildCoopWildEnemy(
     spritePath: sp.spritePath,
     moves: sp.moves,
     isBoss: sp.isBoss,
+    uncatchable: isUncatchable,
     baseExpYield: sp.baseExpYield,
     coinReward: sp.coinReward,
     status: 'ACTIVE',
   };
 }
+
+export const ALL_TOURNAMENT_SPECIES_IDS = Object.keys(WILD_SPECIES_TEMPLATES).filter(
+  (id) => !WILD_SPECIES_TEMPLATES[id].uncatchable
+);
+
+export function buildRandomTournamentAiTeam(count = 6): PvpBattlePokemon[] {
+  const pool = [...ALL_TOURNAMENT_SPECIES_IDS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  const chosenIds: string[] = [];
+  for (let i = 0; i < count; i++) {
+    chosenIds.push(pool[i % pool.length]);
+  }
+
+  const iv = 31;
+  return chosenIds.map((speciesId, idx) => {
+    const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
+    const lv = 40 + Math.floor(Math.random() * 41); // Acak Lv. 40 - 80
+    const maxHp = Math.floor(((2 * sp.baseHp + iv) * lv) / 100) + lv + 10;
+    const atk = Math.floor(((2 * sp.baseAtk + iv) * lv) / 100) + 5;
+    const def = Math.floor(((2 * sp.baseDef + iv) * lv) / 100) + 5;
+    const spd = Math.floor(((2 * sp.baseSpd + iv) * lv) / 100) + 5;
+
+    return {
+      uid: `ai_tourney_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      speciesId: sp.id,
+      name: sp.name,
+      types: sp.types,
+      level: lv,
+      hp: maxHp,
+      maxHp,
+      atk,
+      def,
+      spd,
+      spritePath: sp.spritePath,
+      moves: sp.moves,
+    };
+  });
+}
+

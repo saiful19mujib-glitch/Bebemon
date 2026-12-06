@@ -243,6 +243,12 @@ class SoundEngine {
     });
   }
 
+  public playFaint(): void {
+    this.tone(440, 0.24, 'triangle', 0.12, 0, 260);
+    this.tone(310, 0.32, 'sine', 0.12, 0.18, 165);
+    this.tone(210, 0.48, 'sine', 0.11, 0.42, 95);
+  }
+
   public playImproveCharge(stage: number): void {
     if (stage === 1) {
       this.tone(220, 0.3, 'sine', 0.1, 0, 330);

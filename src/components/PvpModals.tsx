@@ -3,7 +3,11 @@ import { RefreshCw, Swords, Trophy, Users, X } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { POKEMON_SPECIES } from '../data/gameData';
 import { fetchLeaderboard } from '../services/cloudService';
-import { DuelInvite, OnlinePlayerPresence, TrainerProfile } from '../types/game';
+import {
+  DuelInvite,
+  OnlinePlayerPresence,
+  TrainerProfile,
+} from '../types/game';
 import { AREA_LABELS } from '../utils/saveManager';
 
 interface PlayerChallengeModalProps {
@@ -192,6 +196,7 @@ export const IncomingDuelToast: React.FC<IncomingDuelToastProps> = ({
 };
 
 interface LeaderboardModalProps {
+  initialTab?: 'RANK' | 'ONLINE';
   currentUid: string | null;
   onlinePlayers: OnlinePlayerPresence[];
   canChallenge: boolean;
@@ -202,6 +207,7 @@ interface LeaderboardModalProps {
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
+  initialTab = 'RANK',
   currentUid,
   onlinePlayers,
   canChallenge,
@@ -210,7 +216,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   onInviteCoopPlayer,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'RANK' | 'ONLINE'>('RANK');
+  const [tab, setTab] = useState<'RANK' | 'ONLINE'>(initialTab);
   const [entries, setEntries] = useState<TrainerProfile[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -231,9 +237,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     void loadRank();
   }, [currentUid]);
 
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#2B2118]/65 p-4">
-      <div className="w-full max-w-4xl max-h-[88vh] bg-[#F7F1E3] border border-[#D9CCB4] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[88vh] bg-[#F7F1E3] border border-[#D9CCB4] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 bg-[#EFE6D2] border-b border-[#D9CCB4]">
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-[#D97706]" />
@@ -254,7 +264,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         </div>
 
         <div className="px-5 pt-3 pb-2 border-b border-[#D9CCB4] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#EFE6D2] rounded-lg border border-[#D9CCB4]">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFE6D2] rounded-lg border border-[#D9CCB4]">
             <button
               type="button"
               onClick={() => {
@@ -284,7 +294,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           {tab === 'RANK' && currentUid && (
             <button
               type="button"
-              onClick={() => void loadRank()}
+              onClick={() => {
+                soundEngine.playClick();
+                void loadRank();
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -293,7 +306,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           )}
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-2.5">
+        <div className="p-5 overflow-y-auto space-y-3 parchment-scroll">
           {!currentUid ? (
             <div className="p-4 rounded-xl bg-[#EFE6D2]/70 border border-[#D9CCB4] text-sm text-[#7A6652] text-center">
               Masuk dengan Akun Google terlebih dahulu melalui menu Simpan atau Layar Awal untuk mengakses Papan Peringkat dan duel PvP online.

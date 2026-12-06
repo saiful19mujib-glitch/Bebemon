@@ -10,6 +10,7 @@ import {
   Pause,
   Smartphone,
   Swords,
+  Trophy,
   Tv,
   Users,
 } from 'lucide-react';
@@ -85,6 +86,8 @@ interface HudOverlayProps {
   onToggleAutoPlay: () => void;
   onSetSpeed: (speed: SpeedMultiplier) => void;
   onOpenModal: (modal: ActiveModal) => void;
+  onOpenTournament: () => void;
+  hasClaimableTournamentPrize?: boolean;
 }
 
 const SPEED_OPTIONS: SpeedMultiplier[] = [0.5, 1, 2];
@@ -110,6 +113,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleAutoPlay,
   onSetSpeed,
   onOpenModal,
+  onOpenTournament,
+  hasClaimableTournamentPrize,
 }) => {
   const coopPartner = coopParty?.members.find((m) => m.uid !== currentUid);
   const area = AREAS[gameState.areaId];
@@ -239,6 +244,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             >
               <Backpack className="w-3.5 h-3.5 text-[#FBBF24]" />
               <span>Tas</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenTournament();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D97706] text-white text-xs font-semibold hover:bg-[#B45309] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>{hasClaimableTournamentPrize ? 'Turnamen (Klaim)' : 'Turnamen'}</span>
             </button>
 
             <button

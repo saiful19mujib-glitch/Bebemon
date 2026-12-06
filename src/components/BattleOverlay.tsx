@@ -41,11 +41,14 @@ import {
   BATTLE_CAPTURE_DURATION_MS,
   BATTLE_DAMAGE_DURATION_MS,
   BATTLE_END_DURATION_MS,
+  BATTLE_FAINT_DURATION_MS,
   BATTLE_IMPROVE_DURATION_MS,
+  BATTLE_ITEM_DURATION_MS,
   LOW_HP_GUARANTEED_THRESHOLD,
   calculateCatchAttempt,
   calculateMoveDamage,
 } from '../utils/battleLogic';
+import { FaintingVisualCue } from './FaintingVisualCue';
 
 interface BattleOverlayProps {
   battle: ActiveBattleState;
@@ -88,6 +91,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     gameState.team.find((p) => p.uid === gameState.activePokemonUid) || gameState.team[0];
   const playerSp = POKEMON_SPECIES[playerPoke.speciesId];
   const enemySp = POKEMON_SPECIES[battle.enemy.speciesId];
+  const enemyUncatchable =
+    Boolean(battle.isUncatchable) ||
+    Boolean(enemySp?.uncatchable) ||
+    (enemySp ? enemySp.catchRate <= 0 : false);
 
   const stageMode: 'LETS_JOIN' | 'FUSION' | 'MEGA' | 'NORMAL' =
     battle.improve.letsJoinActive && battle.improve.summonedAlly
@@ -170,6 +177,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   battleRef.current = battle;
   const playerPokeRef = useRef(playerPoke);
   playerPokeRef.current = playerPoke;
+  const teamRef = useRef(gameState.team);
+  teamRef.current = gameState.team;
+  const playerSpNameRef = useRef(playerSp.name);
+  playerSpNameRef.current = playerSp.name;
   const stagePlayerPokeRef = useRef(stagePlayerPoke);
   stagePlayerPokeRef.current = stagePlayerPoke;
   const stagePlayerNameRef = useRef(stagePlayerDisplay.name);
@@ -241,27 +252,22 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           if (act.attacker === 'player') {
             const nextEnemy = { ...b.enemy, hp: act.targetNextHp };
             if (act.nextTurnAfterAnim === 'end_win') {
-              // Menang!
-              const expGain = Math.round(enemySp.baseExpYield * (1 + b.enemy.level * 0.22));
-              const coinGain = Math.max(1, Math.round(enemySp.coinReward * (1 + b.enemy.level * 0.08)));
-              soundEngine.playVictory();
+              // HP lawan = 0 -> jalankan animasi pingsan 5 detik sebelum layar menang
+              soundEngine.playFaint();
               onUpdateBattle({
                 ...b,
                 enemy: nextEnemy,
-                phase: 'BATTLE_END',
+                phase: 'FAINT_ANIM',
                 phaseStartedAt: performance.now(),
-                phaseDurationMs: BATTLE_END_DURATION_MS,
+                phaseDurationMs: BATTLE_FAINT_DURATION_MS,
                 floatingDamage: null,
                 pendingAction: {
-                  kind: 'RESULT',
-                  outcome: 'WIN',
-                  expGained: expGain,
-                  coinsGained: coinGain,
-                  leveledUp:
-                    playerPokeRef.current.level < MAX_POKEMON_LEVEL &&
-                    playerPokeRef.current.exp + expGain >= playerPokeRef.current.nextExp,
+                  kind: 'FAINT',
+                  faintTarget: 'enemy',
+                  afterFaint: 'win',
+                  faintedName: enemySp.name,
                 },
-                logMessage: `Menang! ${enemySp.name} dikalahkan (+${expGain} EXP, +${coinGain} Koin).`,
+                logMessage: `HP ${enemySp.name} = 0! ${enemySp.name} pingsan...`,
               });
             } else if ((act.remainingStrikes || 0) > 0) {
               // Pukulan ke-2 otomatis untuk unit Duo (Double Pikachu / Double Meowth)
@@ -310,7 +316,27 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             if (b.improve.letsJoinActive && b.improve.summonedAlly) {
               const allySp = POKEMON_SPECIES[b.improve.summonedAlly.speciesId];
               const remainingTurns = (b.improve.letsJoinTurnsRemaining || 1) - 1;
-              if (act.targetNextHp <= 0 || remainingTurns <= 0) {
+              if (act.targetNextHp <= 0) {
+                soundEngine.playFaint();
+                onUpdateBattle({
+                  ...b,
+                  improve: {
+                    ...b.improve,
+                    summonedAlly: { ...b.improve.summonedAlly, hp: 0 },
+                  },
+                  phase: 'FAINT_ANIM',
+                  phaseStartedAt: performance.now(),
+                  phaseDurationMs: BATTLE_FAINT_DURATION_MS,
+                  floatingDamage: null,
+                  pendingAction: {
+                    kind: 'FAINT',
+                    faintTarget: 'player',
+                    afterFaint: 'revert_lets_join',
+                    faintedName: `${allySp.name} Lv.50`,
+                  },
+                  logMessage: `HP ${allySp.name} Lv.50 = 0! ${allySp.name} pingsan...`,
+                });
+              } else if (remainingTurns <= 0) {
                 onUpdateBattle({
                   ...b,
                   improve: {
@@ -324,7 +350,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   phaseDurationMs: 0,
                   floatingDamage: null,
                   pendingAction: null,
-                  logMessage: `${allySp.name} Lv.50 menyelesaikan masa tugas Let's Join dan kembali ke portal! ${playerSp.name} kembali ke arena.`,
+                  logMessage: `${allySp.name} Lv.50 menyelesaikan masa tugas Let's Join dan kembali ke portal! ${playerSpNameRef.current} kembali ke arena.`,
                 });
               } else {
                 onUpdateBattle({
@@ -349,18 +375,24 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             ) {
               const fusionSp = FUSION_FORMS[b.improve.fusionFormId];
               if (act.targetNextHp <= 0) {
+                soundEngine.playFaint();
                 onUpdateBattle({
                   ...b,
                   improve: {
                     ...b.improve,
-                    fusionPokemon: undefined,
+                    fusionPokemon: { ...b.improve.fusionPokemon, hp: 0 },
                   },
-                  phase: 'PLAYER_CHOICE',
+                  phase: 'FAINT_ANIM',
                   phaseStartedAt: performance.now(),
-                  phaseDurationMs: 0,
+                  phaseDurationMs: BATTLE_FAINT_DURATION_MS,
                   floatingDamage: null,
-                  pendingAction: null,
-                  logMessage: `Wujud Fusion ${fusionSp.name} terurai! ${playerSp.name} kembali ke arena.`,
+                  pendingAction: {
+                    kind: 'FAINT',
+                    faintTarget: 'player',
+                    afterFaint: 'revert_fusion',
+                    faintedName: fusionSp.name,
+                  },
+                  logMessage: `HP ${fusionSp.name} = 0! Wujud Fusion tumbang...`,
                 });
               } else {
                 onUpdateBattle({
@@ -380,43 +412,21 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             } else {
               onApplyPlayerDamage(act.targetNextHp);
               if (act.nextTurnAfterAnim === 'end_lose') {
-                // Cek apakah ada Pokémon lain yang masih hidup
-                const aliveOther = gameState.team.find(
-                  (p) => p.uid !== playerPokeRef.current.uid && p.hp > 0
-                );
-                if (aliveOther) {
-                  onSwitchActivePokemon(aliveOther.uid);
-                  onUpdateBattle({
-                    ...b,
-                    improve: {
-                      ...b.improve,
-                      megaActive: false,
-                    },
-                    phase: 'PLAYER_CHOICE',
-                    phaseStartedAt: performance.now(),
-                    phaseDurationMs: 0,
-                    floatingDamage: null,
-                    pendingAction: null,
-                    logMessage: `${playerSp.name} tumbang! ${POKEMON_SPECIES[aliveOther.speciesId].name} maju menggantikan.`,
-                  });
-                } else {
-                  soundEngine.playDefeat();
-                  onUpdateBattle({
-                    ...b,
-                    phase: 'BATTLE_END',
-                    phaseStartedAt: performance.now(),
-                    phaseDurationMs: BATTLE_END_DURATION_MS,
-                    floatingDamage: null,
-                    pendingAction: {
-                      kind: 'RESULT',
-                      outcome: 'LOSE',
-                      expGained: 0,
-                      coinsGained: 0,
-                      leveledUp: false,
-                    },
-                    logMessage: `Seluruh tim kelelahan! Kembali aman ke Rumah Player...`,
-                  });
-                }
+                soundEngine.playFaint();
+                onUpdateBattle({
+                  ...b,
+                  phase: 'FAINT_ANIM',
+                  phaseStartedAt: performance.now(),
+                  phaseDurationMs: BATTLE_FAINT_DURATION_MS,
+                  floatingDamage: null,
+                  pendingAction: {
+                    kind: 'FAINT',
+                    faintTarget: 'player',
+                    afterFaint: 'switch_or_lose',
+                    faintedName: stagePlayerNameRef.current,
+                  },
+                  logMessage: `HP ${stagePlayerNameRef.current} = 0! ${stagePlayerNameRef.current} pingsan...`,
+                });
               } else {
                 onUpdateBattle({
                   ...b,
@@ -428,6 +438,97 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   logMessage: `Giliran ${stagePlayerNameRef.current}! Pilih tindakan selanjutnya.`,
                 });
               }
+            }
+          }
+        } else if (b.phase === 'FAINT_ANIM' && b.pendingAction?.kind === 'FAINT') {
+          const act = b.pendingAction;
+          if (act.afterFaint === 'win') {
+            const expGain = Math.round(enemySp.baseExpYield * (1 + b.enemy.level * 0.22));
+            const coinGain = Math.max(1, Math.round(enemySp.coinReward * (1 + b.enemy.level * 0.08)));
+            soundEngine.playVictory();
+            onUpdateBattle({
+              ...b,
+              phase: 'BATTLE_END',
+              phaseStartedAt: performance.now(),
+              phaseDurationMs: BATTLE_END_DURATION_MS,
+              floatingDamage: null,
+              pendingAction: {
+                kind: 'RESULT',
+                outcome: 'WIN',
+                expGained: expGain,
+                coinsGained: coinGain,
+                leveledUp:
+                  playerPokeRef.current.level < MAX_POKEMON_LEVEL &&
+                  playerPokeRef.current.exp + expGain >= playerPokeRef.current.nextExp,
+              },
+              logMessage: `Menang! ${enemySp.name} dikalahkan (+${expGain} EXP, +${coinGain} Koin).`,
+            });
+          } else if (act.afterFaint === 'revert_lets_join') {
+            onUpdateBattle({
+              ...b,
+              improve: {
+                ...b.improve,
+                letsJoinActive: false,
+                summonedAlly: undefined,
+                letsJoinTurnsRemaining: undefined,
+              },
+              phase: 'PLAYER_CHOICE',
+              phaseStartedAt: performance.now(),
+              phaseDurationMs: 0,
+              floatingDamage: null,
+              pendingAction: null,
+              logMessage: `${act.faintedName} pingsan dan kembali ke portal! ${playerSpNameRef.current} kembali ke arena.`,
+            });
+          } else if (act.afterFaint === 'revert_fusion') {
+            onUpdateBattle({
+              ...b,
+              improve: {
+                ...b.improve,
+                fusionPokemon: undefined,
+              },
+              phase: 'PLAYER_CHOICE',
+              phaseStartedAt: performance.now(),
+              phaseDurationMs: 0,
+              floatingDamage: null,
+              pendingAction: null,
+              logMessage: `Wujud Fusion ${act.faintedName} pingsan dan terurai! ${playerSpNameRef.current} kembali ke arena.`,
+            });
+          } else {
+            const aliveOther = teamRef.current.find(
+              (p) => p.uid !== playerPokeRef.current.uid && p.hp > 0
+            );
+            if (aliveOther) {
+              onSwitchActivePokemon(aliveOther.uid);
+              onUpdateBattle({
+                ...b,
+                improve: {
+                  ...b.improve,
+                  megaActive: false,
+                },
+                phase: 'PLAYER_CHOICE',
+                phaseStartedAt: performance.now(),
+                phaseDurationMs: 0,
+                floatingDamage: null,
+                pendingAction: null,
+                logMessage: `${act.faintedName} tumbang! ${POKEMON_SPECIES[aliveOther.speciesId].name} maju menggantikan.`,
+              });
+            } else {
+              soundEngine.playDefeat();
+              onUpdateBattle({
+                ...b,
+                phase: 'BATTLE_END',
+                phaseStartedAt: performance.now(),
+                phaseDurationMs: BATTLE_END_DURATION_MS,
+                floatingDamage: null,
+                pendingAction: {
+                  kind: 'RESULT',
+                  outcome: 'LOSE',
+                  expGained: 0,
+                  coinsGained: 0,
+                  leveledUp: false,
+                },
+                logMessage: `Seluruh tim kelelahan! Kembali aman ke Rumah Player...`,
+              });
             }
           }
         } else if (b.phase === 'CAPTURE_ANIM' && b.pendingAction?.kind === 'CAPTURE') {
@@ -467,6 +568,32 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             pendingAction: null,
             logMessage: act.completionLog,
           });
+        } else if (b.phase === 'ITEM_ANIM' && b.pendingAction?.kind === 'USE_BERRY') {
+          const act = b.pendingAction;
+          if (stageMode === 'LETS_JOIN' && b.improve.summonedAlly) {
+            onConsumeBerryOnly(act.berryId);
+            const updatedAlly = { ...b.improve.summonedAlly, hp: act.targetNextHp };
+            triggerEnemyAttack(b.enemy, updatedAlly, {
+              ...b,
+              improve: { ...b.improve, summonedAlly: updatedAlly },
+              logMessage: `${stagePlayerDisplay.name} memakan ${act.berryName}! Pemulihan +${act.healAmount} HP berhasil.`,
+            });
+          } else if (stageMode === 'FUSION' && b.improve.fusionPokemon) {
+            onConsumeBerryOnly(act.berryId);
+            const updatedFusion = { ...b.improve.fusionPokemon, hp: act.targetNextHp };
+            triggerEnemyAttack(b.enemy, updatedFusion, {
+              ...b,
+              improve: { ...b.improve, fusionPokemon: updatedFusion },
+              logMessage: `${stagePlayerDisplay.name} memakan ${act.berryName}! Pemulihan +${act.healAmount} HP berhasil.`,
+            });
+          } else {
+            const finalHp = onUseBerryInBattle(act.berryId);
+            const updatedPlayer = { ...playerPokeRef.current, hp: finalHp };
+            triggerEnemyAttack(b.enemy, updatedPlayer, {
+              ...b,
+              logMessage: `${stagePlayerDisplay.name} memakan ${act.berryName}! Pemulihan +${act.healAmount} HP berhasil.`,
+            });
+          }
         } else if (b.phase === 'BATTLE_END' && b.pendingAction?.kind === 'RESULT') {
           const res = b.pendingAction;
           onFinishBattle({
@@ -580,11 +707,12 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
   const handleThrowBall = (ballId: BallId) => {
     if (battle.phase !== 'PLAYER_CHOICE') return;
+    if (enemyUncatchable) return;
     if ((gameState.bag.balls[ballId] || 0) <= 0) return;
 
     onConsumeBall(ballId);
     soundEngine.playBallThrow();
-    const attempt = calculateCatchAttempt(battle.enemy, ballId);
+    const attempt = calculateCatchAttempt(battle.enemy, ballId, enemyUncatchable);
 
     onUpdateBattle({
       ...battle,
@@ -610,41 +738,35 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     const berry = BERRY_MAP[berryId];
     if (!berry) return;
 
-    if (stageMode === 'LETS_JOIN' && battle.improve.summonedAlly) {
-      onConsumeBerryOnly(berryId);
-      const newHp = Math.min(
-        battle.improve.summonedAlly.maxHp,
-        battle.improve.summonedAlly.hp + berry.healAmount
-      );
-      const updatedAlly = { ...battle.improve.summonedAlly, hp: newHp };
-      triggerEnemyAttack(battle.enemy, updatedAlly, {
-        ...battle,
-        improve: { ...battle.improve, summonedAlly: updatedAlly },
-        logMessage: `${stagePlayerDisplay.name} memakan ${berry.name}!`,
-      });
-      return;
-    }
+    soundEngine.playHeal();
+    const currentHp =
+      stageMode === 'LETS_JOIN' && battle.improve.summonedAlly
+        ? battle.improve.summonedAlly.hp
+        : stageMode === 'FUSION' && battle.improve.fusionPokemon
+        ? battle.improve.fusionPokemon.hp
+        : stagePlayerPoke.hp;
+    const maxHp =
+      stageMode === 'LETS_JOIN' && battle.improve.summonedAlly
+        ? battle.improve.summonedAlly.maxHp
+        : stageMode === 'FUSION' && battle.improve.fusionPokemon
+        ? battle.improve.fusionPokemon.maxHp
+        : stagePlayerPoke.maxHp;
+    const newHp = Math.min(maxHp, currentHp + berry.healAmount);
 
-    if (stageMode === 'FUSION' && battle.improve.fusionPokemon) {
-      onConsumeBerryOnly(berryId);
-      const newHp = Math.min(
-        battle.improve.fusionPokemon.maxHp,
-        battle.improve.fusionPokemon.hp + berry.healAmount
-      );
-      const updatedFusion = { ...battle.improve.fusionPokemon, hp: newHp };
-      triggerEnemyAttack(battle.enemy, updatedFusion, {
-        ...battle,
-        improve: { ...battle.improve, fusionPokemon: updatedFusion },
-        logMessage: `${stagePlayerDisplay.name} memakan ${berry.name}!`,
-      });
-      return;
-    }
-
-    const newHp = onUseBerryInBattle(berryId);
-    const updatedPlayer = { ...playerPoke, hp: newHp };
-    triggerEnemyAttack(battle.enemy, updatedPlayer, {
+    onUpdateBattle({
       ...battle,
-      logMessage: `${stagePlayerDisplay.name} memakan ${berry.name}!`,
+      phase: 'ITEM_ANIM',
+      phaseStartedAt: performance.now(),
+      phaseDurationMs: BATTLE_ITEM_DURATION_MS,
+      pendingAction: {
+        kind: 'USE_BERRY',
+        berryId,
+        berryName: berry.name,
+        healAmount: berry.healAmount,
+        targetPrevHp: currentHp,
+        targetNextHp: newHp,
+      },
+      logMessage: `${stagePlayerDisplay.name} menggunakan ${berry.name} (+${berry.healAmount} HP)... (4 detik)`,
     });
   };
 
@@ -872,7 +994,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     0,
     Math.min(100, (displayedPlayerHp / Math.max(1, stagePlayerPoke.maxHp)) * 100)
   );
-  const lowHpGuaranteed = battle.enemy.hp / battle.enemy.maxHp <= LOW_HP_GUARANTEED_THRESHOLD;
+  const lowHpGuaranteed =
+    !enemyUncatchable && battle.enemy.hp / battle.enemy.maxHp <= LOW_HP_GUARANTEED_THRESHOLD;
 
   const isCapturing = battle.phase === 'CAPTURE_ANIM' && battle.pendingAction?.kind === 'CAPTURE';
   const captureResultShown = isCapturing && animProgress >= 0.78;
@@ -883,6 +1006,27 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
   const isImprovingAnim = battle.phase === 'IMPROVE_ANIM' && battle.pendingAction?.kind === 'IMPROVE';
   const improveType = isImprovingAnim ? (battle.pendingAction as any).improveType : null;
+
+  const isEnemyFainting =
+    battle.phase === 'FAINT_ANIM' &&
+    battle.pendingAction?.kind === 'FAINT' &&
+    battle.pendingAction.faintTarget === 'enemy';
+  const isPlayerFainting =
+    battle.phase === 'FAINT_ANIM' &&
+    battle.pendingAction?.kind === 'FAINT' &&
+    battle.pendingAction.faintTarget === 'player';
+
+  if (isEnemyFainting) {
+    displayedEnemyHp = 0;
+  }
+  if (isPlayerFainting) {
+    displayedPlayerHp = 0;
+  }
+
+  const enemyStillDown =
+    !isEnemyFainting && battle.phase === 'BATTLE_END' && battle.enemy.hp <= 0;
+  const playerStillDown =
+    !isPlayerFainting && battle.phase === 'BATTLE_END' && stagePlayerPoke.hp <= 0;
 
   const hasAnyStageImprove = stageMode !== 'NORMAL';
 
@@ -900,10 +1044,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           <span className="text-xs font-semibold text-[#7A6652] tabular-nums">
             {battle.phase === 'DAMAGE_ANIM'
               ? 'Animasi Serangan (3 dtk)'
+              : battle.phase === 'FAINT_ANIM'
+              ? 'Pokémon Pingsan (5 dtk)'
               : battle.phase === 'CAPTURE_ANIM'
               ? 'Animasi Tangkap (5 dtk)'
               : battle.phase === 'IMPROVE_ANIM'
               ? 'Animasi Improve (5 dtk)'
+              : battle.phase === 'ITEM_ANIM'
+              ? 'Animasi Penggunaan Item (4 dtk)'
               : battle.phase === 'BATTLE_END'
               ? 'Menyelesaikan Hasil (4 dtk)'
               : 'Giliran Anda'}
@@ -912,6 +1060,44 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
         {/* Panggung Pertarungan */}
         <div className="relative bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-4 py-2.5 sm:px-5 sm:py-3 min-h-[172px] sm:min-h-[192px] flex flex-col justify-between overflow-hidden shrink-0">
+          {/* Overlay Cinematic Item Anim 4 Detik */}
+          {battle.phase === 'ITEM_ANIM' && battle.pendingAction?.kind === 'USE_BERRY' && (
+            <div className="absolute inset-0 z-30 bg-[#1B140E]/88 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
+              <div className="absolute top-3 inset-x-4 flex items-center justify-between text-xs font-bold text-[#6EE7B7] tabular-nums">
+                <span className="uppercase tracking-wider">
+                  🌿 Penggunaan Item Pemulihan 🌿
+                </span>
+                <span>{(4 * (1 - animProgress)).toFixed(1)}s</span>
+              </div>
+              <div className="relative my-auto flex flex-col items-center justify-center space-y-3">
+                <div className="relative w-24 h-24 sm:w-32 sm:h-32 flex items-center justify-center">
+                  <div className="absolute inset-0 rounded-full bg-[#2F855A]/50 animate-ping opacity-75" />
+                  <div
+                    className="absolute -inset-3 rounded-full border-2 border-dashed border-[#6EE7B7] animate-spin"
+                    style={{ animationDuration: '3s' }}
+                  />
+                  <div className="w-16 h-16 rounded-full bg-[#2F855A] flex items-center justify-center shadow-lg border-2 border-[#FFFDF8]">
+                    <span className="text-2xl font-black text-white">🌿</span>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="font-display text-base sm:text-lg font-bold text-white drop-shadow">
+                    Memberikan {battle.pendingAction.berryName} ke {stagePlayerDisplay.name}...
+                  </div>
+                  <div className="text-xs text-[#E5D8BC]">
+                    Pemulihan +{battle.pendingAction.healAmount} HP sedang diproses (4 detik)
+                  </div>
+                </div>
+                <div className="w-48 sm:w-64 h-2 bg-[#4A3728] rounded-full overflow-hidden border border-[#D9CCB4]">
+                  <div
+                    className="h-full bg-[#2F855A] transition-all duration-100"
+                    style={{ width: `${animProgress * 100}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Overlay Cinematic Improve Anim 5 Detik */}
           {isImprovingAnim && (
             <div className="absolute inset-0 z-30 bg-[#1B140E]/88 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
@@ -1045,7 +1231,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 (captureResultShown &&
                   battle.pendingAction?.kind === 'CAPTURE' &&
                   !battle.pendingAction.caught)) && (
-                <div className={`relative ${enemyShaking ? 'animate-battle-shake' : ''}`}>
+                <div
+                  className={`relative ${
+                    isEnemyFainting
+                      ? 'animate-pokemon-faint-5s'
+                      : enemyShaking
+                      ? 'animate-battle-shake'
+                      : enemyStillDown
+                      ? 'opacity-35 grayscale translate-y-4 -rotate-12'
+                      : ''
+                  }`}
+                >
                   <img
                     src={enemySp.spritePath}
                     alt={enemySp.name}
@@ -1059,6 +1255,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
                   )}
                 </div>
+              )}
+
+              {isEnemyFainting && (
+                <FaintingVisualCue
+                  progress={animProgress}
+                  remainingSeconds={5 * (1 - animProgress)}
+                />
               )}
 
               {/* Animasi Poké Ball 5 Detik (Meluncur dari kiri bawah ke kanan atas) */}
@@ -1165,7 +1368,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               {stagePlayerDisplay.isDuo ? (
                 <div
                   className={`relative flex items-end justify-center ${
-                    playerShaking ? 'animate-battle-shake' : ''
+                    isPlayerFainting
+                      ? 'animate-pokemon-faint-5s'
+                      : playerShaking
+                      ? 'animate-battle-shake'
+                      : playerStillDown
+                      ? 'opacity-35 grayscale translate-y-4 -rotate-12'
+                      : ''
                   }`}
                 >
                   <img
@@ -1191,7 +1400,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   )}
                 </div>
               ) : (
-                <div className={`relative ${playerShaking ? 'animate-battle-shake' : ''}`}>
+                <div
+                  className={`relative ${
+                    isPlayerFainting
+                      ? 'animate-pokemon-faint-5s'
+                      : playerShaking
+                      ? 'animate-battle-shake'
+                      : playerStillDown
+                      ? 'opacity-35 grayscale translate-y-4 -rotate-12'
+                      : ''
+                  }`}
+                >
                   <img
                     src={stagePlayerDisplay.spritePath}
                     alt={stagePlayerDisplay.name}
@@ -1207,6 +1426,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
                   )}
                 </div>
+              )}
+
+              {isPlayerFainting && (
+                <FaintingVisualCue
+                  progress={animProgress}
+                  remainingSeconds={5 * (1 - animProgress)}
+                />
               )}
 
               {battle.floatingDamage?.target === 'player' && (
@@ -1255,10 +1481,16 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   style={{ width: `${enemyHpPct}%` }}
                 />
               </div>
-              {lowHpGuaranteed && (
-                <div className="mt-1 text-[15px] leading-tight font-bold text-[#2F855A]">
-                  HP Kritis · Peluang Tangkap 100%!
+              {enemyUncatchable ? (
+                <div className="mt-1 text-[14px] leading-tight font-bold text-[#DC2626]">
+                  Markas Tim Rocket · Tidak Bisa Ditangkap
                 </div>
+              ) : (
+                lowHpGuaranteed && (
+                  <div className="mt-1 text-[15px] leading-tight font-bold text-[#2F855A]">
+                    HP Kritis · Peluang Tangkap 100%!
+                  </div>
+                )
               )}
             </div>
           </div>
@@ -1876,6 +2108,11 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   {/* 3 Poké Ball */}
                   <div className="space-y-1.5">
                     <div className="text-xs font-bold text-[#7A6652]">Lempar Poké Ball</div>
+                    {enemyUncatchable && (
+                      <div className="p-2.5 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-xs font-semibold text-[#991B1B]">
+                        Pokémon penjaga Markas Tim Rocket tidak dapat ditangkap. Kalahkan untuk meraih EXP &amp; Koin!
+                      </div>
+                    )}
                     {(Object.keys(POKE_BALLS) as BallId[]).map((ballId) => {
                       const b = POKE_BALLS[ballId];
                       const qty = gameState.bag.balls[ballId] || 0;
@@ -1883,9 +2120,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         <button
                           key={ballId}
                           type="button"
-                          disabled={qty <= 0}
+                          disabled={qty <= 0 || enemyUncatchable}
                           onClick={() => handleThrowBall(ballId)}
-                          className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 cursor-pointer text-left"
+                          className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left"
                         >
                           <div className="flex items-center gap-2">
                             <span
@@ -1895,7 +2132,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                             <span className="text-xs font-semibold text-[#4A3728]">{b.name}</span>
                           </div>
                           <span className="text-xs font-bold text-[#D94E41] tabular-nums">
-                            Stok: {qty}
+                            {enemyUncatchable ? 'Terkunci' : `Stok: ${qty}`}
                           </span>
                         </button>
                       );

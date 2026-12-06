@@ -120,6 +120,67 @@ html.smartphone-mode .text-\[13px\] {
   75% { transform: translate3d(6px, -2px, 0) rotate(18deg); }
 }
 
+@keyframes pokemon-faint-5s {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    filter: brightness(1) saturate(1);
+    opacity: 1;
+  }
+  4% {
+    transform: translate3d(-8px, -2px, 0) rotate(-4deg) scale(1.03);
+    filter: sepia(1) saturate(6) hue-rotate(-30deg) brightness(1.06);
+    opacity: 1;
+  }
+  8% {
+    transform: translate3d(8px, 2px, 0) rotate(4deg) scale(1.02);
+    filter: sepia(1) saturate(6) hue-rotate(-30deg) brightness(0.95);
+    opacity: 1;
+  }
+  12% {
+    transform: translate3d(-6px, -1px, 0) rotate(-3deg) scale(1.01);
+    filter: sepia(1) saturate(5) hue-rotate(-30deg) brightness(1.04);
+    opacity: 1;
+  }
+  16% {
+    transform: translate3d(5px, 1px, 0) rotate(2deg) scale(1);
+    filter: sepia(0.6) saturate(2.5) hue-rotate(-20deg);
+    opacity: 0.98;
+  }
+  24% {
+    transform: translate3d(0, 2px, 0) rotate(-2deg) scale(0.99);
+    filter: grayscale(0.2) brightness(0.96);
+    opacity: 0.94;
+  }
+  48% {
+    transform: translate3d(0, 11px, 0) rotate(-8deg) scale(0.95);
+    filter: grayscale(0.65) brightness(0.88);
+    opacity: 0.78;
+  }
+  72% {
+    transform: translate3d(0, 19px, 0) rotate(-12deg) scale(0.9);
+    filter: grayscale(1) brightness(0.8);
+    opacity: 0.46;
+  }
+  100% {
+    transform: translate3d(0, 22px, 0) rotate(-14deg) scale(0.88);
+    filter: grayscale(1) brightness(0.75);
+    opacity: 0.35;
+  }
+}
+
+@keyframes faint-red-flash {
+  0% { opacity: 0; }
+  4% { opacity: 0.65; }
+  9% { opacity: 0.15; }
+  14% { opacity: 0.55; }
+  20%, 100% { opacity: 0; }
+}
+
+@keyframes dizzy-orbit {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(360deg); }
+}
+
 .animate-battle-shake {
   animation: battle-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
 }
@@ -130,6 +191,19 @@ html.smartphone-mode .text-\[13px\] {
 
 .animate-ball-wobble {
   animation: ball-wobble 0.65s ease-in-out infinite;
+}
+
+.animate-pokemon-faint-5s {
+  animation: pokemon-faint-5s 5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+.animate-faint-red-flash {
+  animation: faint-red-flash 5s linear forwards;
+}
+
+.animate-dizzy-orbit {
+  animation: dizzy-orbit 2.2s linear infinite;
 }
 
 /* Scrollbar perkamen lembut */

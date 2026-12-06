@@ -51,7 +51,6 @@ import {
   drawTilesetProp,
   getAreaSceneProps,
   getAreaTerrainCanvas,
-  getAreaWaterRects,
   getTilesetBuildingCanvas,
 } from '../utils/tilesetRenderer';
 
@@ -214,6 +213,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     clickStuckAnchor: null as { x: number; y: number; at: number } | null,
     renderScale: 1,
     camAreaId: gameState.areaId,
+    renderQueue: [] as Array<{ sortY: number; draw: () => void }>,
     onlineStates: new Map<
       string,
       {
@@ -1088,31 +1088,49 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             ctx.scale(activeScale, activeScale);
             ctx.translate(offsetX, offsetY);
 
-            // 1. Latar Belakang Medan Tileset Per Area & Musim (Cached Offscreen 60fps)
-            const terrainCanvas = getAreaTerrainCanvas(activeAreaId, seasonIdx);
-            if (terrainCanvas) {
-              ctx.drawImage(terrainCanvas, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-            } else {
-              ctx.fillStyle = '#5CA648';
-              ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+            // Batas viewport terlihat dalam koordinat dunia (+ padding untuk bayangan, label & atap)
+            const viewMinX = Math.max(0, Math.floor(sim.camX - 180));
+            const viewMaxX = Math.min(WORLD_WIDTH, Math.ceil(sim.camX + worldViewW + 180));
+            const viewMinY = Math.max(0, Math.floor(sim.camY - 180));
+            const viewMaxY = Math.min(WORLD_HEIGHT, Math.ceil(sim.camY + worldViewH + 180));
+
+            const blitX = Math.max(0, Math.floor(sim.camX));
+            const blitY = Math.max(0, Math.floor(sim.camY));
+            const blitW = Math.max(0, Math.min(WORLD_WIDTH, Math.ceil(sim.camX + worldViewW)) - blitX);
+            const blitH = Math.max(0, Math.min(WORLD_HEIGHT, Math.ceil(sim.camY + worldViewH)) - blitY);
+
+            // 1. Latar Belakang Medan Tileset Per Area (Cached Offscreen & Viewport-Clipped)
+            const terrainCanvas = getAreaTerrainCanvas(activeAreaId);
+            if (blitW > 0 && blitH > 0) {
+              if (terrainCanvas) {
+                ctx.drawImage(terrainCanvas, blitX, blitY, blitW, blitH, blitX, blitY, blitW, blitH);
+              } else {
+                ctx.fillStyle = '#5CA648';
+                ctx.fillRect(blitX, blitY, blitW, blitH);
+              }
             }
 
             // 1b. Detail Alam, Riak Air Hidup, & Atmosfer Khusus Tiap Scene Area
-            drawAreaSceneDetails(ctx, activeAreaId, now, seasonIdx, gs.minuteOfDay);
+            drawAreaSceneDetails(ctx, activeAreaId, now, gs.minuteOfDay);
 
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
             // 3. Kebun 32 Petak (8×4, ukuran 0.5×) di Area 00
-            if (activeAreaId === 'area_0') {
+            if (
+              activeAreaId === 'area_0' &&
+              GARDEN_ORIGIN.x + 360 >= viewMinX &&
+              GARDEN_ORIGIN.x - 20 <= viewMaxX &&
+              GARDEN_ORIGIN.y + 180 >= viewMinY &&
+              GARDEN_ORIGIN.y - 30 <= viewMaxY
+            ) {
               drawGardenPlots(ctx, gs.gardenPlots, now, gs.seasonIndex);
             }
 
             // 4. Portal 2 Arah
             drawPortals(ctx, area.portals, now);
 
-            // 5. Papan Penunjuk Jalan Fisik
-            drawSignposts(ctx, area.signposts);
+
 
             // 6. Click-to-Walk Garis Pandu & Ripple
             if (currentMode === 'EXPLORING') {
@@ -1151,11 +1169,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             }
 
             // 7. Entitas Y-Sorted (Bangunan, Semak Berry Liar, Pokémon Liar, Pekerja Kebun, Player)
-            type RenderItem = { sortY: number; draw: () => void };
-            const renderQueue: RenderItem[] = [];
+            const renderQueue = sim.renderQueue;
+            renderQueue.length = 0;
 
             for (const b of Object.values(BUILDINGS)) {
-              if (b.areaId === activeAreaId) {
+              if (
+                b.areaId === activeAreaId &&
+                b.x + b.width >= viewMinX &&
+                b.x <= viewMaxX &&
+                b.y + b.height >= viewMinY &&
+                b.y - 60 <= viewMaxY
+              ) {
                 renderQueue.push({
                   sortY: b.y + b.height - 12,
                   draw: () => drawBuilding(ctx, b, now, isEveningOrNight(gs.minuteOfDay)),
@@ -1166,14 +1190,24 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // Properti Alam, Tebing, Pohon, Kolam & Bangunan Pendukung dari Tileset (Y-Sorted)
             const eveningNight = isEveningOrNight(gs.minuteOfDay);
             for (const prop of getAreaSceneProps(activeAreaId)) {
-              renderQueue.push({
-                sortY: prop.y + prop.h - 10 + (prop.sortYOffset ?? 0),
-                draw: () => drawTilesetProp(ctx, prop, eveningNight),
-              });
+              if (
+                prop.x + prop.w >= viewMinX &&
+                prop.x <= viewMaxX &&
+                prop.y + prop.h >= viewMinY &&
+                prop.y <= viewMaxY
+              ) {
+                renderQueue.push({
+                  sortY: prop.y + prop.h - 10 + (prop.sortYOffset ?? 0),
+                  draw: () => drawTilesetProp(ctx, prop, eveningNight),
+                });
+              }
             }
 
             // Semak Berry Liar (Foraging) di semua area
             for (const fn of area.forageNodes) {
+              if (fn.x < viewMinX || fn.x > viewMaxX || fn.y < viewMinY || fn.y > viewMaxY) {
+                continue;
+              }
               const remCooldown = gs.forageCooldowns[fn.id] || 0;
               renderQueue.push({
                 sortY: fn.y + 8,
@@ -1182,7 +1216,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             }
 
             // Pekerja Kebun di Area 00
-            if (activeAreaId === 'area_0' && gs.workerPokemonUid) {
+            if (
+              activeAreaId === 'area_0' &&
+              gs.workerPokemonUid &&
+              sim.workerPos.x >= viewMinX &&
+              sim.workerPos.x <= viewMaxX &&
+              sim.workerPos.y >= viewMinY &&
+              sim.workerPos.y <= viewMaxY
+            ) {
               const workerPoke =
                 gs.team.find((p) => p.uid === gs.workerPokemonUid) ||
                 gs.storage.find((p) => p.uid === gs.workerPokemonUid);
@@ -1198,6 +1239,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             for (const sp of area.spawns) {
               const patrol = sim.patrols.get(sp.spawnId);
               if (!patrol) continue;
+              if (
+                patrol.x < viewMinX ||
+                patrol.x > viewMaxX ||
+                patrol.y < viewMinY ||
+                patrol.y > viewMaxY
+              ) {
+                continue;
+              }
               const species = POKEMON_SPECIES[sp.speciesId];
               renderQueue.push({
                 sortY: patrol.y + (species?.spriteSize ?? 64) * 0.30,
@@ -1240,6 +1289,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 }
                 const snapX = st.x;
                 const snapY = st.y;
+                if (snapX < viewMinX || snapX > viewMaxX || snapY < viewMinY || snapY > viewMaxY) {
+                  continue;
+                }
                 const snapFacing = st.facing;
                 const snapWalk = st.walkTimer;
                 renderQueue.push({
@@ -1710,88 +1762,17 @@ function getDirectionArrowInfo(directionHint: string): { angle: number; symbol: 
 }
 
 function drawRoadMarkings(
-  ctx: CanvasRenderingContext2D,
-  markings: AreaId extends never ? never : typeof AREAS['area_0']['roadMarkings']
+  _ctx: CanvasRenderingContext2D,
+  _markings: AreaId extends never ? never : typeof AREAS['area_0']['roadMarkings']
 ) {
-  for (const m of markings) {
-    ctx.save();
-    const dx = m.x2 - m.x1;
-    const dy = m.y2 - m.y1;
-    const ang = Math.atan2(dy, dx);
-    const len = Math.hypot(dx, dy);
-
-    ctx.strokeStyle = 'rgba(255, 248, 225, 0.78)';
-    ctx.lineWidth = 6;
-    ctx.setLineDash([28, 22]);
-    ctx.beginPath();
-    ctx.moveTo(m.x1, m.y1);
-    ctx.lineTo(m.x2, m.y2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Chevron arah di sepanjang jalur jalan
-    const chevronCount = Math.max(2, Math.floor(len / 120));
-    for (let i = 1; i <= chevronCount; i++) {
-      const t = i / (chevronCount + 0.5);
-      const cx = m.x1 + dx * t;
-      const cy = m.y1 + dy * t;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(ang);
-      ctx.strokeStyle = 'rgba(253, 230, 138, 0.92)';
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-10, -10);
-      ctx.lineTo(5, 0);
-      ctx.lineTo(-10, 10);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Kepala anak panah tegas di ujung jalan menuju portal
-    ctx.save();
-    ctx.translate(m.x2, m.y2);
-    ctx.rotate(ang);
-    ctx.fillStyle = '#FDE68A';
-    ctx.strokeStyle = 'rgba(74, 55, 40, 0.85)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(15, 0);
-    ctx.lineTo(-13, -13);
-    ctx.lineTo(-7, 0);
-    ctx.lineTo(-13, 13);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    if (m.label) {
-      const mx = (m.x1 + m.x2) / 2;
-      const my = (m.y1 + m.y2) / 2;
-      const arrowGlyph =
-        Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? '→' : '←') : dy >= 0 ? '↓' : '↑';
-      const labelText = `${arrowGlyph} ${m.label}`;
-      ctx.font = '700 13.5px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const padW = ctx.measureText(labelText).width + 22;
-      ctx.fillStyle = 'rgba(42, 36, 30, 0.80)';
-      roundRect(ctx, mx - padW / 2, my - 14, padW, 28, 7);
-      ctx.fill();
-      ctx.fillStyle = '#FEF3C7';
-      ctx.fillText(labelText, mx, my);
-    }
-    ctx.restore();
-  }
+  // Jalur permukaan jalan telah dirender bersih & rapi oleh modul tilesetRenderer
+  // tanpa plakat label atau ornamen panah yang menutupi bentuk jalan
 }
 
 function drawAreaSceneDetails(
   ctx: CanvasRenderingContext2D,
   areaId: AreaId,
   now: number,
-  seasonIndex: number,
   minuteOfDay: number
 ) {
   ctx.save();
@@ -1822,51 +1803,235 @@ function drawAreaSceneDetails(
   }
 
   // 2. Area 1A & 1B memakai lampu jalan tileset-2 & tileset-3 dengan pendar malam otomatis
-  // 3. Detail Khusus Area 3A (Pelabuhan): Lentera Pelabuhan
-  if (areaId === 'area_3') {
-    drawWarmLanterns(ctx, [{ x: 860, y: 550 }, { x: 1060, y: 550 }], nightMode, now);
+  // 2B. Detail Khusus Area 2A & Area 2B: Kilau Arus Sungai & Kawah Gunung Api Aktif Area 2B
+  if (areaId === 'area_2a' || areaId === 'area_2b') {
+    // Kilau arus air mengalir Utara -> Selatan di sepanjang sungai berkelok
+    const riverWavePts =
+      areaId === 'area_2a'
+        ? [110, 240, 460, 560, 795, 930, 1060, 1270]
+        : [100, 220, 455, 565, 795, 935, 1215, 1295];
+    for (let i = 0; i < riverWavePts.length; i++) {
+      const baseY = riverWavePts[i];
+      const drift = ((now * 0.025 + i * 37) % 44) - 22;
+      const wy = baseY + drift;
+      const rx =
+        areaId === 'area_2a'
+          ? (wy < 560 ? 1072 - (wy / 560) * 62 : wy < 740 ? 1010 - ((wy - 560) / 180) * 64 : 946) +
+            Math.sin(wy * 0.011) * 10
+          : 1175 - (wy / 1350) * 30 + Math.sin(wy * 0.008) * 18;
+      const alpha = 0.24 + 0.24 * Math.sin(now * 0.004 + i * 1.3);
+      ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(rx - 14 + (i % 2 === 0 ? -6 : 6), wy);
+      ctx.quadraticCurveTo(rx, wy + 5, rx + 14 + (i % 2 === 0 ? -6 : 6), wy);
+      ctx.stroke();
+    }
+
+    if (areaId === 'area_2b') {
+      // Pendar kawah gunung api aktif, asap vulkanik & percikan bara di Timur Laut
+      const vx = 2090;
+      const vy = 96;
+      const pulse = 0.72 + 0.28 * Math.sin(now * 0.0045);
+      const glowRadius = (nightMode ? 128 : 88) * pulse;
+      const magmaGlow = ctx.createRadialGradient(vx, vy, 8, vx, vy, glowRadius);
+      magmaGlow.addColorStop(0, `rgba(254, 240, 138, ${nightMode ? 0.62 : 0.4})`);
+      magmaGlow.addColorStop(0.45, `rgba(249, 115, 22, ${nightMode ? 0.36 : 0.22})`);
+      magmaGlow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = magmaGlow;
+      ctx.beginPath();
+      ctx.arc(vx, vy, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Kepulan asap vulkanik yang naik perlahan
+      for (let s = 0; s < 6; s++) {
+        const life = ((now * 0.00028 + s / 6) % 1);
+        const sx = vx + Math.sin(life * 5 + s * 1.7) * (10 + life * 18);
+        const sy = vy - 10 - life * 78;
+        const r = 12 + life * 22;
+        const alpha = (1 - life) * 0.34;
+        ctx.fillStyle = `rgba(87, 83, 78, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Percikan bara api hangat naik dari kaldera
+      for (let e = 0; e < 10; e++) {
+        const life = ((now * 0.00065 + e * 0.13) % 1);
+        const ex = vx + Math.cos(e * 2.1 + life * 4) * (18 + life * 24);
+        const ey = vy - 6 - life * 64;
+        const alpha = (1 - life) * 0.85;
+        ctx.fillStyle = e % 2 === 0 ? `rgba(253, 224, 71, ${alpha.toFixed(2)})` : `rgba(251, 146, 60, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.2 + (1 - life) * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
-  // 4. Detail Khusus Area 3B (Benteng Dimensi Sinnoh): Cincin Altar & Pecahan Cahaya Dimensi di Pusat Bos
+  // 3. Detail Khusus Area 3A (Pantai & Pelabuhan): Lentera Pelabuhan
+  if (areaId === 'area_3') {
+    drawWarmLanterns(
+      ctx,
+      [
+        { x: 805, y: 928 },
+        { x: 1035, y: 928 },
+        { x: 1105, y: 842 },
+        { x: 1285, y: 842 },
+        { x: 1690, y: 912 },
+        { x: 2170, y: 912 },
+      ],
+      nightMode,
+      now
+    );
+  }
+
+  // 4. Detail Khusus Area 3B (Pesisir Palung Dimensi): Kilau Samudera Timur & Lubang Dimensi Biru Tua Ungu-Sian
   if (areaId === 'area_3b') {
-    const ax = 1193;
-    const ay = 672;
-    const rot1 = now * 0.0005;
-    const rot2 = -now * 0.0008;
-
-    ctx.save();
-    ctx.translate(ax, ay);
-    ctx.rotate(rot1);
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
-    ctx.lineWidth = 3.5;
-    ctx.setLineDash([24, 16]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 260, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(ax, ay);
-    ctx.rotate(rot2);
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.48)';
-    ctx.lineWidth = 2.8;
-    ctx.setLineDash([14, 14]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 180, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // Pecahan cahaya dimensi melayang mengelilingi trio Sinnoh
-    for (let d = 0; d < 16; d++) {
-      const ang = now * 0.0009 + (d * Math.PI * 2) / 16;
-      const rad = 210 + Math.sin(now * 0.002 + d) * 45;
-      const dx = ax + Math.cos(ang) * rad;
-      const dy = ay + Math.sin(ang) * rad * 0.65;
-      ctx.fillStyle = d % 2 === 0 ? 'rgba(253, 224, 71, 0.7)' : 'rgba(167, 139, 250, 0.75)';
+    // Riak ombak & kilau arus laut di paruh kanan
+    const oceanSparkles = [
+      { x: 1275, y: 210 },
+      { x: 1410, y: 375 },
+      { x: 1295, y: 525 },
+      { x: 1320, y: 830 },
+      { x: 1465, y: 1025 },
+      { x: 1325, y: 1210 },
+      { x: 1715, y: 245 },
+      { x: 1745, y: 1095 },
+      { x: 1965, y: 335 },
+      { x: 1990, y: 1010 },
+    ];
+    for (let i = 0; i < oceanSparkles.length; i++) {
+      const sp = oceanSparkles[i];
+      const waveOffset = Math.sin(now * 0.0024 + i * 1.1) * 14;
+      const alpha = 0.22 + 0.22 * Math.sin(now * 0.0036 + i * 1.6);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(dx, dy, 4.2, 0, Math.PI * 2);
+      ctx.moveTo(sp.x + waveOffset - 18, sp.y);
+      ctx.quadraticCurveTo(sp.x + waveOffset, sp.y - 5, sp.x + waveOffset + 18, sp.y);
+      ctx.stroke();
+    }
+
+    // Pusaran Lubang ke Dunia Lainnya di Samudera Biru Tua (vx=2145, vy=672)
+    const vx = 2145;
+    const vy = 672;
+    const pulse = 0.85 + 0.15 * Math.sin(now * 0.0035);
+
+    const riftAura = ctx.createRadialGradient(vx, vy, 16, vx, vy, (nightMode ? 245 : 210) * pulse);
+    riftAura.addColorStop(0, 'rgba(192, 132, 252, 0.45)');
+    riftAura.addColorStop(0.42, 'rgba(56, 189, 248, 0.24)');
+    riftAura.addColorStop(1, 'rgba(3, 8, 28, 0)');
+    ctx.fillStyle = riftAura;
+    ctx.beginPath();
+    ctx.ellipse(vx, vy, 235 * pulse, 178 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Lengan pusaran arus air samudera berputar menuju inti lubang
+    ctx.save();
+    ctx.translate(vx, vy);
+    ctx.scale(1.32, 0.94);
+    for (let arm = 0; arm < 4; arm++) {
+      const baseAngle = now * 0.00085 + (arm * Math.PI) / 2;
+      ctx.strokeStyle = arm % 2 === 0 ? 'rgba(56, 189, 248, 0.48)' : 'rgba(168, 85, 247, 0.46)';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let step = 0; step <= 18; step++) {
+        const t = step / 18;
+        const ang = baseAngle + t * Math.PI * 1.45;
+        const rad = 148 * (1 - t * 0.72);
+        const sx = Math.cos(ang) * rad;
+        const sy = Math.sin(ang) * rad;
+        if (step === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+    }
+
+    // Cincin retakan energi dimensi berputar berlawanan arah
+    ctx.save();
+    ctx.rotate(now * 0.00055);
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.62)';
+    ctx.lineWidth = 2.8;
+    ctx.setLineDash([20, 12]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 122, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.rotate(-now * 0.0009);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 86, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+
+    // Partikel energi ungu-sian terhisap masuk ke dalam palung dimensi
+    for (let d = 0; d < 18; d++) {
+      const life = (now * 0.00038 + d / 18) % 1;
+      const ang = d * 1.9 + life * 4.2 + now * 0.0004;
+      const rad = (1 - life) * 185 + 16;
+      const dx = vx + Math.cos(ang) * rad;
+      const dy = vy + Math.sin(ang) * rad * 0.72;
+      const alpha = Math.sin(life * Math.PI) * 0.88;
+      ctx.fillStyle =
+        d % 3 === 0
+          ? `rgba(224, 242, 254, ${alpha.toFixed(2)})`
+          : d % 2 === 0
+          ? `rgba(192, 132, 252, ${alpha.toFixed(2)})`
+          : `rgba(56, 189, 248, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2.2 + (1 - life) * 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  // 5. Detail Khusus Area 4A (Markas Tim Rocket): Denyut Emblem Merah Stadion & Sorot Lampu Menara
+  if (areaId === 'area_4a') {
+    const cx = 1200;
+    const cy = 660;
+    const pulse = 0.85 + 0.15 * Math.sin(now * 0.0028);
+    const aura = ctx.createRadialGradient(cx, cy, 24, cx, cy, (nightMode ? 240 : 165) * pulse);
+    aura.addColorStop(0, nightMode ? 'rgba(239, 68, 68, 0.24)' : 'rgba(239, 68, 68, 0.12)');
+    aura.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, (nightMode ? 240 : 165) * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sorotan lampu halus dari 4 menara stadion ke tengah arena
+    const towerCorners = [
+      { tx: 934, ty: 495 },
+      { tx: 1466, ty: 495 },
+      { tx: 934, ty: 823 },
+      { tx: 1466, ty: 823 },
+    ];
+    ctx.save();
+    for (let i = 0; i < towerCorners.length; i++) {
+      const tc = towerCorners[i];
+      const sway = Math.sin(now * 0.0012 + i * 1.57) * 42;
+      const targetX = cx + sway;
+      const targetY = cy + Math.cos(now * 0.001 + i) * 24;
+      const grad = ctx.createLinearGradient(tc.tx, tc.ty, targetX, targetY);
+      grad.addColorStop(0, nightMode ? 'rgba(254, 240, 138, 0.22)' : 'rgba(248, 250, 252, 0.10)');
+      grad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(tc.tx, tc.ty);
+      ctx.lineTo(targetX - 42, targetY - 26);
+      ctx.lineTo(targetX + 42, targetY + 26);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   ctx.restore();
@@ -1908,24 +2073,19 @@ function drawGardenPlots(
   seasonIndex: number
 ) {
   const totalW =
-    GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW + (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap + 16;
+    GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW + (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap + 20;
   const totalH =
-    GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap + 28;
+    GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap + 20;
 
   ctx.save();
-  // Pagar kayu area kebun 32 petak
+  // Pagar kayu area kebun 32 petak (bingkai 4 sisi sama rata tanpa teks)
   ctx.fillStyle = 'rgba(92, 64, 40, 0.9)';
-  roundRect(ctx, GARDEN_ORIGIN.x - 10, GARDEN_ORIGIN.y - 22, totalW, totalH, 9);
+  roundRect(ctx, GARDEN_ORIGIN.x - 10, GARDEN_ORIGIN.y - 10, totalW, totalH, 9);
   ctx.fill();
 
   ctx.fillStyle = '#E8D8B9';
-  roundRect(ctx, GARDEN_ORIGIN.x - 7, GARDEN_ORIGIN.y - 19, totalW - 6, totalH - 6, 7);
+  roundRect(ctx, GARDEN_ORIGIN.x - 7, GARDEN_ORIGIN.y - 7, totalW - 6, totalH - 6, 7);
   ctx.fill();
-
-  ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = '#4A3728';
-  ctx.textAlign = 'left';
-  ctx.fillText('Kebun 32 Petak (8×4)', GARDEN_ORIGIN.x, GARDEN_ORIGIN.y - 6.5);
 
   for (let i = 0; i < GARDEN_PLOT_COUNT; i++) {
     const plot = plots[i];
@@ -1984,10 +2144,7 @@ function drawGardenPlots(
           ctx.fill();
         });
 
-        ctx.font = '700 9.75px "DM Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText('PANEN', cx, r.y + r.h - 2);
+
       } else if (plot.progress >= 45) {
         ctx.fillStyle = '#38A169';
         ctx.beginPath();
@@ -2085,28 +2242,9 @@ function drawForageBush(
       ctx.arc(off.dx - 1.4, off.dy - 1.4, 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // Tag nama Berry di bawah semak (1.5×)
-    const label = berry?.name || 'Berry';
-    ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    const lw = ctx.measureText(label).width + 16;
-    ctx.fillStyle = 'rgba(247, 241, 227, 0.92)';
-    roundRect(ctx, -lw / 2, 17, lw, 23, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#4A3728';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = '#4A3728';
-    ctx.fillText(label, 0, 33.5);
-  } else {
-    // Label waktu tumbuh ulang singkat (1.5×)
-    const mins = Math.ceil(remCooldown);
-    ctx.font = '600 15px "DM Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255, 251, 235, 0.9)';
-    ctx.fillText(`${mins}m`, 0, 27);
   }
+
+
 
   ctx.restore();
 }
@@ -2158,17 +2296,6 @@ function drawPortals(ctx: CanvasRenderingContext2D, portals: PortalDef[], now: n
     ctx.stroke();
     ctx.restore();
 
-    // Label arah portal dengan simbol panah (1.5×)
-    const labelText = `${symbol} ${p.label}`;
-    ctx.font = '700 19.5px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    const textW = ctx.measureText(labelText).width + 30;
-    const labelY = p.y < 190 ? p.y + p.radius + 24 : p.y - p.radius - 24;
-    ctx.fillStyle = 'rgba(74, 55, 40, 0.92)';
-    roundRect(ctx, p.x - textW / 2, labelY - 17, textW, 34, 9);
-    ctx.fill();
-    ctx.fillStyle = '#FFFBEB';
-    ctx.fillText(labelText, p.x, labelY + 6.5);
     ctx.restore();
   }
 }
@@ -2200,23 +2327,15 @@ function drawSignposts(
     const boxW = Math.max(w1, w2) + 28;
 
     ctx.fillStyle = '#8B5A2B';
-    roundRect(ctx, -boxW / 2, -58, boxW, 54, 7);
+    roundRect(ctx, -26, -42, 52, 36, 6);
     ctx.fill();
     ctx.strokeStyle = '#4A2E14';
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.fillStyle = '#F7F1E3';
-    roundRect(ctx, -boxW / 2 + 3, -55, boxW - 6, 48, 5);
+    roundRect(ctx, -23, -39, 46, 30, 4);
     ctx.fill();
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#4A3728';
-    ctx.font = '700 16.5px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(s.title, 0, -34);
-    ctx.fillStyle = '#7A6652';
-    ctx.font = '500 15px "DM Sans", sans-serif';
-    ctx.fillText(s.subtitle, 0, -14);
     ctx.restore();
   }
 }
@@ -2255,21 +2374,7 @@ function drawBuilding(
     ctx.fill();
   }
 
-  // Penanda pintu interaktif (1.5× huruf, rapi di atas atap bangunan)
-  const bob = Math.sin(now * 0.005) * 4;
-  ctx.fillStyle = 'rgba(247, 241, 227, 0.94)';
-  ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
-  const tw = ctx.measureText(b.name).width + 34;
-  const signY = b.y - 46;
-  roundRect(ctx, b.doorX - tw / 2, signY + bob, tw, 38, 10);
-  ctx.fill();
-  ctx.strokeStyle = '#4A3728';
-  ctx.lineWidth = 2;
-  ctx.stroke();
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#4A3728';
-  ctx.fillText(b.name, b.doorX, signY + 26 + bob);
 
   // Keset pintu
   ctx.fillStyle = 'rgba(217, 78, 65, 0.88)';

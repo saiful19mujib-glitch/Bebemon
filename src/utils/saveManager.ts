@@ -56,6 +56,10 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
     gardenPlots: normalizeGardenPlots(parsed.gardenPlots),
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
+    tournamentProgress: parsed.tournamentProgress ?? null,
+    claimedTournamentSessions: Array.isArray(parsed.claimedTournamentSessions)
+      ? parsed.claimedTournamentSessions
+      : [],
   };
 }
 
@@ -65,8 +69,9 @@ export const AREA_LABELS: Record<AreaId, string> = {
   area_1b: 'Area 1B · Kota Metropolitan',
   area_2a: 'Area 2A · Lembah Air Terjun',
   area_2b: 'Area 2B · Desa Dataran Tinggi',
-  area_3: 'Area 3A · Pelabuhan Pesisir',
-  area_3b: 'Area 3B · Benteng Dimensi Sinnoh',
+  area_3: 'Area 3A · Pantai & Pelabuhan',
+  area_3b: 'Area 3B · Pesisir Palung Dimensi',
+  area_4a: 'Area 4A · Markas Tim Rocket',
 };
 
 export const SEASON_NAMES = ['Semi', 'Panas', 'Gugur', 'Salju'] as const;

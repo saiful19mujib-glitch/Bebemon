@@ -20,6 +20,7 @@ import { ScreenTransitionWrapper } from './components/ScreenTransitionWrapper';
 import { SideDrawers } from './components/SideDrawers';
 import { StarterSelectScreen } from './components/StarterSelectScreen';
 import { TitleScreen } from './components/TitleScreen';
+import { TournamentScene } from './components/TournamentScene';
 import { WorldCanvas, AutoPlayAction } from './components/WorldCanvas';
 import { auth, signInWithGooglePopup, signOutFirebase } from './firebase';
 import { preloadWorldMaps } from './utils/imageCache';
@@ -33,6 +34,16 @@ import {
   syncTrainerSnapshot,
 } from './services/cloudService';
 import { pvpSocket, serializeTeamForCoop, serializeTeamForPvp } from './services/pvpSocket';
+import {
+  claimTournamentPrize,
+  fetchTournamentSnapshot,
+  forfeitTournamentMatch,
+  getOrCreateTournamentParticipantId,
+  registerForTournament,
+  sendTournamentAction,
+  startTournamentMatch,
+} from './services/tournamentService';
+import { TOURNAMENT_ENTRY_FEE } from './shared/tournamentRules';
 import {
   AD_REWARD_COINS,
   AREAS,
@@ -67,6 +78,7 @@ import {
   SaveSlotSummary,
   SeasonId,
   SpeedMultiplier,
+  TournamentSessionSnapshot,
   TrainerCharacterId,
   TrainerProfile,
   WildSpawnDef,
@@ -136,6 +148,11 @@ export default function App() {
   const [pvpBattle, setPvpBattle] = useState<PvpBattleState | null>(null);
   const [coopParty, setCoopParty] = useState<CoopPartyState | null>(null);
   const [coopBattle, setCoopBattle] = useState<CoopBattleState | null>(null);
+  const [tournamentSnapshot, setTournamentSnapshot] = useState<TournamentSessionSnapshot | null>(null);
+  const [tournamentLoading, setTournamentLoading] = useState<boolean>(false);
+  const [tournamentBusy, setTournamentBusy] = useState<boolean>(false);
+  const [tournamentActionBusy, setTournamentActionBusy] = useState<boolean>(false);
+  const [tournamentError, setTournamentError] = useState<string | null>(null);
 
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
@@ -835,6 +852,177 @@ export default function App() {
     showToast('Tim Battle Co-op dibubarkan.');
   }, [showToast]);
 
+  // Turnamen PvP 6v6 vs AI
+  const tournamentParticipantId = getOrCreateTournamentParticipantId(authUser?.uid || null);
+
+  const handleRefreshTournament = useCallback(async () => {
+    const gs = gameStateRef.current;
+    const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+    const displayName = gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
+    const pid = getOrCreateTournamentParticipantId(authUserRef.current?.uid || null);
+    setTournamentLoading(true);
+    setTournamentError(null);
+    try {
+      const snap = await fetchTournamentSnapshot({
+        participantId: pid,
+        displayName,
+        activeSpeciesId: lead?.speciesId || 'celebi',
+        clientProgress: gs.tournamentProgress ?? null,
+        claimedSessions: gs.claimedTournamentSessions ?? [],
+      });
+      setTournamentSnapshot(snap);
+    } catch (err) {
+      setTournamentError(err instanceof Error ? err.message : 'Gagal memuat klasemen turnamen.');
+    } finally {
+      setTournamentLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'PLAYING' && gameState.tournamentProgress) {
+      void handleRefreshTournament();
+    }
+  }, [screen, Boolean(gameState.tournamentProgress), handleRefreshTournament]);
+
+  const handleRegisterTournament = useCallback(async () => {
+    if (tournamentBusy) return;
+    const gs = gameStateRef.current;
+    if (gs.coins < TOURNAMENT_ENTRY_FEE) {
+      setTournamentError(`Koin tidak cukup (butuh ${TOURNAMENT_ENTRY_FEE.toLocaleString('id-ID')} Koin).`);
+      return;
+    }
+    const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+    const displayName = gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
+    const pid = getOrCreateTournamentParticipantId(authUserRef.current?.uid || null);
+    setTournamentBusy(true);
+    setTournamentError(null);
+    try {
+      const res = await registerForTournament({
+        participantId: pid,
+        displayName,
+        activeSpeciesId: lead?.speciesId || 'celebi',
+        claimedSessions: gs.claimedTournamentSessions ?? [],
+      });
+      setGameState((prev) => {
+        if (prev.coins < TOURNAMENT_ENTRY_FEE) return prev;
+        const next: GameStateData = {
+          ...prev,
+          coins: prev.coins - TOURNAMENT_ENTRY_FEE,
+          tournamentProgress: res.progress,
+        };
+        if (prev.slotIndex) {
+          try {
+            saveGameToSlot(prev.slotIndex, next);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return next;
+      });
+      setTournamentSnapshot(res.snapshot);
+      showToast('Berhasil mendaftar Turnamen PvP 6v6 (-10.000 Koin)!');
+    } catch (err) {
+      setTournamentError(err instanceof Error ? err.message : 'Gagal mendaftar turnamen.');
+    } finally {
+      setTournamentBusy(false);
+    }
+  }, [tournamentBusy, showToast]);
+
+  const handleStartTournamentMatch = useCallback(async () => {
+    if (tournamentBusy) return;
+    const gs = gameStateRef.current;
+    const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+    const displayName = gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
+    const pid = getOrCreateTournamentParticipantId(authUserRef.current?.uid || null);
+    setTournamentBusy(true);
+    setTournamentError(null);
+    try {
+      const res = await startTournamentMatch({
+        participantId: pid,
+        displayName,
+        activeSpeciesId: lead?.speciesId || 'celebi',
+        team: serializeTeamForPvp(gs.team),
+        clientProgress: gs.tournamentProgress ?? null,
+      });
+      setTournamentSnapshot(res.snapshot);
+      setActiveModal(null);
+      setPvpBattle(res.battleState);
+    } catch (err) {
+      setTournamentError(err instanceof Error ? err.message : 'Gagal memulai laga turnamen.');
+    } finally {
+      setTournamentBusy(false);
+    }
+  }, [tournamentBusy]);
+
+  const handleClaimTournamentPrize = useCallback(
+    async (sessionId: string) => {
+      if (tournamentBusy) return;
+      const gs = gameStateRef.current;
+      if ((gs.claimedTournamentSessions || []).includes(sessionId)) return;
+      const lead = gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
+      const displayName = gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
+      const pid = getOrCreateTournamentParticipantId(authUserRef.current?.uid || null);
+      setTournamentBusy(true);
+      setTournamentError(null);
+      try {
+        const res = await claimTournamentPrize({
+          participantId: pid,
+          sessionId,
+          clientProgress: gs.tournamentProgress ?? null,
+          displayName,
+          activeSpeciesId: lead?.speciesId || 'celebi',
+        });
+        setGameState((prev) => {
+          const already = prev.claimedTournamentSessions || [];
+          if (already.includes(res.claimed.sessionId)) return prev;
+          const next: GameStateData = {
+            ...prev,
+            coins: prev.coins + res.claimed.prizeCoins,
+            claimedTournamentSessions: [...already, res.claimed.sessionId],
+          };
+          if (prev.slotIndex) {
+            try {
+              saveGameToSlot(prev.slotIndex, next);
+            } catch {
+              // ignore
+            }
+          }
+          return next;
+        });
+        soundEngine.playClick();
+        showToast(
+          res.claimed.prizeCoins > 0
+            ? `Hadiah Turnamen Peringkat #${res.claimed.rank}: +${res.claimed.prizeCoins.toLocaleString('id-ID')} Koin!`
+            : `Sesi ${res.claimed.label} selesai di Peringkat #${res.claimed.rank}.`
+        );
+        await handleRefreshTournament();
+      } catch (err) {
+        setTournamentError(err instanceof Error ? err.message : 'Gagal mengklaim hadiah.');
+      } finally {
+        setTournamentBusy(false);
+      }
+    },
+    [tournamentBusy, showToast, handleRefreshTournament]
+  );
+
+  const applyTournamentProgressUpdate = useCallback((progress?: GameStateData['tournamentProgress']) => {
+    if (!progress) return;
+    setGameState((prev) => {
+      const next: GameStateData = {
+        ...prev,
+        tournamentProgress: progress,
+      };
+      if (prev.slotIndex) {
+        try {
+          saveGameToSlot(prev.slotIndex, next);
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  }, []);
+
   // Sinkronisasi posisi dari WorldCanvas
   const handleSyncPlayerPos = useCallback((areaId: AreaId, x: number, y: number) => {
     setGameState((prev) => {
@@ -1214,13 +1402,19 @@ export default function App() {
         if (alive) activeUid = alive.uid;
       }
 
+      const sp = POKEMON_SPECIES[spawn.speciesId];
+      const isUncatchable =
+        Boolean(spawn.uncatchable) ||
+        prev.areaId === 'area_4a' ||
+        Boolean(sp?.uncatchable);
+      const allowOverCap = spawn.level > MAX_POKEMON_LEVEL || prev.areaId === 'area_4a';
       const enemy = createPokemonInstance(
         spawn.speciesId,
         spawn.level,
         prev.areaId,
-        prev.totalDays
+        prev.totalDays,
+        allowOverCap
       );
-      const sp = POKEMON_SPECIES[spawn.speciesId];
 
       setBattle({
         spawnId: spawn.spawnId,
@@ -1231,13 +1425,16 @@ export default function App() {
         prevAutoPlay,
         prevSpeedMultiplier,
         turnOwner: 'player',
+        isUncatchable,
         improve: {
           megaActive: false,
           fusionActive: false,
           letsJoinActive: false,
         },
         pendingAction: null,
-        logMessage: `${sp.isBoss ? 'Bos Legendaris ' : ''}${sp.name} Lv.${spawn.level} menghadang!`,
+        logMessage: isUncatchable
+          ? `${sp.isBoss ? 'Bos Markas ' : 'Penjaga Markas '}${sp.name} Lv.${spawn.level} menghadang! (Tidak dapat ditangkap)`
+          : `${sp.isBoss ? 'Bos Legendaris ' : ''}${sp.name} Lv.${spawn.level} menghadang!`,
         floatingDamage: null,
       });
 
@@ -1828,7 +2025,15 @@ export default function App() {
     <div className="relative w-screen h-screen overflow-hidden bg-[#2B2118] select-none">
       {/* Kanvas 60fps Terisolasi */}
       <WorldCanvas
-        mode={screen === 'PLAYING' ? (battle || pvpBattle || coopBattle ? 'PAUSED' : 'EXPLORING') : 'TITLE'}
+        mode={
+          screen === 'PLAYING'
+            ? battle || pvpBattle || coopBattle
+              ? 'PAUSED'
+              : 'EXPLORING'
+            : screen === 'TOURNAMENT'
+            ? 'PAUSED'
+            : 'TITLE'
+        }
         gameState={gameState}
         zoomLevel={zoomLevel}
         onSyncPlayerPos={handleSyncPlayerPos}
@@ -1842,7 +2047,7 @@ export default function App() {
         onTriggerWildEncounter={handleTriggerWildEncounter}
         onProximityChange={setProximityPrompt}
         activeModal={activeModal}
-        onlinePlayers={screen === 'PLAYING' && authUser ? areaOnlinePlayers : []}
+        onlinePlayers={(screen === 'PLAYING' || screen === 'TOURNAMENT') && authUser ? areaOnlinePlayers : []}
         onClickOnlinePlayer={(player) => {
           soundEngine.playClick();
           setSelectedOnlinePlayer(player);
@@ -1967,6 +2172,29 @@ export default function App() {
               setGameState((prev) => ({ ...prev, speedMultiplier: speed }))
             }
             onOpenModal={setActiveModal}
+            onOpenTournament={() => {
+              setActiveModal(null);
+              setScreen('TOURNAMENT');
+              void handleRefreshTournament();
+            }}
+            hasClaimableTournamentPrize={Boolean(tournamentSnapshot?.claimableSession)}
+          />
+        )}
+
+        {screen === 'TOURNAMENT' && !pvpBattle && (
+          <TournamentScene
+            tournamentParticipantId={tournamentParticipantId}
+            playerCoins={gameState.coins}
+            playerTeamCount={gameState.team.length}
+            tournamentSnapshot={tournamentSnapshot}
+            tournamentLoading={tournamentLoading}
+            tournamentBusy={tournamentBusy}
+            tournamentError={tournamentError}
+            onRefreshTournament={() => void handleRefreshTournament()}
+            onRegisterTournament={() => void handleRegisterTournament()}
+            onStartTournamentMatch={() => void handleStartTournamentMatch()}
+            onClaimTournamentPrize={(sid) => void handleClaimTournamentPrize(sid)}
+            onBackToWorld={() => setScreen('PLAYING')}
           />
         )}
       </ScreenTransitionWrapper>
@@ -2037,6 +2265,7 @@ export default function App() {
       {/* Modal Papan Peringkat & Pemain Online */}
       {screen === 'PLAYING' && activeModal?.type === 'LEADERBOARD' && (
         <LeaderboardModal
+          initialTab={activeModal.initialTab || 'RANK'}
           currentUid={authUser?.uid || null}
           onlinePlayers={globalOnlinePlayers}
           canChallenge={Boolean(authUser && !battle && !pvpBattle && !coopBattle)}
@@ -2093,31 +2322,157 @@ export default function App() {
         />
       )}
 
-      {/* Arena Duel PvP Real-Time */}
-      {screen === 'PLAYING' && pvpBattle && (
+      {/* Arena Duel PvP Real-Time & Turnamen 6v6 */}
+      {(screen === 'PLAYING' || screen === 'TOURNAMENT') && pvpBattle && (
         <PvpArenaOverlay
           battle={pvpBattle}
-          onSelectMove={(moveIndex) =>
+          gameState={gameState}
+          isSubmitting={Boolean(pvpBattle.isTournament && tournamentActionBusy)}
+          onSelectMove={(moveIndex) => {
+            if (pvpBattle.isTournament) {
+              if (tournamentActionBusy) return;
+              setTournamentActionBusy(true);
+              void sendTournamentAction({
+                roomId: pvpBattle.roomId,
+                participantId: tournamentParticipantId,
+                action: { kind: 'MOVE', moveIndex },
+              })
+                .then((res) => {
+                  setPvpBattle(res.battleState);
+                  applyTournamentProgressUpdate(res.progress);
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : 'Gagal mengirim aksi.');
+                })
+                .finally(() => setTournamentActionBusy(false));
+              return;
+            }
             pvpSocket.send({
               type: 'pvp:action',
               roomId: pvpBattle.roomId,
               action: { kind: 'MOVE', moveIndex },
-            })
-          }
-          onSelectSwitch={(targetIndex) =>
+            });
+          }}
+          onSelectSwitch={(targetIndex) => {
+            if (pvpBattle.isTournament) {
+              if (tournamentActionBusy) return;
+              setTournamentActionBusy(true);
+              void sendTournamentAction({
+                roomId: pvpBattle.roomId,
+                participantId: tournamentParticipantId,
+                action: { kind: 'SWITCH', targetIndex },
+              })
+                .then((res) => {
+                  setPvpBattle(res.battleState);
+                  applyTournamentProgressUpdate(res.progress);
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : 'Gagal mengganti Pokémon.');
+                })
+                .finally(() => setTournamentActionBusy(false));
+              return;
+            }
             pvpSocket.send({
               type: 'pvp:action',
               roomId: pvpBattle.roomId,
               action: { kind: 'SWITCH', targetIndex },
-            })
-          }
-          onForfeit={() =>
+            });
+          }}
+          onUseBerry={(berryId) => {
+            if ((gameStateRef.current.bag.berries[berryId] || 0) <= 0) return;
+            if (pvpBattle.isTournament) {
+              if (tournamentActionBusy) return;
+              setTournamentActionBusy(true);
+              void sendTournamentAction({
+                roomId: pvpBattle.roomId,
+                participantId: tournamentParticipantId,
+                action: { kind: 'USE_BERRY', berryId },
+              })
+                .then((res) => {
+                  handleConsumeBerryOnly(berryId);
+                  setPvpBattle(res.battleState);
+                  applyTournamentProgressUpdate(res.progress);
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : 'Gagal menggunakan Berry.');
+                })
+                .finally(() => setTournamentActionBusy(false));
+              return;
+            }
+            handleConsumeBerryOnly(berryId);
+            pvpSocket.send({
+              type: 'pvp:action',
+              roomId: pvpBattle.roomId,
+              action: { kind: 'USE_BERRY', berryId },
+            });
+          }}
+          onActivateImprove={(payload, berryCost) => {
+            if (berryCost) {
+              const owned = gameStateRef.current.bag.berries[berryCost.berryId] || 0;
+              if (owned < berryCost.count) {
+                showToast('Stok Max Berry tidak mencukupi.');
+                return;
+              }
+            }
+            if (pvpBattle.isTournament) {
+              if (tournamentActionBusy) return;
+              setTournamentActionBusy(true);
+              void sendTournamentAction({
+                roomId: pvpBattle.roomId,
+                participantId: tournamentParticipantId,
+                action: payload,
+              })
+                .then((res) => {
+                  if (berryCost) {
+                    handleConsumeMaxBerries(berryCost.berryId, berryCost.count);
+                  }
+                  setPvpBattle(res.battleState);
+                  applyTournamentProgressUpdate(res.progress);
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : 'Gagal mengaktifkan Improve.');
+                })
+                .finally(() => setTournamentActionBusy(false));
+              return;
+            }
+            if (berryCost) {
+              handleConsumeMaxBerries(berryCost.berryId, berryCost.count);
+            }
+            pvpSocket.send({
+              type: 'pvp:action',
+              roomId: pvpBattle.roomId,
+              action: payload,
+            });
+          }}
+          onForfeit={() => {
+            if (pvpBattle.isTournament) {
+              if (tournamentActionBusy) return;
+              setTournamentActionBusy(true);
+              void forfeitTournamentMatch({
+                roomId: pvpBattle.roomId,
+                participantId: tournamentParticipantId,
+              })
+                .then((res) => {
+                  setPvpBattle(res.battleState);
+                  applyTournamentProgressUpdate(res.progress);
+                })
+                .catch(() => {})
+                .finally(() => setTournamentActionBusy(false));
+              return;
+            }
             pvpSocket.send({
               type: 'pvp:forfeit',
               roomId: pvpBattle.roomId,
-            })
-          }
-          onCloseEnded={() => setPvpBattle(null)}
+            });
+          }}
+          onCloseEnded={() => {
+            const wasTourney = Boolean(pvpBattle.isTournament);
+            setPvpBattle(null);
+            if (wasTourney) {
+              setScreen('TOURNAMENT');
+              void handleRefreshTournament();
+            }
+          }}
         />
       )}
 
@@ -2125,6 +2480,7 @@ export default function App() {
       {screen === 'PLAYING' && coopBattle && (
         <CoopBattleOverlay
           battle={coopBattle}
+          gameState={gameState}
           onSelectMove={(moveIndex, targetEnemyIndex) =>
             pvpSocket.send({
               type: 'coop:action',
@@ -2139,6 +2495,30 @@ export default function App() {
               action: { kind: 'CATCH', ballId, targetEnemyIndex },
             })
           }
+          onUseBerry={(berryId) => {
+            if ((gameStateRef.current.bag.berries[berryId] || 0) <= 0) return;
+            handleConsumeBerryOnly(berryId);
+            pvpSocket.send({
+              type: 'coop:action',
+              roomId: coopBattle.roomId,
+              action: { kind: 'USE_BERRY', berryId },
+            });
+          }}
+          onActivateImprove={(payload, berryCost) => {
+            if (berryCost) {
+              const owned = gameStateRef.current.bag.berries[berryCost.berryId] || 0;
+              if (owned < berryCost.count) {
+                showToast('Stok Max Berry tidak mencukupi.');
+                return;
+              }
+              handleConsumeMaxBerries(berryCost.berryId, berryCost.count);
+            }
+            pvpSocket.send({
+              type: 'coop:action',
+              roomId: coopBattle.roomId,
+              action: payload,
+            });
+          }}
           onSelectSwitch={(targetIndex) =>
             pvpSocket.send({
               type: 'coop:action',

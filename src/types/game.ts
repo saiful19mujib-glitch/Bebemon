@@ -5,7 +5,8 @@ export type AreaId =
   | 'area_2a'
   | 'area_2b'
   | 'area_3'
-  | 'area_3b';
+  | 'area_3b'
+  | 'area_4a';
 
 export type SeasonId = 'semi' | 'panas' | 'gugur' | 'salju';
 
@@ -79,6 +80,7 @@ export interface PokemonSpecies {
   isBoss?: boolean;
   summonOnly?: boolean;
   isDuoSummon?: boolean;
+  uncatchable?: boolean;
   description: string;
 }
 
@@ -184,6 +186,7 @@ export interface WildSpawnDef {
   level: number;
   waypoints: Array<{ x: number; y: number }>;
   patrolSpeed: number;
+  uncatchable?: boolean;
 }
 
 export interface ForageNodeDef {
@@ -241,6 +244,8 @@ export interface GameStateData {
   homeInventory: Record<string, number>; // Hasil panen 2x masuk Inventori Rumah
   redeemedCodes: string[];
   caughtSpeciesIds: string[];
+  tournamentProgress?: PlayerTournamentSessionProgress | null;
+  claimedTournamentSessions?: string[];
   savedAt: string;
 }
 
@@ -264,7 +269,8 @@ export type AppScreen =
   | 'LOAD_SELECT'
   | 'STARTER'
   | 'COIN_BONUS'
-  | 'PLAYING';
+  | 'PLAYING'
+  | 'TOURNAMENT';
 
 export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'SIMPAN' | 'SUARA';
 
@@ -273,14 +279,16 @@ export type ActiveModal =
   | { type: 'BUILDING'; buildingId: BuildingId }
   | { type: 'GARDEN_PLOT'; plotIndex: number }
   | { type: 'BAG'; initialTab?: TasTab }
-  | { type: 'LEADERBOARD' }
+  | { type: 'LEADERBOARD'; initialTab?: 'RANK' | 'ONLINE' }
   | { type: 'CODE_AD' };
 
 type BattlePhase =
   | 'PLAYER_CHOICE'
   | 'DAMAGE_ANIM'
+  | 'FAINT_ANIM'
   | 'CAPTURE_ANIM'
   | 'IMPROVE_ANIM'
+  | 'ITEM_ANIM'
   | 'BATTLE_END';
 
 export type FusionFormId = 'pikamew' | 'pikamewth' | 'mewmeoth' | 'macevi' | 'arbzeewing' | 'starnix' | 'blachasaur';
@@ -318,6 +326,7 @@ export interface ActiveBattleState {
   prevAutoPlay: boolean;
   prevSpeedMultiplier: SpeedMultiplier;
   turnOwner: 'player' | 'enemy';
+  isUncatchable?: boolean;
   improve: BattleImproveState;
   pendingAction:
     | null
@@ -352,6 +361,20 @@ export interface ActiveBattleState {
         improveType: 'MEGA' | 'FUSION' | 'LETS_JOIN';
         nextImproveState: BattleImproveState;
         completionLog: string;
+      }
+    | {
+        kind: 'USE_BERRY';
+        berryId: string;
+        berryName: string;
+        healAmount: number;
+        targetPrevHp: number;
+        targetNextHp: number;
+      }
+    | {
+        kind: 'FAINT';
+        faintTarget: 'player' | 'enemy';
+        afterFaint: 'win' | 'switch_or_lose' | 'revert_fusion' | 'revert_lets_join';
+        faintedName: string;
       };
   logMessage: string;
   floatingDamage: {
@@ -440,6 +463,7 @@ export interface CoopWildEnemyState {
   spritePath: string;
   moves: MoveDef[];
   isBoss?: boolean;
+  uncatchable?: boolean;
   baseExpYield: number;
   coinReward: number;
   status: 'ACTIVE' | 'FAINTED' | 'CAUGHT';
@@ -447,10 +471,54 @@ export interface CoopWildEnemyState {
   caughtByName?: string;
 }
 
+export interface RemoteSideImproveState {
+  megaActive: boolean;
+  megaForm?: 'x' | 'y' | 'primal' | 'mega';
+  fusionActive: boolean;
+  fusionFormId?: FusionFormId;
+  fusionPokemon?: PvpBattlePokemon;
+  letsJoinActive: boolean;
+  summonedAlly?: PvpBattlePokemon;
+  summonedFromName?: string;
+  letsJoinTurnsRemaining?: number;
+}
+
+export type PvpBattleActionPayload =
+  | { kind: 'MOVE'; moveIndex: number }
+  | { kind: 'SWITCH'; targetIndex: number }
+  | { kind: 'USE_BERRY'; berryId: string }
+  | {
+      kind: 'IMPROVE';
+      improveType: 'MEGA' | 'FUSION' | 'LETS_JOIN';
+      megaForm?: 'x' | 'y' | 'primal' | 'mega';
+      fusionFormId?: FusionFormId;
+      fusionPokemon?: PvpBattlePokemon;
+      ingredientNames?: string[];
+      summonSpeciesId?: string;
+      turnCount?: number;
+    };
+
+export type CoopBattleActionPayload =
+  | { kind: 'MOVE'; moveIndex: number; targetEnemyIndex: 0 | 1 }
+  | { kind: 'CATCH'; ballId: BallId; targetEnemyIndex: 0 | 1 }
+  | { kind: 'SWITCH'; targetIndex: number }
+  | { kind: 'FLEE' }
+  | { kind: 'USE_BERRY'; berryId: string }
+  | {
+      kind: 'IMPROVE';
+      improveType: 'MEGA' | 'FUSION' | 'LETS_JOIN';
+      megaForm?: 'x' | 'y' | 'primal' | 'mega';
+      fusionFormId?: FusionFormId;
+      fusionPokemon?: PvpBattlePokemon;
+      ingredientNames?: string[];
+      summonSpeciesId?: string;
+      turnCount?: number;
+    };
+
 export interface CoopTurnEvent {
   actorLabel: string;
   actorSide: 'PLAYER' | 'PARTNER' | 'WILD';
-  kind: 'ATTACK' | 'SWITCH' | 'CATCH_SUCCESS' | 'CATCH_FAIL' | 'FLEE';
+  kind: 'ATTACK' | 'SWITCH' | 'USE_BERRY' | 'IMPROVE' | 'CATCH_SUCCESS' | 'CATCH_FAIL' | 'FLEE';
   moveName?: string;
   damage?: number;
   effectivenessLabel?: string;
@@ -459,6 +527,9 @@ export interface CoopTurnEvent {
   fainted?: boolean;
   ballId?: BallId;
   switchedToName?: string;
+  berryName?: string;
+  healAmount?: number;
+  improveLabel?: string;
 }
 
 export interface CoopBattleMemberState {
@@ -471,6 +542,7 @@ export interface CoopBattleMemberState {
   expGained: number;
   coinsGained: number;
   caughtEnemies: Array<{ speciesId: string; level: number; areaId: AreaId }>;
+  improve?: RemoteSideImproveState;
 }
 
 export interface CoopBattleState {
@@ -502,12 +574,15 @@ export interface PvpBattlePokemon {
   spd: number;
   spritePath: string;
   moves: MoveDef[];
+  isDuoSummon?: boolean;
+  isMega?: boolean;
+  isFusion?: boolean;
 }
 
 export interface PvpTurnEvent {
   actorUid: string;
   actorName: string;
-  kind: 'ATTACK' | 'SWITCH';
+  kind: 'ATTACK' | 'SWITCH' | 'USE_BERRY' | 'IMPROVE';
   moveName?: string;
   damage?: number;
   effectivenessLabel?: string;
@@ -515,15 +590,19 @@ export interface PvpTurnEvent {
   targetUid?: string;
   targetRemainingHp?: number;
   fainted?: boolean;
+  berryName?: string;
+  healAmount?: number;
+  improveLabel?: string;
 }
 
-interface PvpPlayerSideState {
+export interface PvpPlayerSideState {
   uid: string;
   displayName: string;
   pvpRating: number;
   activeIndex: number;
   team: PvpBattlePokemon[];
   submittedAction: 'NONE' | 'READY' | 'NEED_SWITCH';
+  improve?: RemoteSideImproveState;
 }
 
 export interface PvpBattleState {
@@ -538,4 +617,79 @@ export interface PvpBattleState {
   winnerUid?: string | null;
   ratingDeltaSelf?: number;
   endReason?: string;
+  isTournament?: boolean;
+  tournamentSessionId?: string;
+  tournamentMatchNumber?: number;
+  maxTurns?: number;
+  isDraw?: boolean;
+  tournamentPointsEarned?: number;
 }
+
+export type TournamentSessionStatus = 'ACTIVE' | 'BREAK';
+
+export interface TournamentWindowInfo {
+  sessionId: string;
+  label: string;
+  status: TournamentSessionStatus;
+  startAt: number;
+  endAt: number;
+  nextStartAt: number;
+  nextLabel: string;
+}
+
+export interface TournamentParticipant {
+  id: string;
+  displayName: string;
+  isBot: boolean;
+  matchesPlayed: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+  rank: number;
+  prizeCoins: number;
+  activeSpeciesId: string;
+}
+
+export interface PlayerTournamentSessionProgress {
+  sessionId: string;
+  registered: boolean;
+  matchesPlayed: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+}
+
+export interface TournamentClaimableSession {
+  sessionId: string;
+  label: string;
+  rank: number;
+  prizeCoins: number;
+  totalParticipants: number;
+  points: number;
+  wins: number;
+  draws: number;
+  losses: number;
+}
+
+export interface TournamentSessionSnapshot {
+  serverNowMs: number;
+  window: TournamentWindowInfo;
+  participants: TournamentParticipant[];
+  botCount: number;
+  playerCount: number;
+  myEntry: TournamentParticipant | null;
+  claimableSession: TournamentClaimableSession | null;
+}
+
+export interface TournamentHistoryArchive {
+  sessionId: string;
+  label: string;
+  startAt: number;
+  endAt: number;
+  totalParticipants: number;
+  topRankings: TournamentParticipant[];
+}
+
+
