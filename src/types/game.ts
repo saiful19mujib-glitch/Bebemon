@@ -79,7 +79,6 @@ export interface PokemonSpecies {
   recommendedLevel: number;
   isBoss?: boolean;
   summonOnly?: boolean;
-  isDuoSummon?: boolean;
   uncatchable?: boolean;
   description: string;
 }
@@ -311,10 +310,7 @@ export interface BattleImproveState {
   fusionFormId?: FusionFormId;
   fusionPokemon?: PokemonInstance;
   fusionIngredientNames?: string[];
-  letsJoinActive: boolean;
-  summonedAlly?: PokemonInstance;
-  summonedFromName?: string;
-  letsJoinTurnsRemaining?: number;
+  hyperActive: boolean;
 }
 
 export interface ActiveBattleState {
@@ -358,7 +354,7 @@ export interface ActiveBattleState {
       }
     | {
         kind: 'IMPROVE';
-        improveType: 'MEGA' | 'FUSION' | 'LETS_JOIN';
+        improveType: 'MEGA' | 'FUSION' | 'HYPER';
         nextImproveState: BattleImproveState;
         completionLog: string;
       }
@@ -373,7 +369,7 @@ export interface ActiveBattleState {
     | {
         kind: 'FAINT';
         faintTarget: 'player' | 'enemy';
-        afterFaint: 'win' | 'switch_or_lose' | 'revert_fusion' | 'revert_lets_join';
+        afterFaint: 'win' | 'switch_or_lose' | 'revert_fusion';
         faintedName: string;
       };
   logMessage: string;
@@ -477,10 +473,7 @@ export interface RemoteSideImproveState {
   fusionActive: boolean;
   fusionFormId?: FusionFormId;
   fusionPokemon?: PvpBattlePokemon;
-  letsJoinActive: boolean;
-  summonedAlly?: PvpBattlePokemon;
-  summonedFromName?: string;
-  letsJoinTurnsRemaining?: number;
+  hyperActive: boolean;
 }
 
 export type PvpBattleActionPayload =
@@ -489,13 +482,11 @@ export type PvpBattleActionPayload =
   | { kind: 'USE_BERRY'; berryId: string }
   | {
       kind: 'IMPROVE';
-      improveType: 'MEGA' | 'FUSION' | 'LETS_JOIN';
+      improveType: 'MEGA' | 'FUSION' | 'HYPER';
       megaForm?: 'x' | 'y' | 'primal' | 'mega';
       fusionFormId?: FusionFormId;
       fusionPokemon?: PvpBattlePokemon;
       ingredientNames?: string[];
-      summonSpeciesId?: string;
-      turnCount?: number;
     };
 
 export type CoopBattleActionPayload =
@@ -506,13 +497,11 @@ export type CoopBattleActionPayload =
   | { kind: 'USE_BERRY'; berryId: string }
   | {
       kind: 'IMPROVE';
-      improveType: 'MEGA' | 'FUSION' | 'LETS_JOIN';
+      improveType: 'MEGA' | 'FUSION' | 'HYPER';
       megaForm?: 'x' | 'y' | 'primal' | 'mega';
       fusionFormId?: FusionFormId;
       fusionPokemon?: PvpBattlePokemon;
       ingredientNames?: string[];
-      summonSpeciesId?: string;
-      turnCount?: number;
     };
 
 export interface CoopTurnEvent {
@@ -574,9 +563,9 @@ export interface PvpBattlePokemon {
   spd: number;
   spritePath: string;
   moves: MoveDef[];
-  isDuoSummon?: boolean;
   isMega?: boolean;
   isFusion?: boolean;
+  isHyper?: boolean;
 }
 
 export interface PvpTurnEvent {

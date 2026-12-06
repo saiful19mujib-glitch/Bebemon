@@ -47,7 +47,7 @@ const FAINT_HOLD_DURATION_MS = 5000;
 
 type StageSideSnapshot = {
   pokemon: PvpBattlePokemon | null;
-  mode: 'LETS_JOIN' | 'FUSION' | 'MEGA' | 'NORMAL';
+  mode: 'HYPER' | 'FUSION' | 'MEGA' | 'NORMAL';
   improve: RemoteSideImproveState;
   aliveCount: number;
 };
@@ -367,18 +367,17 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {displayedSelf.mode === 'MEGA' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#D97706] text-white text-[11px] font-bold">
-                          MEGA · 1.5× KEKUATAN
+                          MEGA · +5 LV · 1.5× KEKUATAN
                         </span>
                       )}
                       {displayedSelf.mode === 'FUSION' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#7C3AED] text-white text-[11px] font-bold">
-                          FUSION
+                          FUSION · +5 LV
                         </span>
                       )}
-                      {displayedSelf.mode === 'LETS_JOIN' && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#2F855A] text-white text-[11px] font-bold tabular-nums">
-                          LET&apos;S JOIN! · SISA {displayedSelf.improve.letsJoinTurnsRemaining ?? 1} TURN
-                          {selfActive.isDuoSummon ? ' · 2× SERANGAN' : ''}
+                      {displayedSelf.mode === 'HYPER' && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[11px] font-bold">
+                          HYPER · MEGA + FUSION · CYANMAX
                         </span>
                       )}
                     </div>
@@ -399,29 +398,12 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                       : ''
                   }`}
                 >
-                  {oppActive.isDuoSummon ? (
-                    <div className="flex items-center -space-x-7">
-                      <img
-                        src={oppActive.spritePath}
-                        alt={`${oppActive.name} 1`}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md"
-                      />
-                      <img
-                        src={oppActive.spritePath}
-                        alt={`${oppActive.name} 2`}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md"
-                      />
-                    </div>
-                  ) : (
-                    <img
-                      src={oppActive.spritePath}
-                      alt={oppActive.name}
-                      referrerPolicy="no-referrer"
-                      className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md"
-                    />
-                  )}
+                  <img
+                    src={oppActive.spritePath}
+                    alt={oppActive.name}
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md"
+                  />
                 </div>
                 {oppFainting && (
                   <FaintingVisualCue
@@ -446,29 +428,12 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                       : ''
                   }`}
                 >
-                  {selfActive.isDuoSummon ? (
-                    <div className="flex items-center -space-x-7">
-                      <img
-                        src={selfActive.spritePath}
-                        alt={`${selfActive.name} 1`}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md"
-                      />
-                      <img
-                        src={selfActive.spritePath}
-                        alt={`${selfActive.name} 2`}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md"
-                      />
-                    </div>
-                  ) : (
-                    <img
-                      src={selfActive.spritePath}
-                      alt={selfActive.name}
-                      referrerPolicy="no-referrer"
-                      className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md"
-                    />
-                  )}
+                  <img
+                    src={selfActive.spritePath}
+                    alt={selfActive.name}
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md"
+                  />
                 </div>
                 {selfFainting && (
                   <FaintingVisualCue
@@ -523,17 +488,17 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {displayedOpp.mode === 'MEGA' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#D97706] text-white text-[11px] font-bold">
-                          MEGA · 1.5× KEKUATAN
+                          MEGA · +5 LV · 1.5× KEKUATAN
                         </span>
                       )}
                       {displayedOpp.mode === 'FUSION' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#7C3AED] text-white text-[11px] font-bold">
-                          FUSION
+                          FUSION · +5 LV
                         </span>
                       )}
-                      {displayedOpp.mode === 'LETS_JOIN' && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#2F855A] text-white text-[11px] font-bold tabular-nums">
-                          LET&apos;S JOIN! · SISA {displayedOpp.improve.letsJoinTurnsRemaining ?? 1} TURN
+                      {displayedOpp.mode === 'HYPER' && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[11px] font-bold">
+                          HYPER · MEGA + FUSION · CYANMAX
                         </span>
                       )}
                     </div>

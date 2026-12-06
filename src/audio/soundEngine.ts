@@ -276,10 +276,10 @@ class SoundEngine {
     });
   }
 
-  public playLetsJoinPortal(): void {
-    const notes = [440, 554.37, 659.25, 830.61, 987.77, 1318.5];
+  public playHyperBurst(): void {
+    const notes = [440, 587.33, 739.99, 987.77, 1174.66, 1479.98];
     notes.forEach((n, idx) => {
-      this.tone(n, 0.3, 'sine', 0.13, idx * 0.09, n * 1.1);
+      this.tone(n, 0.28, 'sawtooth', 0.12, idx * 0.08, n * 1.15);
     });
   }
 }

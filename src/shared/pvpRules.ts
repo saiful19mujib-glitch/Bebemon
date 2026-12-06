@@ -2,12 +2,10 @@ import {
   BERRY_MAP,
   FUSION_FORMS,
   FUSION_MIN_LEVEL,
-  LETS_JOIN_MIN_LEVEL,
+  MAX_WILD_POKEMON_LEVEL,
   MEGA_MIN_LEVEL,
-  POKEMON_SPECIES,
+  POKEMON_LEVEL_STEP,
   canMegaEvolve,
-  createPokemonInstance,
-  getLetsJoinCandidates,
 } from '../data/gameData';
 import {
   FusionFormId,
@@ -39,7 +37,7 @@ export function createDefaultRemoteImproveState(): RemoteSideImproveState {
   return {
     megaActive: false,
     fusionActive: false,
-    letsJoinActive: false,
+    hyperActive: false,
   };
 }
 
@@ -49,9 +47,7 @@ export function resetImproveOnSwitch(improve: RemoteSideImproveState): RemoteSid
     megaActive: false,
     megaForm: undefined,
     fusionPokemon: undefined,
-    letsJoinActive: false,
-    summonedAlly: undefined,
-    letsJoinTurnsRemaining: undefined,
+    hyperActive: false,
   };
 }
 
@@ -85,11 +81,51 @@ export function getEffectiveStagePokemon(
 ): {
   pokemon: PvpBattlePokemon | undefined;
   basePokemon: PvpBattlePokemon | undefined;
-  mode: 'LETS_JOIN' | 'FUSION' | 'MEGA' | 'NORMAL';
+  mode: 'HYPER' | 'FUSION' | 'MEGA' | 'NORMAL';
 } {
   const basePokemon = team[activeIndex] || team[0];
-  if (improve?.letsJoinActive && improve.summonedAlly) {
-    return { pokemon: improve.summonedAlly, basePokemon, mode: 'LETS_JOIN' };
+  if (improve?.hyperActive) {
+    if (improve.fusionActive && improve.fusionPokemon) {
+      return {
+        mode: 'HYPER',
+        basePokemon,
+        pokemon: {
+          ...improve.fusionPokemon,
+          level: improve.fusionPokemon.level + POKEMON_LEVEL_STEP,
+          name: `Hyper ${improve.fusionPokemon.name}`,
+          atk: Math.round(improve.fusionPokemon.atk * 1.5),
+          def: Math.round(improve.fusionPokemon.def * 1.5),
+          spd: Math.round(improve.fusionPokemon.spd * 1.2),
+          isMega: true,
+          isFusion: true,
+          isHyper: true,
+        },
+      };
+    }
+    if (improve.megaActive && basePokemon) {
+      const megaInfo = getMegaDisplayInfo(
+        basePokemon.speciesId,
+        basePokemon.name,
+        basePokemon.spritePath,
+        improve.megaForm
+      );
+      return {
+        mode: 'HYPER',
+        basePokemon,
+        pokemon: {
+          ...basePokemon,
+          level: basePokemon.level + POKEMON_LEVEL_STEP * 2,
+          name: `Hyper ${megaInfo.name}`,
+          spritePath: megaInfo.spritePath,
+          atk: Math.round(basePokemon.atk * 2.0),
+          def: Math.round(basePokemon.def * 2.0),
+          spd: Math.round(basePokemon.spd * 1.25),
+          isMega: true,
+          isFusion: true,
+          isHyper: true,
+        },
+      };
+    }
   }
   if (improve?.fusionActive && improve.fusionPokemon) {
     return { pokemon: improve.fusionPokemon, basePokemon, mode: 'FUSION' };
@@ -106,6 +142,7 @@ export function getEffectiveStagePokemon(
       basePokemon,
       pokemon: {
         ...basePokemon,
+        level: basePokemon.level + POKEMON_LEVEL_STEP,
         name: megaInfo.name,
         spritePath: megaInfo.spritePath,
         atk: Math.round(basePokemon.atk * 1.5),
@@ -127,7 +164,6 @@ export function sanitizeAndApplyRemoteImprove(
       ok: true;
       nextImprove: RemoteSideImproveState;
       improveLabel: string;
-      summonedLetsJoin: boolean;
     }
   | { ok: false; error: string } {
   const basePoke = team[activeIndex];
@@ -138,7 +174,7 @@ export function sanitizeAndApplyRemoteImprove(
   const { mode } = getEffectiveStagePokemon(team, activeIndex, improve);
 
   if (action.improveType === 'MEGA') {
-    if (mode !== 'NORMAL' || improve.megaActive) {
+    if (mode !== 'NORMAL' || improve.megaActive || improve.hyperActive) {
       return { ok: false, error: 'Mega Evolution hanya dapat diaktifkan pada kondisi normal.' };
     }
     if (!canMegaEvolve(basePoke.speciesId) || basePoke.level < MEGA_MIN_LEVEL) {
@@ -166,14 +202,13 @@ export function sanitizeAndApplyRemoteImprove(
         megaActive: true,
         megaForm: validForm,
       },
-      improveLabel: `${megaInfo.name} (+1.5× Kekuatan)`,
-      summonedLetsJoin: false,
+      improveLabel: `${megaInfo.name} (Lv.${basePoke.level + POKEMON_LEVEL_STEP} · 1.5× Kekuatan)`,
     };
   }
 
   if (action.improveType === 'FUSION') {
-    if (improve.fusionActive || improve.letsJoinActive) {
-      return { ok: false, error: 'Fusion sudah pernah digunakan atau sekutu sedang aktif.' };
+    if (improve.fusionActive || improve.hyperActive) {
+      return { ok: false, error: 'Fusion sudah aktif pada pertarungan ini.' };
     }
     const formId = action.fusionFormId as FusionFormId | undefined;
     const form = formId ? FUSION_FORMS[formId] : undefined;
@@ -182,8 +217,11 @@ export function sanitizeAndApplyRemoteImprove(
     }
     const raw = action.fusionPokemon;
     const clampedLevel = Math.max(
-      FUSION_MIN_LEVEL,
-      Math.min(80, Math.round(Number(raw?.level) || FUSION_MIN_LEVEL))
+      FUSION_MIN_LEVEL + POKEMON_LEVEL_STEP,
+      Math.min(
+        MAX_WILD_POKEMON_LEVEL,
+        Math.round(Number(raw?.level) || FUSION_MIN_LEVEL + POKEMON_LEVEL_STEP)
+      )
     );
     const maxHp = Math.max(90, Math.min(2200, Math.round(Number(raw?.maxHp) || 320)));
     const atk = Math.max(30, Math.min(1200, Math.round(Number(raw?.atk) || 140)));
@@ -225,59 +263,35 @@ export function sanitizeAndApplyRemoteImprove(
       },
       improveLabel:
         names.length >= 2
-          ? `Fusion ${form.name} (${names.join(' + ')})`
-          : `Fusion ${form.name}`,
-      summonedLetsJoin: false,
+          ? `Fusion ${form.name} Lv.${clampedLevel} (${names.join(' + ')})`
+          : `Fusion ${form.name} Lv.${clampedLevel}`,
     };
   }
 
-  if (action.improveType === 'LETS_JOIN') {
-    if (improve.letsJoinActive || improve.fusionActive) {
-      return { ok: false, error: "Let's Join hanya dapat dipanggil saat belum ada sekutu atau Fusion." };
+  if (action.improveType === 'HYPER') {
+    if (improve.hyperActive) {
+      return { ok: false, error: 'Mode Hyper sudah aktif pada pertarungan ini.' };
     }
-    if (basePoke.level < LETS_JOIN_MIN_LEVEL) {
+    const hasFusionStage = Boolean(improve.fusionActive && improve.fusionPokemon);
+    const hasMegaStage = Boolean(improve.megaActive);
+    if (!hasFusionStage && !hasMegaStage) {
       return {
         ok: false,
-        error: `Let's Join membutuhkan Pokémon aktif minimal Lv.${LETS_JOIN_MIN_LEVEL}.`,
+        error: 'Aktifkan Mega atau Fusion terlebih dahulu sebelum menggunakan Hyper dengan Cyanmax Berry.',
       };
     }
-    const summonSpeciesId = String(action.summonSpeciesId || '');
-    const candidates = getLetsJoinCandidates(basePoke.speciesId);
-    const allySp = POKEMON_SPECIES[summonSpeciesId];
-    if (!allySp || !candidates.includes(summonSpeciesId)) {
-      return { ok: false, error: "Pilihan sekutu Let's Join tidak valid." };
-    }
-    const turnCount = Math.max(1, Math.min(3, Math.round(Number(action.turnCount) || 1)));
-    const allyInst = createPokemonInstance(summonSpeciesId, 50);
-    const summonedAlly: PvpBattlePokemon = {
-      uid: allyInst.uid,
-      speciesId: allySp.id,
-      name: allySp.name,
-      types: allySp.types,
-      level: allyInst.level,
-      hp: allyInst.hp,
-      maxHp: allyInst.maxHp,
-      atk: allyInst.atk,
-      def: allyInst.def,
-      spd: allyInst.spd,
-      spritePath: allySp.spritePath,
-      moves: allySp.moves,
-      isDuoSummon: Boolean(allySp.isDuoSummon),
-    };
+
+    const stageLabel = hasFusionStage
+      ? `Hyper ${improve.fusionPokemon!.name} Lv.${improve.fusionPokemon!.level + POKEMON_LEVEL_STEP}`
+      : `Hyper ${getMegaDisplayInfo(basePoke.speciesId, basePoke.name, basePoke.spritePath, improve.megaForm).name} Lv.${basePoke.level + POKEMON_LEVEL_STEP * 2}`;
 
     return {
       ok: true,
       nextImprove: {
         ...improve,
-        megaActive: false,
-        megaForm: undefined,
-        letsJoinActive: true,
-        summonedAlly,
-        summonedFromName: basePoke.name,
-        letsJoinTurnsRemaining: turnCount,
+        hyperActive: true,
       },
-      improveLabel: `Let's Join! ${allySp.name} Lv.50 (${turnCount} turn)`,
-      summonedLetsJoin: true,
+      improveLabel: `${stageLabel} (Mega + Fusion · Cyanmax)`,
     };
   }
 
@@ -306,16 +320,15 @@ export function applyRemoteBerryHeal(
   let mutableTarget: PvpBattlePokemon | undefined;
   let displayName = '';
 
-  if (improve.letsJoinActive && improve.summonedAlly) {
-    mutableTarget = improve.summonedAlly;
-    displayName = improve.summonedAlly.name;
-  } else if (improve.fusionActive && improve.fusionPokemon) {
+  if (improve.fusionActive && improve.fusionPokemon) {
     mutableTarget = improve.fusionPokemon;
-    displayName = improve.fusionPokemon.name;
+    displayName = improve.hyperActive
+      ? `Hyper ${improve.fusionPokemon.name}`
+      : improve.fusionPokemon.name;
   } else {
     mutableTarget = team[activeIndex];
     if (mutableTarget) {
-      displayName = improve.megaActive
+      const baseDisplay = improve.megaActive
         ? getMegaDisplayInfo(
             mutableTarget.speciesId,
             mutableTarget.name,
@@ -323,6 +336,7 @@ export function applyRemoteBerryHeal(
             improve.megaForm
           ).name
         : mutableTarget.name;
+      displayName = improve.hyperActive ? `Hyper ${baseDisplay}` : baseDisplay;
     }
   }
 
@@ -351,31 +365,15 @@ export function applyDamageToStageTarget(
 ): {
   targetRemainingHp: number;
   fainted: boolean;
-  revertedFromMode?: 'FUSION' | 'LETS_JOIN';
+  revertedFromMode?: 'FUSION';
   revertedToName?: string;
 } {
-  if (improve.letsJoinActive && improve.summonedAlly) {
-    improve.summonedAlly.hp = Math.max(0, improve.summonedAlly.hp - damage);
-    const remHp = improve.summonedAlly.hp;
-    if (remHp <= 0) {
-      improve.letsJoinActive = false;
-      improve.summonedAlly = undefined;
-      improve.letsJoinTurnsRemaining = undefined;
-      return {
-        targetRemainingHp: 0,
-        fainted: true,
-        revertedFromMode: 'LETS_JOIN',
-        revertedToName: team[activeIndex]?.name,
-      };
-    }
-    return { targetRemainingHp: remHp, fainted: false };
-  }
-
   if (improve.fusionActive && improve.fusionPokemon) {
     improve.fusionPokemon.hp = Math.max(0, improve.fusionPokemon.hp - damage);
     const remHp = improve.fusionPokemon.hp;
     if (remHp <= 0) {
       improve.fusionPokemon = undefined;
+      improve.hyperActive = false;
       return {
         targetRemainingHp: 0,
         fainted: true,
@@ -395,25 +393,6 @@ export function applyDamageToStageTarget(
     targetRemainingHp: base.hp,
     fainted: base.hp <= 0,
   };
-}
-
-export function tickLetsJoinAfterTurn(
-  improve: RemoteSideImproveState,
-  summonedThisTurn: boolean
-): string | null {
-  if (summonedThisTurn || !improve.letsJoinActive || !improve.summonedAlly) {
-    return null;
-  }
-  const rem = (improve.letsJoinTurnsRemaining ?? 1) - 1;
-  if (rem <= 0) {
-    const allyName = improve.summonedAlly.name;
-    improve.letsJoinActive = false;
-    improve.summonedAlly = undefined;
-    improve.letsJoinTurnsRemaining = undefined;
-    return `${allyName} selesai bertugas!`;
-  }
-  improve.letsJoinTurnsRemaining = rem;
-  return null;
 }
 
 export function computePvpEffectiveness(

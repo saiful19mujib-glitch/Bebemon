@@ -1500,7 +1500,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     <canvas
       ref={canvasRef}
       onPointerDown={handleCanvasPointerDown}
-      className="block w-full h-full cursor-pointer touch-none select-none"
+      className="block w-full h-full cursor-pointer touch-none select-none bg-transparent outline-none border-none shadow-none"
     />
   );
 };

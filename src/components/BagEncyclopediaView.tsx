@@ -8,7 +8,6 @@ import {
   BERRIES,
   GAME_MINUTES_PER_REAL_SEC,
   getGiftCodeRewardRangeLabel,
-  LETS_JOIN_REQUIRED_BERRY,
   POKE_BALLS,
   POKEMON_LIST,
 } from '../data/gameData';
@@ -80,8 +79,8 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       const seasonLabel = b.preferredSeason
         ? `musim ${SEASON_LABEL_BY_ID[b.preferredSeason]}`
         : b.category === 'spesial'
-          ? "berry max spesial semua musim 5 hari let's join"
-          : 'semua musim alam';
+        ? 'berry max spesial semua musim 5 hari hyper cyanmax'
+        : 'semua musim alam';
       const forageText = (forageByBerry[b.id] || []).map((f) => f.areaLabel).join(' ');
       const haystack = `${b.name} bibit ${b.description} ${seasonLabel} ${forageText} poke market area 1a poke center area 1b`.toLowerCase();
       return haystack.includes(normalizedQuery);
@@ -92,27 +91,27 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
     () => [
       {
         id: 'improve_mega',
-        name: '1. Mega (Min. Lv. 75)',
-        cost: 'Gratis (1× per battle · Min. Lv. 75)',
+        name: '1. Mega (Min. Lv. 75 · +5 Level)',
+        cost: 'Gratis (+5 Level saat battle · Min. Lv. 75)',
         location: 'Khusus Mewtwo, Rayquaza, Groudon, & Kyogre',
         summary:
-          'Mengubah Pokémon minimal Lv. 75 ke wujud Mega selama pertarungan sehingga seluruh kekuatan (serangan & pertahanan) meningkat 1.5× lipat.',
+          'Mengubah Pokémon minimal Lv. 75 ke wujud Mega dengan level naik 1 tingkat (+5, mis. Lv. 80 → Lv. 85) dan seluruh kekuatan meningkat 1.5× lipat.',
       },
       {
         id: 'improve_fusion',
-        name: '2. Fusion (Min. Lv. 50)',
-        cost: 'Gratis (1× per battle · Semua bahan Min. Lv. 50)',
+        name: '2. Fusion (Min. Lv. 50 · +5 Level)',
+        cost: 'Gratis (+5 Level di atas bahan · Semua bahan Min. Lv. 50)',
         location: 'Gabungkan 2–5 Pokémon dari Tim atau Penyimpanan',
         summary:
-          'Semua bahan minimal Lv. 50. Resep: Pikachu + Origin Mew = Pikamew, Pikachu + Meowth = Pikamewth, Meowth + Origin Mew = Mewmeoth, Celebi + Victini + Manaphy = Macevi (1.6×).',
+          'Semua bahan minimal Lv. 50 dan level hasil naik 1 tingkat (+5 di atas bahan tertinggi, mis. Lv. 80 → Lv. 85). Resep: Pikamew, Pikamewth, Mewmeoth, Macevi, Arbzeewing, Starnix, Blachasaur.',
       },
       {
-        id: 'improve_join',
-        name: "3. Let's Join ! (Min. Lv. 35)",
-        cost: 'Biaya 4/7/10× Berry Max spesifik · Min. Lv. 35 · Sekutu Lv. 50',
-        location: 'Cyanmax (Mewtwo/Kyogre/Dialga) · Magenmax (Groudon/Ho-Oh/Palkia) · Yellowmax (Rayquaza/Double Pikachu/Double Meowth) · Blawhitemax (Lugia/Giratina)',
+        id: 'improve_hyper',
+        name: '3. Hyper (Mega + Fusion)',
+        cost: 'Biaya 1× Cyanmax Berry · Butuh Mega atau Fusion Aktif',
+        location: 'Aktifkan setelah Mega atau Fusion selama pertarungan',
         summary:
-          'Pokémon aktif minimal Lv. 35 membayar Berry Max spesifik (4× = 1 turn, 7× = 2 turn, 10× = 3 turn) untuk memanggil sekutu Lv. 50. Double Pikachu & Double Meowth tampil kembar dan menyerang 2× per giliran.',
+          'Menggabungkan kekuatan Fusion dan Mega memakai 1× Cyanmax Berry! Meningkatkan level +5 di atas Mega/Fusion (mis. Lv. 85 → Lv. 90) serta melipatgandakan daya tempur secara drastis.',
       },
     ],
     []
@@ -305,8 +304,6 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
             {filteredPokemon.map((sp) => {
               const area = AREAS[sp.habitatArea];
               const isCaught = gameState.caughtSpeciesIds.includes(sp.id);
-              const reqBerryId = LETS_JOIN_REQUIRED_BERRY[sp.id];
-              const reqBerry = reqBerryId ? BERRIES.find((b) => b.id === reqBerryId) : null;
 
               return (
                 <div
@@ -364,22 +361,6 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                         HP <strong>{sp.baseHp}</strong> · ATK <strong>{sp.baseAtk}</strong> · DEF{' '}
                         <strong>{sp.baseDef}</strong> · SPD <strong>{sp.baseSpd}</strong>
                       </span>
-                      {reqBerry && (
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#4A3728]">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={
-                              reqBerry.dualColor
-                                ? {
-                                    background: `linear-gradient(135deg, ${reqBerry.color} 50%, ${reqBerry.dualColor} 50%)`,
-                                    border: '1px solid #4A3728',
-                                  }
-                                : { backgroundColor: reqBerry.color }
-                            }
-                          />
-                          <span>Syarat Join: 4/7/10× {reqBerry.name} (Lv.50)</span>
-                        </span>
-                      )}
                     </div>
 
                     <div className="pt-1 border-t border-[#D9CCB4]/50">
@@ -466,7 +447,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         <section className="space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#4A3728]">
-              03. Daftar {BERRIES.length} Bibit &amp; Buah Berry (Kebun, Penyembuh &amp; Let&apos;s Join !)
+              03. Daftar {BERRIES.length} Bibit &amp; Buah Berry (Kebun, Penyembuh &amp; Hyper)
             </h3>
             <span className="text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
               Panen kebun = 2× buah ke Rumah · Siram = 2.0× · Berry Max = 5 hari semua musim
@@ -525,10 +506,18 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                       </div>
                       <span
                         className={`text-xs font-bold tabular-nums shrink-0 ${
-                          b.summonOnly || b.healAmount <= 0 ? 'text-[#D94E41]' : 'text-[#2F855A]'
+                          b.id === 'cyanmax'
+                            ? 'text-[#0891B2]'
+                            : b.summonOnly || b.healAmount <= 0
+                            ? 'text-[#D94E41]'
+                            : 'text-[#2F855A]'
                         }`}
                       >
-                        {b.summonOnly || b.healAmount <= 0 ? "Let's Join !" : `+{b.healAmount} HP`}
+                        {b.id === 'cyanmax'
+                          ? 'Syarat Hyper'
+                          : b.summonOnly || b.healAmount <= 0
+                          ? 'Berry Max'
+                          : `+${b.healAmount} HP`}
                       </span>
                     </div>
 

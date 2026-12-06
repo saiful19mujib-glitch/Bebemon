@@ -51,7 +51,7 @@ const COOP_FAINT_HOLD_DURATION_MS = 5000;
 
 type CoopMemberSnapshot = {
   pokemon: PvpBattlePokemon | null;
-  mode: 'LETS_JOIN' | 'FUSION' | 'MEGA' | 'NORMAL';
+  mode: 'HYPER' | 'FUSION' | 'MEGA' | 'NORMAL';
   improve: RemoteSideImproveState;
 };
 
@@ -452,7 +452,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                 isSelf: false,
                 isFainting: Boolean(faintHold?.partnerSnapshot),
               },
-            ].map(({ role, member, active, stageMode, improve, aliveCount, isSelf, isFainting }) => {
+            ].map(({ role, member, active, stageMode, aliveCount, isSelf, isFainting }) => {
               const hpPct = active
                 ? Math.max(0, Math.min(100, (active.hp / Math.max(1, active.maxHp)) * 100))
                 : 0;
@@ -472,43 +472,18 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                 >
                   {active && (
                     <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0 flex items-center justify-center">
-                      {active.isDuoSummon ? (
-                        <div
-                          className={`flex items-center -space-x-5 ${
-                            isFainting
-                              ? 'animate-pokemon-faint-5s'
-                              : active.hp <= 0
-                              ? 'opacity-35 grayscale'
-                              : ''
-                          }`}
-                        >
-                          <img
-                            src={active.spritePath}
-                            alt={`${active.name} 1`}
-                            referrerPolicy="no-referrer"
-                            className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow"
-                          />
-                          <img
-                            src={active.spritePath}
-                            alt={`${active.name} 2`}
-                            referrerPolicy="no-referrer"
-                            className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow"
-                          />
-                        </div>
-                      ) : (
-                        <img
-                          src={active.spritePath}
-                          alt={active.name}
-                          referrerPolicy="no-referrer"
-                          className={`w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow ${
-                            isFainting
-                              ? 'animate-pokemon-faint-5s'
-                              : active.hp <= 0
-                              ? 'opacity-35 grayscale'
-                              : ''
-                          }`}
-                        />
-                      )}
+                      <img
+                        src={active.spritePath}
+                        alt={active.name}
+                        referrerPolicy="no-referrer"
+                        className={`w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow ${
+                          isFainting
+                            ? 'animate-pokemon-faint-5s'
+                            : active.hp <= 0
+                            ? 'opacity-35 grayscale'
+                            : ''
+                        }`}
+                      />
                       {isFainting && (
                         <FaintingVisualCue
                           progress={faintProgress}
@@ -563,17 +538,17 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                           <div className="pt-0.5 flex flex-wrap gap-1">
                             {stageMode === 'MEGA' && (
                               <span className="px-1.5 py-0.5 rounded bg-[#D97706] text-white text-[10px] font-bold">
-                                MEGA 1.5×
+                                MEGA +5 LV · 1.5×
                               </span>
                             )}
                             {stageMode === 'FUSION' && (
                               <span className="px-1.5 py-0.5 rounded bg-[#7C3AED] text-white text-[10px] font-bold">
-                                FUSION
+                                FUSION +5 LV
                               </span>
                             )}
-                            {stageMode === 'LETS_JOIN' && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#2F855A] text-white text-[10px] font-bold tabular-nums">
-                                LET&apos;S JOIN · SISA {improve.letsJoinTurnsRemaining ?? 1} TURN
+                            {stageMode === 'HYPER' && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[10px] font-bold">
+                                HYPER · MEGA + FUSION
                               </span>
                             )}
                           </div>

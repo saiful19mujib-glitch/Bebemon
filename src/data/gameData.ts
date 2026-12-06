@@ -92,7 +92,9 @@ export const MAX_POKEMON_LEVEL = 80;
 export const MAX_WILD_POKEMON_LEVEL = 85;
 export const MEGA_MIN_LEVEL = 75;
 export const FUSION_MIN_LEVEL = 50;
-export const LETS_JOIN_MIN_LEVEL = 35;
+export const HYPER_BERRY_ID = 'cyanmax';
+export const HYPER_BERRY_COST = 1;
+export const HYPER_MAX_BATTLE_LEVEL = MAX_WILD_POKEMON_LEVEL + POKEMON_LEVEL_STEP;
 
 export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
   celebi: {
@@ -698,58 +700,6 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
       { id: 'cakar_logam_m', name: 'Cakar Baja', type: 'Baja', power: 76, accuracy: 95, description: 'Tebasan cakar logam mengilap.' },
     ],
   },
-  double_pikachu: {
-    id: 'double_pikachu',
-    dexNumber: 201,
-    name: 'Double Pikachu (2×)',
-    types: ['Listrik'],
-    spritePath: '/assets/aistudio/pikachu_759ceafd.png',
-    spriteSize: 54,
-    baseHp: 58,
-    baseAtk: 60,
-    baseDef: 48,
-    baseSpd: 95,
-    catchRate: 0,
-    baseExpYield: 120,
-    coinReward: 0,
-    habitatArea: 'area_0',
-    recommendedLevel: 50,
-    summonOnly: true,
-    isDuoSummon: true,
-    description: 'Dua Pikachu kembar lincah yang terpanggil bersamaan via Let\'s Join (Lv. 50) dan menyerang 2× per giliran.',
-    moves: [
-      { id: 'sengatan_cepat', name: 'Sengatan Kilat', type: 'Listrik', power: 58, accuracy: 100, description: 'Percikan listrik cepat dari kedua Pikachu.' },
-      { id: 'serangan_kilat_p', name: 'Serangan Cepat', type: 'Normal', power: 52, accuracy: 100, description: 'Terjangan kilat beruntun.' },
-      { id: 'ekor_besi', name: 'Ekor Besi', type: 'Baja', power: 72, accuracy: 92, description: 'Hantaman ekor ganda sekuat logam baja.' },
-      { id: 'petir_seratus', name: 'Petir 100.000 Volt', type: 'Listrik', power: 90, accuracy: 92, description: 'Pelepasan listrik tegangan tinggi beruntun.' },
-    ],
-  },
-  double_meowth: {
-    id: 'double_meowth',
-    dexNumber: 202,
-    name: 'Double Meowth (2×)',
-    types: ['Normal'],
-    spritePath: '/assets/aistudio/Mewth_893353ba.png',
-    spriteSize: 54,
-    baseHp: 62,
-    baseAtk: 56,
-    baseDef: 46,
-    baseSpd: 95,
-    catchRate: 0,
-    baseExpYield: 120,
-    coinReward: 0,
-    habitatArea: 'area_0',
-    recommendedLevel: 50,
-    summonOnly: true,
-    isDuoSummon: true,
-    description: 'Dua Meowth pemburu koin yang terpanggil bersamaan via Let\'s Join (Lv. 50) dan menyerang 2× per giliran.',
-    moves: [
-      { id: 'cakaran_kilat', name: 'Cakaran Cepat', type: 'Normal', power: 54, accuracy: 100, description: 'Sabetan cakar tajam ganda.' },
-      { id: 'hari_gajian', name: 'Hari Gajian', type: 'Normal', power: 68, accuracy: 98, description: 'Lemparan koin emas bertubi-tubi.' },
-      { id: 'gigitan_gelap', name: 'Gigitan Bayangan', type: 'Hantu', power: 72, accuracy: 95, description: 'Serangan bayangan ganda.' },
-      { id: 'cakar_logam_m', name: 'Cakar Baja', type: 'Baja', power: 76, accuracy: 95, description: 'Tebasan cakar logam kembar.' },
-    ],
-  },
   venusaur: {
     id: 'venusaur',
     dexNumber: 26,
@@ -1315,10 +1265,11 @@ export function createFusionPokemonInstance(
   const mult = baseCoef * 1.25 * (form.statMultiplier || 1.3);
 
   const maxHp = Math.max(90, Math.round(sumHp * mult));
+  const boostedLevel = clampWildPokemonLevel(maxLv + POKEMON_LEVEL_STEP);
   return {
     uid: `fusion_${form.id}_${Date.now()}`,
     speciesId: form.id,
-    level: clampPokemonLevel(maxLv),
+    level: boostedLevel,
     hp: maxHp,
     maxHp,
     atk: Math.round(sumAtk * mult),
@@ -1329,34 +1280,6 @@ export function createFusionPokemonInstance(
   };
 }
 
-const DEFAULT_LETS_JOIN_ROSTER = [
-  'lugia',
-  'ho_oh',
-  'rayquaza',
-  'kyogre',
-  'groudon',
-  'dialga',
-  'palkia',
-  'giratina',
-  'mewtwo',
-  'double_pikachu',
-  'double_meowth',
-];
-
-export const LETS_JOIN_REQUIRED_BERRY: Record<string, string> = {
-  kyogre: 'cyanmax',
-  dialga: 'cyanmax',
-  mewtwo: 'cyanmax',
-  ho_oh: 'magenmax',
-  palkia: 'magenmax',
-  groudon: 'magenmax',
-  rayquaza: 'yellowmax',
-  double_pikachu: 'yellowmax',
-  double_meowth: 'yellowmax',
-  lugia: 'blawhitemax',
-  giratina: 'blawhitemax',
-};
-
 export function consumeMaxBerries(
   bagBerries: Record<string, number>,
   berryId: string,
@@ -1366,10 +1289,6 @@ export function consumeMaxBerries(
     ...bagBerries,
     [berryId]: Math.max(0, (bagBerries[berryId] || 0) - count),
   };
-}
-
-export function getLetsJoinCandidates(speciesId: string): string[] {
-  return DEFAULT_LETS_JOIN_ROSTER.filter((id) => id !== speciesId);
 }
 
 export const BERRIES: BerryDef[] = [
@@ -1478,7 +1397,7 @@ export const BERRIES: BerryDef[] = [
     color: '#EA580C',
     description: 'Berry hangat penengah cuaca musim Salju (Dingin) yang memulihkan 300 HP.',
   },
-  // 4 Berry Max Spesial (Syarat Let's Join ! · Semua Musim · Tumbuh 5 Hari)
+  // 4 Berry Max Spesial (Cyanmax untuk Hyper · Semua Musim · Tumbuh 5 Hari)
   {
     id: 'cyanmax',
     name: 'Cyanmax Berry',
@@ -1491,7 +1410,7 @@ export const BERRIES: BerryDef[] = [
     summonOnly: true,
     color: '#06B6D4',
     description:
-      "Berry Max berkilau biru sian (tumbuh 5 hari, semua musim). Syarat Let's Join ! (4/7/10×) untuk memanggil Mewtwo, Kyogre, atau Dialga Lv. 50.",
+      'Berry Max berkilau biru sian (tumbuh 5 hari, semua musim). Syarat utama fitur Hyper untuk menggabungkan kekuatan Fusion dan Mega!',
   },
   {
     id: 'magenmax',
@@ -1505,7 +1424,7 @@ export const BERRIES: BerryDef[] = [
     summonOnly: true,
     color: '#D946EF',
     description:
-      "Berry Max energi magenta (tumbuh 5 hari, semua musim). Syarat Let's Join ! (4/7/10×) untuk memanggil Groudon, Ho-Oh, atau Palkia Lv. 50.",
+      'Berry Max energi magenta langka (tumbuh 5 hari, semua musim). Bernilai jual tinggi di Toko.',
   },
   {
     id: 'yellowmax',
@@ -1519,7 +1438,7 @@ export const BERRIES: BerryDef[] = [
     summonOnly: true,
     color: '#EAB308',
     description:
-      "Berry Max cahaya kuning emas (tumbuh 5 hari, semua musim). Syarat Let's Join ! (4/7/10×) untuk memanggil Rayquaza, Double Pikachu, atau Double Meowth Lv. 50.",
+      'Berry Max cahaya kuning emas langka (tumbuh 5 hari, semua musim). Bernilai jual tinggi di Toko.',
   },
   {
     id: 'blawhitemax',
@@ -1534,7 +1453,7 @@ export const BERRIES: BerryDef[] = [
     color: '#1E293B',
     dualColor: '#F8FAFC',
     description:
-      "Berry Max kontras hitam-putih (tumbuh 5 hari, semua musim). Syarat Let's Join ! (4/7/10×) untuk memanggil Lugia atau Giratina Lv. 50.",
+      'Berry Max kontras hitam-putih langka (tumbuh 5 hari, semua musim). Bernilai jual tinggi di Toko.',
   },
 ];
 

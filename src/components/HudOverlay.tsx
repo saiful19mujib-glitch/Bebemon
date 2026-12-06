@@ -158,7 +158,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          {/* Tombol Ikon Mode Smartphone (kiri) & Layar Penuh (kanan) di bawah HUD Nama */}
+          {/* Tombol Ikon Mode Smartphone di bawah HUD Nama */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -173,25 +173,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               }`}
             >
               <Smartphone className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              title={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
-              aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
-              aria-pressed={isFullscreen}
-              className={`w-10 h-10 rounded-xl border shadow-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                isFullscreen
-                  ? 'bg-[#4A3728] border-[#3A2B1F] text-[#FFFBEB]'
-                  : 'bg-[#F7F1E3]/95 border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
-              }`}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4" />
-              ) : (
-                <Maximize2 className="w-4 h-4" />
-              )}
             </button>
           </div>
 
@@ -282,14 +263,35 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* BARIS BAWAH HUD */}
       <div className="grid grid-cols-1 sm:grid-cols-3 items-end gap-3">
-        {/* POJOK KIRI BAWAH: Play Otomatis + Opsi Speed (0.5x, 1.0x, 2.0x) */}
-        <div className="pointer-events-auto justify-self-start bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-2 space-y-1.5">
+        {/* POJOK KIRI BAWAH: Tombol Fullscreen + Play Otomatis + Opsi Speed */}
+        <div className="pointer-events-auto justify-self-start flex flex-col items-start gap-2">
           <button
             type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onToggleAutoPlay();
-            }}
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+            aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+            aria-pressed={isFullscreen}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border shadow-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              isFullscreen
+                ? 'bg-[#4A3728] border-[#3A2B1F] text-[#FFFBEB]'
+                : 'bg-[#F7F1E3]/95 border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
+            }`}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <Maximize2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>{isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}</span>
+          </button>
+
+          <div className="bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-2 space-y-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onToggleAutoPlay();
+              }}
             className={`w-full inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               gameState.autoPlay
                 ? 'bg-[#2F855A] border-[#276749] text-white'
@@ -335,6 +337,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </button>
               );
             })}
+          </div>
           </div>
         </div>
 

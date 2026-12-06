@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BattleOverlay } from './components/BattleOverlay';
@@ -1429,7 +1430,7 @@ export default function App() {
         improve: {
           megaActive: false,
           fusionActive: false,
-          letsJoinActive: false,
+          hyperActive: false,
         },
         pendingAction: null,
         logMessage: isUncatchable
@@ -2535,6 +2536,31 @@ export default function App() {
           }
           onCloseEnded={() => setCoopBattle(null)}
         />
+      )}
+
+      {/* Tombol Fullscreen Pojok Kiri Bawah (Hadir sejak buka game di semua layar non-HUD) */}
+      {!(screen === 'PLAYING' && !battle && !pvpBattle && !coopBattle) && (
+        <button
+          type="button"
+          onClick={() => void handleToggleFullscreen()}
+          title={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+          aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+          aria-pressed={isFullscreen}
+          className={`fixed left-3 bottom-3 sm:left-4 sm:bottom-4 z-[60] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border shadow-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            isFullscreen
+              ? 'bg-[#4A3728] border-[#3A2B1F] text-[#FFFBEB]'
+              : 'bg-[#F7F1E3]/95 border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
+          }`}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <Maximize2 className="w-4 h-4 shrink-0" />
+          )}
+          <span className="hidden sm:inline">
+            {isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+          </span>
+        </button>
       )}
     </div>
   );

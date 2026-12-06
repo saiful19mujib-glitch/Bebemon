@@ -24,7 +24,6 @@ import {
   getEffectiveStagePokemon,
   resetImproveOnSwitch,
   sanitizeAndApplyRemoteImprove,
-  tickLetsJoinAfterTurn,
 } from './src/shared/pvpRules';
 import {
   TOURNAMENT_BOT_COUNT,
@@ -475,8 +474,7 @@ function resolvePvpTurn(room: PvpRoom) {
     }
   }
 
-  // 2. Resolve Improve actions (Mega, Fusion, Let's Join)
-  const summonedThisTurnByUid = new Set<string>();
+  // 2. Resolve Improve actions (Mega, Fusion, Hyper)
   for (const side of room.sides) {
     if (side.pendingAction?.kind === 'IMPROVE') {
       const res = sanitizeAndApplyRemoteImprove(
@@ -487,9 +485,6 @@ function resolvePvpTurn(room: PvpRoom) {
       );
       if (res.ok) {
         side.improve = res.nextImprove;
-        if (res.summonedLetsJoin) {
-          summonedThisTurnByUid.add(side.uid);
-        }
         events.push({
           actorUid: side.uid,
           actorName: side.displayName,
@@ -549,53 +544,41 @@ function resolvePvpTurn(room: PvpRoom) {
     if (!atkPoke || atkPoke.hp <= 0) continue;
 
     const move = atkPoke.moves[act.moveIndex] || atkPoke.moves[0];
-    const strikes = atkPoke.isDuoSummon ? 2 : 1;
+    const defPoke = getEffectiveStagePokemon(
+      act.opp.team,
+      act.opp.activeIndex,
+      act.opp.improve
+    ).pokemon;
+    if (!defPoke || defPoke.hp <= 0) continue;
 
-    for (let s = 0; s < strikes; s++) {
-      const defPoke = getEffectiveStagePokemon(
-        act.opp.team,
-        act.opp.activeIndex,
-        act.opp.improve
-      ).pokemon;
-      if (!defPoke || defPoke.hp <= 0) break;
+    const { damage, effectivenessLabel } = computePvpDamage(atkPoke, move, defPoke);
+    const dmgRes = applyDamageToStageTarget(
+      act.opp.team,
+      act.opp.activeIndex,
+      act.opp.improve,
+      damage
+    );
 
-      const { damage, effectivenessLabel } = computePvpDamage(atkPoke, move, defPoke);
-      const dmgRes = applyDamageToStageTarget(
-        act.opp.team,
-        act.opp.activeIndex,
-        act.opp.improve,
-        damage
-      );
+    events.push({
+      actorUid: act.side.uid,
+      actorName: act.side.displayName,
+      kind: 'ATTACK',
+      moveName: move.name,
+      damage,
+      effectivenessLabel,
+      targetUid: act.opp.uid,
+      targetRemainingHp: dmgRes.targetRemainingHp,
+      fainted: dmgRes.fainted,
+    });
 
+    if (dmgRes.revertedToName) {
       events.push({
-        actorUid: act.side.uid,
-        actorName: act.side.displayName,
-        kind: 'ATTACK',
-        moveName: strikes > 1 ? `${move.name} (${s + 1}/2)` : move.name,
-        damage,
-        effectivenessLabel,
-        targetUid: act.opp.uid,
-        targetRemainingHp: dmgRes.targetRemainingHp,
-        fainted: dmgRes.fainted,
+        actorUid: act.opp.uid,
+        actorName: act.opp.displayName,
+        kind: 'SWITCH',
+        switchedToName: dmgRes.revertedToName,
       });
-
-      if (dmgRes.revertedToName) {
-        events.push({
-          actorUid: act.opp.uid,
-          actorName: act.opp.displayName,
-          kind: 'SWITCH',
-          switchedToName: dmgRes.revertedToName,
-        });
-      }
-
-      if (dmgRes.fainted) break;
     }
-  }
-
-  const expiryNotices: string[] = [];
-  for (const side of room.sides) {
-    const note = tickLetsJoinAfterTurn(side.improve, summonedThisTurnByUid.has(side.uid));
-    if (note) expiryNotices.push(note);
   }
 
   room.events = events;
@@ -638,8 +621,7 @@ function resolvePvpTurn(room: PvpRoom) {
   room.turnNumber += 1;
   room.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
   const eventLog = events.map(formatPvpTurnEvent).join(' ');
-  const extraLog = expiryNotices.length > 0 ? ` ${expiryNotices.join(' ')}` : '';
-  room.logMessage = (eventLog + extraLog).trim() || `Giliran ${room.turnNumber} dimulai!`;
+  room.logMessage = eventLog.trim() || `Giliran ${room.turnNumber} dimulai!`;
 
   emitRoomState(room);
 }
@@ -902,8 +884,7 @@ function resolveCoopTurn(room: CoopRoom) {
     }
   }
 
-  // 4b. Eksekusi Improve (Mega, Fusion, Let's Join)
-  const summonedThisTurnByUid = new Set<string>();
+  // 4b. Eksekusi Improve (Mega, Fusion, Hyper)
   for (const m of room.members) {
     if (m.pendingAction?.kind === 'IMPROVE') {
       const res = sanitizeAndApplyRemoteImprove(
@@ -914,9 +895,6 @@ function resolveCoopTurn(room: CoopRoom) {
       );
       if (res.ok) {
         m.improve = res.nextImprove;
-        if (res.summonedLetsJoin) {
-          summonedThisTurnByUid.add(m.uid);
-        }
         events.push({
           actorLabel: m.displayName,
           actorSide: 'PLAYER',
@@ -1073,40 +1051,34 @@ function resolveCoopTurn(room: CoopRoom) {
       if (!atkPoke || atkPoke.hp <= 0) continue;
 
       const move = atkPoke.moves[act.moveIndex] || atkPoke.moves[0];
-      const strikes = atkPoke.isDuoSummon ? 2 : 1;
-
-      for (let s = 0; s < strikes; s++) {
-        let target = room.enemies[act.targetEnemyIndex];
-        if (!target || target.status !== 'ACTIVE' || target.hp <= 0) {
-          const fallback = room.enemies.find((e) => e.status === 'ACTIVE' && e.hp > 0);
-          if (!fallback) break;
-          target = fallback;
-        }
-
-        const { damage, effectivenessLabel } = computePvpDamage(
-          atkPoke,
-          move,
-          toWildAsPvpPokemon(target)
-        );
-        target.hp = Math.max(0, target.hp - damage);
-        if (target.hp <= 0) {
-          target.status = 'FAINTED';
-        }
-
-        events.push({
-          actorLabel: `${act.member.displayName} (${atkPoke.name})`,
-          actorSide: 'PLAYER',
-          kind: 'ATTACK',
-          moveName: strikes > 1 ? `${move.name} (${s + 1}/2)` : move.name,
-          damage,
-          effectivenessLabel,
-          targetLabel: `${target.name} #${target.slotIndex + 1}`,
-          targetRemainingHp: target.hp,
-          fainted: target.hp <= 0,
-        });
-
-        if (target.hp <= 0) break;
+      let target = room.enemies[act.targetEnemyIndex];
+      if (!target || target.status !== 'ACTIVE' || target.hp <= 0) {
+        const fallback = room.enemies.find((e) => e.status === 'ACTIVE' && e.hp > 0);
+        if (!fallback) continue;
+        target = fallback;
       }
+
+      const { damage, effectivenessLabel } = computePvpDamage(
+        atkPoke,
+        move,
+        toWildAsPvpPokemon(target)
+      );
+      target.hp = Math.max(0, target.hp - damage);
+      if (target.hp <= 0) {
+        target.status = 'FAINTED';
+      }
+
+      events.push({
+        actorLabel: `${act.member.displayName} (${atkPoke.name})`,
+        actorSide: 'PLAYER',
+        kind: 'ATTACK',
+        moveName: move.name,
+        damage,
+        effectivenessLabel,
+        targetLabel: `${target.name} #${target.slotIndex + 1}`,
+        targetRemainingHp: target.hp,
+        fainted: target.hp <= 0,
+      });
     } else {
       const enemy = act.enemy;
       if (enemy.status !== 'ACTIVE' || enemy.hp <= 0) continue;
@@ -1159,12 +1131,6 @@ function resolveCoopTurn(room: CoopRoom) {
         });
       }
     }
-  }
-
-  const expiryNotices: string[] = [];
-  for (const m of room.members) {
-    const note = tickLetsJoinAfterTurn(m.improve, summonedThisTurnByUid.has(m.uid));
-    if (note) expiryNotices.push(note);
   }
 
   room.events = events;
@@ -1220,8 +1186,7 @@ function resolveCoopTurn(room: CoopRoom) {
       return `${ev.actorLabel} memakai ${ev.moveName} ke ${ev.targetLabel} (-${ev.damage} HP${ev.effectivenessLabel ? `, ${ev.effectivenessLabel}` : ''}).`;
     })
     .join(' ');
-  const extraLog = expiryNotices.length > 0 ? ` ${expiryNotices.join(' ')}` : '';
-  room.logMessage = (eventLog + extraLog).trim() || `Giliran ${room.turnNumber} dimulai!`;
+  room.logMessage = eventLog.trim() || `Giliran ${room.turnNumber} dimulai!`;
 
   emitCoopRoomState(room);
 }
@@ -1773,7 +1738,6 @@ async function startServer() {
 
     // 2. Aksi normal pada putaran tempur 1..15
     let playerMoveIndex: number | null = null;
-    let summonedLetsJoinThisTurn = false;
 
     if (action.kind === 'SWITCH') {
       const idx = Number(action.targetIndex);
@@ -1802,7 +1766,6 @@ async function startServer() {
         return;
       }
       room.playerImprove = impRes.nextImprove;
-      summonedLetsJoinThisTurn = impRes.summonedLetsJoin;
       events.push({
         actorUid: room.participantId,
         actorName: room.displayName,
@@ -1876,24 +1839,19 @@ async function startServer() {
 
       if (actor.side === 'PLAYER' && playerMoveIndex !== null) {
         const move = pPoke.moves[playerMoveIndex] || pPoke.moves[0];
-        const strikes = pPoke.isDuoSummon ? 2 : 1;
-        for (let s = 0; s < strikes; s++) {
-          if (aPoke.hp <= 0) break;
-          const { damage, effectivenessLabel } = computePvpDamage(pPoke, move, aPoke);
-          aPoke.hp = Math.max(0, aPoke.hp - damage);
-          events.push({
-            actorUid: room.participantId,
-            actorName: room.displayName,
-            kind: 'ATTACK',
-            moveName: strikes > 1 ? `${move.name} (${s + 1}/2)` : move.name,
-            damage,
-            effectivenessLabel,
-            targetUid: 'tournament_ai_opponent',
-            targetRemainingHp: aPoke.hp,
-            fainted: aPoke.hp <= 0,
-          });
-          if (aPoke.hp <= 0) break;
-        }
+        const { damage, effectivenessLabel } = computePvpDamage(pPoke, move, aPoke);
+        aPoke.hp = Math.max(0, aPoke.hp - damage);
+        events.push({
+          actorUid: room.participantId,
+          actorName: room.displayName,
+          kind: 'ATTACK',
+          moveName: move.name,
+          damage,
+          effectivenessLabel,
+          targetUid: 'tournament_ai_opponent',
+          targetRemainingHp: aPoke.hp,
+          fainted: aPoke.hp <= 0,
+        });
       } else if (actor.side === 'AI') {
         const move = aPoke.moves[aiMoveIndex] || aPoke.moves[0];
         const { damage, effectivenessLabel } = computePvpDamage(aPoke, move, pPoke);
@@ -1924,8 +1882,6 @@ async function startServer() {
         }
       }
     }
-
-    const expiryNote = tickLetsJoinAfterTurn(room.playerImprove, summonedLetsJoinThisTurn);
 
     room.events = events;
 
@@ -1974,9 +1930,8 @@ async function startServer() {
       (getEffectiveStagePokemon(room.playerTeam, room.playerActiveIndex, room.playerImprove).pokemon
         ?.hp ?? 0) <= 0;
     const eventLog = events.map(formatPvpTurnEvent).join(' ');
-    const extraLog = expiryNote ? ` ${expiryNote}` : '';
     room.logMessage =
-      (eventLog + extraLog).trim() || `Putaran ${room.turnNumber}/${TOURNAMENT_MAX_TURNS} dimulai!`;
+      eventLog.trim() || `Putaran ${room.turnNumber}/${TOURNAMENT_MAX_TURNS} dimulai!`;
 
     res.json({ battleState: toTournamentPvpState(room) });
   });

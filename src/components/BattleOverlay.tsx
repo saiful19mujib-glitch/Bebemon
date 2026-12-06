@@ -16,16 +16,15 @@ import {
   FUSION_FORM_LIST,
   FUSION_FORMS,
   FUSION_MIN_LEVEL,
-  LETS_JOIN_MIN_LEVEL,
-  LETS_JOIN_REQUIRED_BERRY,
+  HYPER_BERRY_COST,
+  HYPER_BERRY_ID,
   MAX_POKEMON_LEVEL,
   MEGA_MIN_LEVEL,
   POKE_BALLS,
+  POKEMON_LEVEL_STEP,
   POKEMON_SPECIES,
   canMegaEvolve,
   createFusionPokemonInstance,
-  createPokemonInstance,
-  getLetsJoinCandidates,
   getTypeBadgeColor,
   matchFusionRecipes,
 } from '../data/gameData';
@@ -81,7 +80,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   onFinishBattle,
 }) => {
   const [subMenu, setSubMenu] = useState<'MOVES' | 'IMPROVE' | 'BAG' | 'SWITCH'>('MOVES');
-  const [improveView, setImproveView] = useState<'OVERVIEW' | 'FUSION' | 'LETS_JOIN' | 'MEGA_CHOICE'>('OVERVIEW');
+  const [improveView, setImproveView] = useState<'OVERVIEW' | 'FUSION' | 'MEGA_CHOICE'>('OVERVIEW');
   const [selectedFusionUids, setSelectedFusionUids] = useState<string[]>([]);
   const [chosenFusionFormId, setChosenFusionFormId] = useState<FusionFormId | null>(null);
   const [animProgress, setAnimProgress] = useState(0); // 0..1 sepanjang fase aktif
@@ -96,9 +95,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     Boolean(enemySp?.uncatchable) ||
     (enemySp ? enemySp.catchRate <= 0 : false);
 
-  const stageMode: 'LETS_JOIN' | 'FUSION' | 'MEGA' | 'NORMAL' =
-    battle.improve.letsJoinActive && battle.improve.summonedAlly
-      ? 'LETS_JOIN'
+  const stageMode: 'HYPER' | 'FUSION' | 'MEGA' | 'NORMAL' =
+    battle.improve.hyperActive
+      ? 'HYPER'
       : battle.improve.fusionActive && battle.improve.fusionPokemon && battle.improve.fusionFormId
       ? 'FUSION'
       : battle.improve.megaActive
@@ -106,71 +105,81 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
       : 'NORMAL';
 
   const stagePlayerPoke: PokemonInstance =
-    stageMode === 'LETS_JOIN' && battle.improve.summonedAlly
-      ? battle.improve.summonedAlly
-      : stageMode === 'FUSION' && battle.improve.fusionPokemon
+    battle.improve.hyperActive
+      ? battle.improve.fusionActive && battle.improve.fusionPokemon
+        ? {
+            ...battle.improve.fusionPokemon,
+            level: battle.improve.fusionPokemon.level + POKEMON_LEVEL_STEP,
+          }
+        : {
+            ...playerPoke,
+            level: playerPoke.level + POKEMON_LEVEL_STEP * 2,
+          }
+      : battle.improve.fusionActive && battle.improve.fusionPokemon
       ? battle.improve.fusionPokemon
+      : battle.improve.megaActive
+      ? {
+          ...playerPoke,
+          level: playerPoke.level + POKEMON_LEVEL_STEP,
+        }
       : playerPoke;
+
+  const megaDisplayInfo = {
+    name:
+      playerPoke.speciesId === 'mewtwo'
+        ? battle.improve.megaForm === 'x'
+          ? 'Mega Mewtwo X'
+          : 'Mega Mewtwo Y'
+        : playerPoke.speciesId === 'groudon'
+        ? 'Primal Groudon'
+        : playerPoke.speciesId === 'kyogre'
+        ? 'Primal Kyogre'
+        : playerPoke.speciesId === 'rayquaza'
+        ? 'Mega Rayquaza'
+        : `Mega ${playerSp.name}`,
+    spritePath:
+      playerPoke.speciesId === 'mewtwo'
+        ? battle.improve.megaForm === 'x'
+          ? '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png'
+          : '/assets/aistudio/mega_mewtwo_y_152e53b1.png'
+        : playerPoke.speciesId === 'groudon'
+        ? '/assets/aistudio/primal_groudan_6158dd74.png'
+        : playerPoke.speciesId === 'kyogre'
+        ? '/assets/aistudio/primal_kyogre_9f1b6e66.png'
+        : playerPoke.speciesId === 'rayquaza'
+        ? '/assets/aistudio/mega_rayquaza_2cf3cf60.png'
+        : playerSp.spritePath,
+  };
 
   const stagePlayerDisplay: {
     name: string;
     types: typeof playerSp.types;
     spritePath: string;
     moves: typeof playerSp.moves;
-    isDuo?: boolean;
   } =
-    stageMode === 'LETS_JOIN' && battle.improve.summonedAlly
+    battle.improve.fusionActive && battle.improve.fusionFormId
       ? {
-          name: POKEMON_SPECIES[battle.improve.summonedAlly.speciesId].name,
-          types: POKEMON_SPECIES[battle.improve.summonedAlly.speciesId].types,
-          spritePath: POKEMON_SPECIES[battle.improve.summonedAlly.speciesId].spritePath,
-          moves: POKEMON_SPECIES[battle.improve.summonedAlly.speciesId].moves,
-          isDuo: Boolean(POKEMON_SPECIES[battle.improve.summonedAlly.speciesId].isDuoSummon),
-        }
-      : stageMode === 'FUSION' && battle.improve.fusionFormId
-      ? {
-          name: FUSION_FORMS[battle.improve.fusionFormId].name,
+          name: battle.improve.hyperActive
+            ? `Hyper ${FUSION_FORMS[battle.improve.fusionFormId].name}`
+            : FUSION_FORMS[battle.improve.fusionFormId].name,
           types: FUSION_FORMS[battle.improve.fusionFormId].types,
           spritePath: FUSION_FORMS[battle.improve.fusionFormId].spritePath,
           moves: FUSION_FORMS[battle.improve.fusionFormId].moves,
-          isDuo: false,
         }
-      : battle.improve.megaActive
+      : battle.improve.megaActive || battle.improve.hyperActive
       ? {
-          name:
-            playerPoke.speciesId === 'mewtwo'
-              ? battle.improve.megaForm === 'x'
-                ? 'Mega Mewtwo X'
-                : 'Mega Mewtwo Y'
-              : playerPoke.speciesId === 'groudon'
-              ? 'Primal Groudon'
-              : playerPoke.speciesId === 'kyogre'
-              ? 'Primal Kyogre'
-              : playerPoke.speciesId === 'rayquaza'
-              ? 'Mega Rayquaza'
-              : `Mega ${playerSp.name}`,
+          name: battle.improve.hyperActive
+            ? `Hyper ${megaDisplayInfo.name}`
+            : megaDisplayInfo.name,
           types: playerSp.types,
-          spritePath:
-            playerPoke.speciesId === 'mewtwo'
-              ? battle.improve.megaForm === 'x'
-                ? '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png'
-                : '/assets/aistudio/mega_mewtwo_y_152e53b1.png'
-              : playerPoke.speciesId === 'groudon'
-              ? '/assets/aistudio/primal_groudan_6158dd74.png'
-              : playerPoke.speciesId === 'kyogre'
-              ? '/assets/aistudio/primal_kyogre_9f1b6e66.png'
-              : playerPoke.speciesId === 'rayquaza'
-              ? '/assets/aistudio/mega_rayquaza_2cf3cf60.png'
-              : playerSp.spritePath,
+          spritePath: megaDisplayInfo.spritePath,
           moves: playerSp.moves,
-          isDuo: false,
         }
       : {
           name: playerSp.name,
           types: playerSp.types,
           spritePath: playerSp.spritePath,
           moves: playerSp.moves,
-          isDuo: false,
         };
 
   const battleRef = useRef(battle);
@@ -222,7 +231,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         }
       }
 
-      // Suara progresif 5 detik untuk Improve Anim (Mega, Fusion, Let's Join)
+      // Suara progresif 5 detik untuk Improve Anim (Mega, Fusion, Hyper)
       if (b.phase === 'IMPROVE_ANIM' && b.pendingAction?.kind === 'IMPROVE') {
         if (elapsed >= 0 && wobblePlayedRef.current < 1) {
           wobblePlayedRef.current = 1;
@@ -239,8 +248,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             soundEngine.playMegaTransform();
           } else if (b.pendingAction.improveType === 'FUSION') {
             soundEngine.playFusionConverge();
-          } else if (b.pendingAction.improveType === 'LETS_JOIN') {
-            soundEngine.playLetsJoinPortal();
+          } else if (b.pendingAction.improveType === 'HYPER') {
+            soundEngine.playHyperBurst();
           }
         }
       }
@@ -269,111 +278,21 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 },
                 logMessage: `HP ${enemySp.name} = 0! ${enemySp.name} pingsan...`,
               });
-            } else if ((act.remainingStrikes || 0) > 0) {
-              // Pukulan ke-2 otomatis untuk unit Duo (Double Pikachu / Double Meowth)
-              const { damage: dmg2, effectivenessLabel: effLabel2 } = calculateMoveDamage(
-                stagePlayerPokeRef.current,
-                nextEnemy,
-                act.move,
-                b.improve,
-                'player'
-              );
-              const nextEnemyHp2 = Math.max(0, nextEnemy.hp - dmg2);
-              soundEngine.playAttack(act.move.power);
-              onUpdateBattle({
-                ...b,
-                enemy: nextEnemy,
-                phase: 'DAMAGE_ANIM',
-                phaseStartedAt: performance.now(),
-                phaseDurationMs: BATTLE_DAMAGE_DURATION_MS,
-                turnOwner: 'player',
-                floatingDamage: {
-                  id: Date.now() + 1,
-                  target: 'enemy',
-                  amount: dmg2,
-                  label: effLabel2 ? `Serangan 2 · ${effLabel2}` : 'Serangan 2!',
-                },
-                pendingAction: {
-                  kind: 'ATTACK',
-                  attacker: 'player',
-                  move: act.move,
-                  damage: dmg2,
-                  effectivenessLabel: effLabel2,
-                  targetPrevHp: nextEnemy.hp,
-                  targetNextHp: nextEnemyHp2,
-                  nextTurnAfterAnim: nextEnemyHp2 <= 0 ? 'end_win' : 'enemy_counter',
-                  remainingStrikes: (act.remainingStrikes || 1) - 1,
-                  strikeIndex: (act.strikeIndex || 1) + 1,
-                },
-                logMessage: `${stagePlayerNameRef.current} serangan ke-2 dengan ${act.move.name}! ${effLabel2}`.trim(),
-              });
             } else {
               // Giliran lawan membalas!
               triggerEnemyAttack(nextEnemy, stagePlayerPokeRef.current, b);
             }
           } else {
             // Serangan lawan selesai
-            if (b.improve.letsJoinActive && b.improve.summonedAlly) {
-              const allySp = POKEMON_SPECIES[b.improve.summonedAlly.speciesId];
-              const remainingTurns = (b.improve.letsJoinTurnsRemaining || 1) - 1;
-              if (act.targetNextHp <= 0) {
-                soundEngine.playFaint();
-                onUpdateBattle({
-                  ...b,
-                  improve: {
-                    ...b.improve,
-                    summonedAlly: { ...b.improve.summonedAlly, hp: 0 },
-                  },
-                  phase: 'FAINT_ANIM',
-                  phaseStartedAt: performance.now(),
-                  phaseDurationMs: BATTLE_FAINT_DURATION_MS,
-                  floatingDamage: null,
-                  pendingAction: {
-                    kind: 'FAINT',
-                    faintTarget: 'player',
-                    afterFaint: 'revert_lets_join',
-                    faintedName: `${allySp.name} Lv.50`,
-                  },
-                  logMessage: `HP ${allySp.name} Lv.50 = 0! ${allySp.name} pingsan...`,
-                });
-              } else if (remainingTurns <= 0) {
-                onUpdateBattle({
-                  ...b,
-                  improve: {
-                    ...b.improve,
-                    letsJoinActive: false,
-                    summonedAlly: undefined,
-                    letsJoinTurnsRemaining: undefined,
-                  },
-                  phase: 'PLAYER_CHOICE',
-                  phaseStartedAt: performance.now(),
-                  phaseDurationMs: 0,
-                  floatingDamage: null,
-                  pendingAction: null,
-                  logMessage: `${allySp.name} Lv.50 menyelesaikan masa tugas Let's Join dan kembali ke portal! ${playerSpNameRef.current} kembali ke arena.`,
-                });
-              } else {
-                onUpdateBattle({
-                  ...b,
-                  improve: {
-                    ...b.improve,
-                    summonedAlly: { ...b.improve.summonedAlly, hp: act.targetNextHp },
-                    letsJoinTurnsRemaining: remainingTurns,
-                  },
-                  phase: 'PLAYER_CHOICE',
-                  phaseStartedAt: performance.now(),
-                  phaseDurationMs: 0,
-                  floatingDamage: null,
-                  pendingAction: null,
-                  logMessage: `Giliran ${allySp.name} Lv.50! Sisa durasi: ${remainingTurns} turn.`,
-                });
-              }
-            } else if (
+            if (
               b.improve.fusionActive &&
               b.improve.fusionPokemon &&
               b.improve.fusionFormId
             ) {
               const fusionSp = FUSION_FORMS[b.improve.fusionFormId];
+              const displayFusionName = b.improve.hyperActive
+                ? `Hyper ${fusionSp.name}`
+                : fusionSp.name;
               if (act.targetNextHp <= 0) {
                 soundEngine.playFaint();
                 onUpdateBattle({
@@ -390,9 +309,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     kind: 'FAINT',
                     faintTarget: 'player',
                     afterFaint: 'revert_fusion',
-                    faintedName: fusionSp.name,
+                    faintedName: displayFusionName,
                   },
-                  logMessage: `HP ${fusionSp.name} = 0! Wujud Fusion tumbang...`,
+                  logMessage: `HP ${displayFusionName} = 0! Wujud Fusion tumbang...`,
                 });
               } else {
                 onUpdateBattle({
@@ -406,7 +325,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   phaseDurationMs: 0,
                   floatingDamage: null,
                   pendingAction: null,
-                  logMessage: `Giliran ${fusionSp.name}! Pilih tindakan selanjutnya.`,
+                  logMessage: `Giliran ${displayFusionName}! Pilih tindakan selanjutnya.`,
                 });
               }
             } else {
@@ -463,28 +382,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               },
               logMessage: `Menang! ${enemySp.name} dikalahkan (+${expGain} EXP, +${coinGain} Koin).`,
             });
-          } else if (act.afterFaint === 'revert_lets_join') {
-            onUpdateBattle({
-              ...b,
-              improve: {
-                ...b.improve,
-                letsJoinActive: false,
-                summonedAlly: undefined,
-                letsJoinTurnsRemaining: undefined,
-              },
-              phase: 'PLAYER_CHOICE',
-              phaseStartedAt: performance.now(),
-              phaseDurationMs: 0,
-              floatingDamage: null,
-              pendingAction: null,
-              logMessage: `${act.faintedName} pingsan dan kembali ke portal! ${playerSpNameRef.current} kembali ke arena.`,
-            });
           } else if (act.afterFaint === 'revert_fusion') {
             onUpdateBattle({
               ...b,
               improve: {
                 ...b.improve,
                 fusionPokemon: undefined,
+                hyperActive: false,
               },
               phase: 'PLAYER_CHOICE',
               phaseStartedAt: performance.now(),
@@ -504,6 +408,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 improve: {
                   ...b.improve,
                   megaActive: false,
+                  hyperActive: false,
                 },
                 phase: 'PLAYER_CHOICE',
                 phaseStartedAt: performance.now(),
@@ -570,15 +475,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           });
         } else if (b.phase === 'ITEM_ANIM' && b.pendingAction?.kind === 'USE_BERRY') {
           const act = b.pendingAction;
-          if (stageMode === 'LETS_JOIN' && b.improve.summonedAlly) {
-            onConsumeBerryOnly(act.berryId);
-            const updatedAlly = { ...b.improve.summonedAlly, hp: act.targetNextHp };
-            triggerEnemyAttack(b.enemy, updatedAlly, {
-              ...b,
-              improve: { ...b.improve, summonedAlly: updatedAlly },
-              logMessage: `${stagePlayerDisplay.name} memakan ${act.berryName}! Pemulihan +${act.healAmount} HP berhasil.`,
-            });
-          } else if (stageMode === 'FUSION' && b.improve.fusionPokemon) {
+          if (b.improve.fusionActive && b.improve.fusionPokemon) {
             onConsumeBerryOnly(act.berryId);
             const updatedFusion = { ...b.improve.fusionPokemon, hp: act.targetNextHp };
             triggerEnemyAttack(b.enemy, updatedFusion, {
@@ -658,7 +555,6 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
   const handlePlayerMove = (move: MoveDef) => {
     if (battle.phase !== 'PLAYER_CHOICE') return;
-    const isDuo = Boolean(stagePlayerDisplay.isDuo);
     const { damage, effectivenessLabel } = calculateMoveDamage(
       stagePlayerPoke,
       battle.enemy,
@@ -668,12 +564,6 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     );
     const nextEnemyHp = Math.max(0, battle.enemy.hp - damage);
     soundEngine.playAttack(move.power);
-
-    const floatLabel = isDuo
-      ? effectivenessLabel
-        ? `Serangan 1 · ${effectivenessLabel}`
-        : 'Serangan 1!'
-      : effectivenessLabel;
 
     onUpdateBattle({
       ...battle,
@@ -685,7 +575,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         id: Date.now(),
         target: 'enemy',
         amount: damage,
-        label: floatLabel,
+        label: effectivenessLabel,
       },
       pendingAction: {
         kind: 'ATTACK',
@@ -696,12 +586,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         targetPrevHp: battle.enemy.hp,
         targetNextHp: nextEnemyHp,
         nextTurnAfterAnim: nextEnemyHp <= 0 ? 'end_win' : 'enemy_counter',
-        remainingStrikes: isDuo ? 1 : 0,
-        strikeIndex: 1,
       },
-      logMessage: isDuo
-        ? `${stagePlayerDisplay.name} (Serangan 1/2) menggunakan ${move.name}! ${effectivenessLabel}`.trim()
-        : `${stagePlayerDisplay.name} menggunakan ${move.name}! ${effectivenessLabel}`.trim(),
+      logMessage: `${stagePlayerDisplay.name} menggunakan ${move.name}! ${effectivenessLabel}`.trim(),
     });
   };
 
@@ -740,15 +626,11 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
     soundEngine.playHeal();
     const currentHp =
-      stageMode === 'LETS_JOIN' && battle.improve.summonedAlly
-        ? battle.improve.summonedAlly.hp
-        : stageMode === 'FUSION' && battle.improve.fusionPokemon
+      battle.improve.fusionActive && battle.improve.fusionPokemon
         ? battle.improve.fusionPokemon.hp
         : stagePlayerPoke.hp;
     const maxHp =
-      stageMode === 'LETS_JOIN' && battle.improve.summonedAlly
-        ? battle.improve.summonedAlly.maxHp
-        : stageMode === 'FUSION' && battle.improve.fusionPokemon
+      battle.improve.fusionActive && battle.improve.fusionPokemon
         ? battle.improve.fusionPokemon.maxHp
         : stagePlayerPoke.maxHp;
     const newHp = Math.min(maxHp, currentHp + berry.healAmount);
@@ -803,20 +685,22 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
   const megaEligible = canMegaEvolve(playerPoke.speciesId);
   const megaLevelOk = playerPoke.level >= MEGA_MIN_LEVEL;
-  const letsJoinLevelOk = playerPoke.level >= LETS_JOIN_MIN_LEVEL;
   const fusionEligibleCount = useMemo(
     () => ownedRoster.filter((item) => item.pokemon.level >= FUSION_MIN_LEVEL).length,
     [ownedRoster]
   );
-  const letsJoinCandidates = useMemo(
-    () => getLetsJoinCandidates(playerPoke.speciesId),
-    [playerPoke.speciesId]
-  );
+  const cyanmaxCount = gameState.bag.berries[HYPER_BERRY_ID] || 0;
+  const hyperBaseReady =
+    battle.improve.megaActive ||
+    Boolean(battle.improve.fusionActive && battle.improve.fusionPokemon && battle.improve.fusionFormId);
+  const hyperCanActivate =
+    !battle.improve.hyperActive && hyperBaseReady && cyanmaxCount >= HYPER_BERRY_COST;
 
   const handleActivateMega = (form: 'x' | 'y' | 'primal' | 'mega' = 'mega') => {
     if (
       battle.phase !== 'PLAYER_CHOICE' ||
       battle.improve.megaActive ||
+      battle.improve.hyperActive ||
       stageMode !== 'NORMAL' ||
       !megaEligible ||
       !megaLevelOk
@@ -831,6 +715,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         : form === 'primal'
         ? `Primal ${playerSp.name}`
         : `Mega ${playerSp.name}`;
+    const boostedLevel = playerPoke.level + POKEMON_LEVEL_STEP;
 
     soundEngine.playImproveCharge(1);
     setImproveView('OVERVIEW');
@@ -848,9 +733,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           megaActive: true,
           megaForm: form,
         },
-        completionLog: `${formName} bangkit di Lv.${playerPoke.level}! Seluruh kekuatan meningkat 1.5× lipat!`,
+        completionLog: `${formName} bangkit di Lv.${boostedLevel} (+${POKEMON_LEVEL_STEP} Lv)! Seluruh kekuatan meningkat 1.5× lipat!`,
       },
-      logMessage: `Mempersiapkan ${formName} (${playerSp.name} Lv.${playerPoke.level})... (5 detik)`,
+      logMessage: `Mempersiapkan ${formName} (Lv.${playerPoke.level} → Lv.${boostedLevel})... (5 detik)`,
     });
   };
 
@@ -887,7 +772,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     if (
       battle.phase !== 'PLAYER_CHOICE' ||
       battle.improve.fusionActive ||
-      battle.improve.letsJoinActive ||
+      battle.improve.hyperActive ||
       !activeFusionPreview ||
       selectedFusionPokemon.length < 2 ||
       selectedFusionPokemon.length > 5 ||
@@ -918,31 +803,20 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           fusionPokemon: fusedInstance,
           fusionIngredientNames: ingredientNames,
         },
-        completionLog: `Fusion berhasil! ${ingredientNames.join(' + ')} menyatu menjadi ${activeFusionPreview.name} (sementara battle)!`,
+        completionLog: `Fusion berhasil! ${ingredientNames.join(' + ')} menyatu menjadi ${activeFusionPreview.name} Lv.${fusedInstance.level}!`,
       },
-      logMessage: `Menyatukan energi ${ingredientNames.length} Pokémon menjadi ${activeFusionPreview.name}... (5 detik)`,
+      logMessage: `Menyatukan energi ${ingredientNames.length} Pokémon menjadi ${activeFusionPreview.name} Lv.${fusedInstance.level}... (5 detik)`,
     });
   };
 
-  const handleSummonLetsJoin = (
-    targetSpeciesId: string,
-    turnCount: number,
-    berryCost: number,
-    reqBerryId: string
-  ) => {
-    const ownedSpecific = gameState.bag.berries[reqBerryId] || 0;
-    if (
-      battle.phase !== 'PLAYER_CHOICE' ||
-      battle.improve.letsJoinActive ||
-      battle.improve.fusionActive ||
-      ownedSpecific < berryCost
-    ) {
+  const handleActivateHyper = () => {
+    if (battle.phase !== 'PLAYER_CHOICE' || !hyperCanActivate) {
       return;
     }
-    onConsumeMaxBerries(reqBerryId, berryCost);
-    const ally = createPokemonInstance(targetSpeciesId, 50);
-    const allySp = POKEMON_SPECIES[targetSpeciesId];
-    const reqBerryName = BERRY_MAP[reqBerryId]?.name || reqBerryId;
+    onConsumeMaxBerries(HYPER_BERRY_ID, HYPER_BERRY_COST);
+    const cyanmaxName = BERRY_MAP[HYPER_BERRY_ID]?.name || 'Cyanmax Berry';
+    const nextHyperLevel = stagePlayerPoke.level + POKEMON_LEVEL_STEP;
+    const hyperName = `Hyper ${stagePlayerDisplay.name}`;
     soundEngine.playImproveCharge(1);
     setImproveView('OVERVIEW');
     setSubMenu('MOVES');
@@ -953,18 +827,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
       phaseDurationMs: BATTLE_IMPROVE_DURATION_MS,
       pendingAction: {
         kind: 'IMPROVE',
-        improveType: 'LETS_JOIN',
+        improveType: 'HYPER',
         nextImproveState: {
           ...battle.improve,
-          megaActive: false,
-          letsJoinActive: true,
-          summonedAlly: ally,
-          summonedFromName: playerSp.name,
-          letsJoinTurnsRemaining: turnCount,
+          hyperActive: true,
         },
-        completionLog: `Let's Join ! ${playerSp.name} menggunakan ${berryCost}× ${reqBerryName} dan memanggil ${allySp.name} Lv.50 bertarung selama ${turnCount} turn!`,
+        completionLog: `⚡ HYPER AKTIF! ${hyperName} (Lv.${nextHyperLevel}) menggabungkan kekuatan Fusion & Mega dengan 1× ${cyanmaxName}!`,
       },
-      logMessage: `Membuka portal ${reqBerryName} untuk memanggil ${allySp.name} Lv.50 (${turnCount} turn)... (5 detik)`,
+      logMessage: `Mengaktifkan Hyper (${stagePlayerDisplay.name} → ${hyperName} Lv.${nextHyperLevel}) dengan ${cyanmaxName}... (5 detik)`,
     });
   };
 
@@ -1107,7 +977,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     ? '✨ Mega Evolution Transformasi ✨'
                     : improveType === 'FUSION'
                     ? '🔮 Konvergensi Energi Fusion 🔮'
-                    : '🌀 Portal Pemanggilan Let’s Join ! 🌀'}
+                    : '⚡ Transformasi Hyper (Mega + Fusion) ⚡'}
                 </span>
                 <span>{(5 * (1 - animProgress)).toFixed(1)}s</span>
               </div>
@@ -1119,7 +989,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         ? 'bg-[#D97706]/50'
                         : improveType === 'FUSION'
                         ? 'bg-[#7C3AED]/50'
-                        : 'bg-[#2F855A]/50'
+                        : 'bg-[#06B6D4]/50'
                     }`}
                   />
                   <div
@@ -1128,7 +998,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         ? 'border-[#FDE68A]'
                         : improveType === 'FUSION'
                         ? 'border-[#DDD6FE]'
-                        : 'border-[#6EE7B7]'
+                        : 'border-[#A5F3FC]'
                     }`}
                     style={{ animationDuration: '4s' }}
                   />
@@ -1148,7 +1018,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       ? `Membangkitkan Kekuatan Sejati ${playerSp.name}...`
                       : improveType === 'FUSION'
                       ? 'Menyatukan Jiwa & Raga Pokémon ke Wujud Tertinggi...'
-                      : 'Membuka Gerbang Dimensi Sekutu Lv. 50...'}
+                      : 'Menggabungkan Kekuatan Fusion & Mega dengan Cyanmax Berry...'}
                   </div>
                   <div className="text-xs text-[#E5D8BC]">
                     Transformasi 5 detik sedang berlangsung · Harap tunggu sebentar
@@ -1161,7 +1031,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         ? 'bg-[#D97706]'
                         : improveType === 'FUSION'
                         ? 'bg-[#7C3AED]'
-                        : 'bg-[#2F855A]'
+                        : 'bg-[#06B6D4]'
                     }`}
                     style={{ width: `${animProgress * 100}%` }}
                   />
@@ -1203,18 +1073,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {stageMode === 'MEGA' && (
                     <span className="px-1.5 py-0.5 rounded bg-[#D97706] text-white text-[15px] leading-tight font-bold">
-                      MEGA · 1.5× KEKUATAN
+                      MEGA · +5 LV · 1.5× KEKUATAN
                     </span>
                   )}
                   {stageMode === 'FUSION' && (
                     <span className="px-1.5 py-0.5 rounded bg-[#7C3AED] text-white text-[15px] leading-tight font-bold">
-                      FUSION · {battle.improve.fusionIngredientNames?.length || 2} POKÉMON
+                      FUSION · +5 LV · {battle.improve.fusionIngredientNames?.length || 2} POKÉMON
                     </span>
                   )}
-                  {stageMode === 'LETS_JOIN' && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#2F855A] text-white text-[15px] leading-tight font-bold">
-                      LET&apos;S JOIN! · LV.50 · SISA {battle.improve.letsJoinTurnsRemaining ?? 1} TURN
-                      {stagePlayerDisplay.isDuo ? ' · 2× SERANGAN' : ''}
+                  {stageMode === 'HYPER' && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[15px] leading-tight font-bold">
+                      HYPER · MEGA + FUSION · CYANMAX
                     </span>
                   )}
                 </div>
@@ -1349,84 +1218,44 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           <div className="flex items-end justify-between gap-3 mt-1.5">
             {/* Sprite Player Pokémon (Kiri Bawah) */}
             <div className="relative w-32 h-22 sm:w-36 sm:h-24 flex items-center justify-center">
-              <div
-                className={`absolute bottom-0.5 h-4 rounded-full bg-[#4A3728]/20 ${
-                  stagePlayerDisplay.isDuo ? 'w-28' : 'w-20'
-                }`}
-              />
+              <div className="absolute bottom-0.5 w-20 h-4 rounded-full bg-[#4A3728]/20" />
               {hasAnyStageImprove && (
                 <div
                   className={`absolute inset-1 rounded-full blur-md pointer-events-none ${
-                    stageMode === 'MEGA'
+                    stageMode === 'HYPER'
+                      ? 'bg-[#06B6D4]/40'
+                      : stageMode === 'MEGA'
                       ? 'bg-[#D97706]/35'
-                      : stageMode === 'FUSION'
-                      ? 'bg-[#7C3AED]/30'
-                      : 'bg-[#2F855A]/30'
+                      : 'bg-[#7C3AED]/30'
                   }`}
                 />
               )}
-              {stagePlayerDisplay.isDuo ? (
-                <div
-                  className={`relative flex items-end justify-center ${
-                    isPlayerFainting
-                      ? 'animate-pokemon-faint-5s'
-                      : playerShaking
-                      ? 'animate-battle-shake'
-                      : playerStillDown
-                      ? 'opacity-35 grayscale translate-y-4 -rotate-12'
-                      : ''
+              <div
+                className={`relative ${
+                  isPlayerFainting
+                    ? 'animate-pokemon-faint-5s'
+                    : playerShaking
+                    ? 'animate-battle-shake'
+                    : playerStillDown
+                    ? 'opacity-35 grayscale translate-y-4 -rotate-12'
+                    : ''
+                }`}
+              >
+                <img
+                  src={stagePlayerDisplay.spritePath}
+                  alt={stagePlayerDisplay.name}
+                  referrerPolicy="no-referrer"
+                  className={`w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md ${
+                    stageMode === 'FUSION' || stageMode === 'HYPER' ? 'rounded-xl' : ''
                   }`}
-                >
-                  <img
-                    src={stagePlayerDisplay.spritePath}
-                    alt={`${stagePlayerDisplay.name} 1`}
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-md -mr-2"
-                    style={{
-                      opacity: playerShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
-                    }}
-                  />
-                  <img
-                    src={stagePlayerDisplay.spritePath}
-                    alt={`${stagePlayerDisplay.name} 2`}
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-md -ml-1 translate-y-0.5"
-                    style={{
-                      opacity: playerShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
-                    }}
-                  />
-                  {playerShaking && (
-                    <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
-                  )}
-                </div>
-              ) : (
-                <div
-                  className={`relative ${
-                    isPlayerFainting
-                      ? 'animate-pokemon-faint-5s'
-                      : playerShaking
-                      ? 'animate-battle-shake'
-                      : playerStillDown
-                      ? 'opacity-35 grayscale translate-y-4 -rotate-12'
-                      : ''
-                  }`}
-                >
-                  <img
-                    src={stagePlayerDisplay.spritePath}
-                    alt={stagePlayerDisplay.name}
-                    referrerPolicy="no-referrer"
-                    className={`w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md ${
-                      stageMode === 'FUSION' ? 'rounded-xl' : ''
-                    }`}
-                    style={{
-                      opacity: playerShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
-                    }}
-                  />
-                  {playerShaking && (
-                    <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
-                  )}
-                </div>
-              )}
+                  style={{
+                    opacity: playerShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
+                  }}
+                />
+                {playerShaking && (
+                  <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
+                )}
+              </div>
 
               {isPlayerFainting && (
                 <FaintingVisualCue
@@ -1621,6 +1450,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     type="button"
                     disabled={
                       battle.improve.megaActive ||
+                      battle.improve.hyperActive ||
                       stageMode !== 'NORMAL' ||
                       !megaEligible ||
                       !megaLevelOk
@@ -1649,14 +1479,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         }`}
                       >
                         {battle.improve.megaActive
-                          ? 'Aktif 1.5×'
+                          ? `+${POKEMON_LEVEL_STEP} Lv · 1.5×`
                           : !megaEligible
                           ? '4 Legenda'
                           : !megaLevelOk
                           ? `Min. Lv.${MEGA_MIN_LEVEL}`
                           : playerPoke.speciesId === 'mewtwo'
-                          ? 'Pilih X/Y'
-                          : 'Siap Mega'}
+                          ? `Pilih X/Y (+${POKEMON_LEVEL_STEP} Lv)`
+                          : `Lv.${playerPoke.level + POKEMON_LEVEL_STEP}`}
                       </span>
                     </div>
                     <div className="text-xs text-[#7A6652] mt-1">
@@ -1665,14 +1495,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         : !megaLevelOk
                         ? `${playerSp.name} butuh minimal Lv.${MEGA_MIN_LEVEL} (saat ini Lv.${playerPoke.level}).`
                         : playerPoke.speciesId === 'mewtwo'
-                        ? `Ubah Mewtwo (Lv.${playerPoke.level}) ke Mega Mewtwo X atau Y (1.5× kekuatan)!`
-                        : `Ubah ${playerSp.name} ke Mega/Primal (Lv.${playerPoke.level}) dengan kekuatan 1.5×!`}
+                        ? `Ubah Mewtwo ke Mega Mewtwo X atau Y (Lv.${playerPoke.level} → Lv.${playerPoke.level + POKEMON_LEVEL_STEP}, 1.5× kekuatan)!`
+                        : `Ubah ${playerSp.name} ke Mega/Primal (Lv.${playerPoke.level} → Lv.${playerPoke.level + POKEMON_LEVEL_STEP}) dengan kekuatan 1.5×!`}
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    disabled={battle.improve.fusionActive || battle.improve.letsJoinActive}
+                    disabled={battle.improve.fusionActive || battle.improve.hyperActive}
                     onClick={() => {
                       soundEngine.playClick();
                       setImproveView('FUSION');
@@ -1690,51 +1520,44 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                             : 'bg-[#7A6652]'
                         }`}
                       >
-                        {battle.improve.fusionActive ? 'Aktif' : `Min. Lv.${FUSION_MIN_LEVEL}`}
+                        {battle.improve.fusionActive ? `+${POKEMON_LEVEL_STEP} Lv Aktif` : `Min. Lv.${FUSION_MIN_LEVEL}`}
                       </span>
                     </div>
                     <div className="text-xs text-[#7A6652] mt-1">
-                      Gabung 2–5 Pokémon (semua min. Lv.{FUSION_MIN_LEVEL}) sementara battle: Pikamew, Pikamewth, Mewmeoth.
+                      Gabung 2–5 Pokémon (min. Lv.{FUSION_MIN_LEVEL}). Level hasil naik +{POKEMON_LEVEL_STEP} (mis. Lv.80 → Lv.85).
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    disabled={
-                      battle.improve.letsJoinActive ||
-                      battle.improve.fusionActive ||
-                      !letsJoinLevelOk
-                    }
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setImproveView('LETS_JOIN');
-                    }}
-                    className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#2F855A] disabled:opacity-55 text-left transition-colors cursor-pointer"
+                    disabled={!hyperCanActivate}
+                    onClick={handleActivateHyper}
+                    className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#0891B2] disabled:opacity-55 text-left transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-sm font-bold text-[#4A3728]">
-                        3. Let&apos;s Join !
+                        3. Hyper
                       </span>
                       <span
                         className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap ${
-                          battle.improve.letsJoinActive
+                          battle.improve.hyperActive
                             ? 'bg-[#2F855A]'
-                            : letsJoinLevelOk
-                            ? 'bg-[#D94E41]'
+                            : hyperCanActivate
+                            ? 'bg-[#0891B2]'
                             : 'bg-[#7A6652]'
                         }`}
                       >
-                        {battle.improve.letsJoinActive
-                          ? 'Aktif'
-                          : letsJoinLevelOk
-                          ? 'Panggil Lv.50'
-                          : `Min. Lv.${LETS_JOIN_MIN_LEVEL}`}
+                        {battle.improve.hyperActive
+                          ? 'Hyper Aktif'
+                          : !hyperBaseReady
+                          ? 'Butuh Mega/Fusion'
+                          : cyanmaxCount < HYPER_BERRY_COST
+                          ? 'Butuh Cyanmax'
+                          : 'Aktifkan Hyper'}
                       </span>
                     </div>
                     <div className="text-xs text-[#7A6652] mt-1">
-                      {letsJoinLevelOk
-                        ? 'Panggil sekutu Lv. 50 (4/7/10× Max Berry spesifik) termasuk Double Pikachu & Double Meowth!'
-                        : `Butuh ${playerSp.name} minimal Lv.${LETS_JOIN_MIN_LEVEL} (saat ini Lv.${playerPoke.level}) + Max Berry spesifik.`}
+                      Gabungan Fusion &amp; Mega (+{POKEMON_LEVEL_STEP} Lv lagi) menggunakan {HYPER_BERRY_COST}× Cyanmax Berry (Stok: {cyanmaxCount}×).
                     </div>
                   </button>
                 </div>
@@ -1744,7 +1567,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 <div className="space-y-3 p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4]">
                   <div className="flex items-center justify-between">
                     <h4 className="font-display text-sm font-bold text-[#4A3728]">
-                      Pilih Bentuk Mega Mewtwo (Lv.{playerPoke.level})
+                      Pilih Bentuk Mega Mewtwo (Lv.{playerPoke.level} → Lv.{playerPoke.level + POKEMON_LEVEL_STEP})
                     </h4>
                     <button
                       type="button"
@@ -1767,7 +1590,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       />
                       <div>
                         <div className="font-display text-sm font-bold text-[#4A3728]">Mega Mewtwo X</div>
-                        <div className="text-xs text-[#7A6652] mt-0.5">Kekuatan fisik &amp; ketangguhan (Lv.{playerPoke.level}).</div>
+                        <div className="text-xs text-[#7A6652] mt-0.5">Kekuatan fisik &amp; ketangguhan (Lv.{playerPoke.level + POKEMON_LEVEL_STEP}).</div>
                       </div>
                     </button>
                     <button
@@ -1782,7 +1605,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       />
                       <div>
                         <div className="font-display text-sm font-bold text-[#4A3728]">Mega Mewtwo Y</div>
-                        <div className="text-xs text-[#7A6652] mt-0.5">Energi psikis tertinggi &amp; kecepatan (Lv.{playerPoke.level}).</div>
+                        <div className="text-xs text-[#7A6652] mt-0.5">Energi psikis tertinggi &amp; kecepatan (Lv.{playerPoke.level + POKEMON_LEVEL_STEP}).</div>
                       </div>
                     </button>
                   </div>
@@ -1947,162 +1770,6 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 </div>
               )}
 
-              {subMenu === 'IMPROVE' && improveView === 'LETS_JOIN' && (
-                <div className="space-y-2.5 p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setImproveView('OVERVIEW');
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFE6D2] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Kembali</span>
-                      </button>
-                      <span className="font-display text-sm font-bold text-[#4A3728]">
-                        Let&apos;s Join ! · Panggil Pokémon Lv. 50 ({playerSp.name})
-                      </span>
-                    </div>
-                    <span className="text-[16.5px] leading-snug text-[#7A6652]">
-                      Biaya 4/7/10× Berry Max spesifik per Pokémon
-                    </span>
-                  </div>
-
-                  {/* Ringkasan Stok 4 Berry Max di Tas */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2.5 py-1.5 rounded-lg bg-[#EFE6D2]/65 border border-[#D9CCB4] text-[16.5px] leading-snug text-[#4A3728] tabular-nums">
-                    {BERRIES.filter((b) => b.category === 'spesial').map((b) => (
-                      <span key={b.id} className="inline-flex items-center gap-1.5">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={
-                            b.dualColor
-                              ? {
-                                  background: `linear-gradient(135deg, ${b.color} 50%, ${b.dualColor} 50%)`,
-                                  border: '1px solid #4A3728',
-                                }
-                              : { backgroundColor: b.color }
-                          }
-                        />
-                        <span>
-                          {b.name}: <strong>{gameState.bag.berries[b.id] || 0}×</strong>
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto parchment-scroll">
-                    {letsJoinCandidates.map((candId) => {
-                      const candSp = POKEMON_SPECIES[candId];
-                      const reqBerryId = LETS_JOIN_REQUIRED_BERRY[candId] || 'cyanmax';
-                      const reqBerry = BERRY_MAP[reqBerryId];
-                      const ownedSpecific = gameState.bag.berries[reqBerryId] || 0;
-                      const can1 = ownedSpecific >= 4;
-                      const can2 = ownedSpecific >= 7;
-                      const can3 = ownedSpecific >= 10;
-                      return (
-                        <div
-                          key={candId}
-                          className="flex flex-col gap-2 p-2.5 rounded-xl border bg-[#F7F1E3] border-[#D9CCB4]"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {candSp.isDuoSummon ? (
-                              <div className="flex items-center -space-x-3 shrink-0">
-                                <img
-                                  src={candSp.spritePath}
-                                  alt={`${candSp.name} 1`}
-                                  referrerPolicy="no-referrer"
-                                  className="w-8 h-8 object-contain"
-                                />
-                                <img
-                                  src={candSp.spritePath}
-                                  alt={`${candSp.name} 2`}
-                                  referrerPolicy="no-referrer"
-                                  className="w-8 h-8 object-contain"
-                                />
-                              </div>
-                            ) : (
-                              <img
-                                src={candSp.spritePath}
-                                alt={candSp.name}
-                                referrerPolicy="no-referrer"
-                                className="w-10 h-10 object-contain shrink-0"
-                              />
-                            )}
-                            <div className="min-w-0">
-                              <div className="font-display text-xs font-bold text-[#4A3728] truncate">
-                                {candSp.name} · Lv. 50
-                              </div>
-                              <div className="flex items-center gap-1 text-[11px] text-[#7A6652] tabular-nums">
-                                <span
-                                  className="w-2 h-2 rounded-full shrink-0"
-                                  style={
-                                    reqBerry?.dualColor
-                                      ? {
-                                          background: `linear-gradient(135deg, ${reqBerry.color} 50%, ${reqBerry.dualColor} 50%)`,
-                                          border: '1px solid #4A3728',
-                                        }
-                                      : { backgroundColor: reqBerry?.color || '#06B6D4' }
-                                  }
-                                />
-                                <span className="truncate">
-                                  {reqBerry?.name}: {ownedSpecific}×
-                                </span>
-                              </div>
-                              {candSp.isDuoSummon && (
-                                <div className="text-[10px] font-semibold text-[#D94E41]">
-                                  2× Serangan / Giliran
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-3 gap-1 pt-1 border-t border-[#D9CCB4]/60">
-                            <button
-                              type="button"
-                              disabled={!can1}
-                              onClick={() => handleSummonLetsJoin(candId, 1, 4, reqBerryId)}
-                              className={`px-1 py-1 rounded text-[10px] font-semibold text-center transition-colors ${
-                                can1
-                                  ? 'bg-[#2F855A] text-white hover:bg-[#276749] cursor-pointer'
-                                  : 'bg-[#EFE6D2] text-[#A08C75] cursor-not-allowed'
-                              }`}
-                            >
-                              1 Turn (4)
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!can2}
-                              onClick={() => handleSummonLetsJoin(candId, 2, 7, reqBerryId)}
-                              className={`px-1 py-1 rounded text-[10px] font-semibold text-center transition-colors ${
-                                can2
-                                  ? 'bg-[#2F855A] text-white hover:bg-[#276749] cursor-pointer'
-                                  : 'bg-[#EFE6D2] text-[#A08C75] cursor-not-allowed'
-                              }`}
-                            >
-                              2 Turn (7)
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!can3}
-                              onClick={() => handleSummonLetsJoin(candId, 3, 10, reqBerryId)}
-                              className={`px-1 py-1 rounded text-[10px] font-semibold text-center transition-colors ${
-                                can3
-                                  ? 'bg-[#2F855A] text-white hover:bg-[#276749] cursor-pointer'
-                                  : 'bg-[#EFE6D2] text-[#A08C75] cursor-not-allowed'
-                              }`}
-                            >
-                              3 Turn (10)
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {subMenu === 'BAG' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* 3 Poké Ball */}
@@ -2177,7 +1844,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto parchment-scroll">
                   {gameState.team.map((p) => {
                     const sp = POKEMON_SPECIES[p.speciesId];
-                    const isActive = stageMode !== 'LETS_JOIN' && stageMode !== 'FUSION' && p.uid === playerPoke.uid;
+                    const isActive = !battle.improve.fusionActive && p.uid === playerPoke.uid;
                     return (
                       <button
                         key={p.uid}
@@ -2191,8 +1858,11 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                             improve: {
                               ...battle.improve,
                               megaActive: false,
+                              fusionActive: false,
+                              fusionFormId: undefined,
                               fusionPokemon: undefined,
-                              summonedAlly: undefined,
+                              fusionIngredientNames: undefined,
+                              hyperActive: false,
                             },
                             logMessage: `${sp.name} maju menggantikan di arena!`,
                           });

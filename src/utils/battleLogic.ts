@@ -67,13 +67,21 @@ export function calculateMoveDamage(
 
   let atkMult = 1;
   let defMult = 1;
-  const megaBoostApplies =
-    Boolean(improve?.megaActive) && !improve?.fusionPokemon && !improve?.summonedAlly;
-  if (megaBoostApplies) {
+  if (improve?.hyperActive) {
+    const hyperBoost = improve.fusionPokemon ? 1.5 : 2.0;
     if (attackerRole === 'player') {
-      atkMult *= 1.5;
+      atkMult *= hyperBoost;
     } else {
-      defMult *= 1.5;
+      defMult *= hyperBoost;
+    }
+  } else {
+    const megaBoostApplies = Boolean(improve?.megaActive) && !improve?.fusionPokemon;
+    if (megaBoostApplies) {
+      if (attackerRole === 'player') {
+        atkMult *= 1.5;
+      } else {
+        defMult *= 1.5;
+      }
     }
   }
 
