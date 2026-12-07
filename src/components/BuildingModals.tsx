@@ -160,7 +160,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                   <div className="flex items-center gap-2 text-xs text-[#7A6652]">
                     <Archive className="w-4 h-4" />
                     <span>
-                      Hasil panen 2× dari Kebun 32 Petak disimpan otomatis ke Inventori Rumah. Pindahkan ke Tas untuk dipakai di pertarungan atau dijual di Poke Center & Mart.
+                      Hasil panen 2× dari Kebun 40 Petak disimpan otomatis ke Inventori Rumah. Pindahkan ke Tas untuk dipakai di pertarungan atau dijual di Poke Center & Mart.
                     </span>
                   </div>
                   <div className="divide-y divide-[#D9CCB4] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
@@ -214,7 +214,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
               {rumahTab === 'WORKER' && (
                 <div className="space-y-3">
                   <p className="text-xs text-[#7A6652]">
-                    Pilih satu Pokémon untuk bekerja otomatis menyiram dan memanen 32 petak kebun di Area 00 (hasil panen 2× langsung masuk ke Inventori Rumah).
+                    Pilih satu Pokémon untuk bekerja otomatis menyiram dan memanen 40 petak kebun di Area 00 (hasil panen 2× langsung masuk ke Inventori Rumah).
                   </p>
                   <div className="space-y-2">
                     <button
@@ -260,7 +260,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                 {sp.name} · Lv.{poke.level}
                               </div>
                               <div className="text-xs text-[#7A6652]">
-                                {isWorker ? 'Sedang merawat Kebun 32 Petak' : 'Siap membantu di kebun'}
+                                {isWorker ? 'Sedang merawat Kebun 40 Petak' : 'Siap membantu di kebun'}
                               </div>
                             </div>
                           </div>

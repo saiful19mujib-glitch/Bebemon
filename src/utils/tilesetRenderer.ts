@@ -689,7 +689,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     roads: [
       // Sumbu vertikal utama: Menghubungkan Portal Area 1A di Utara (1193, 73) ke Portal Area 3A di Selatan (1193, 1279)
       { x: 1137, y: 40, w: 112, h: 1270, style: 'dirt' },
-      // Cabang Timur Tengah: Menghubungkan sumbu utama melewati pintu Rumah Player (1727, 508), Kebun, & Halaman
+      // Cabang Timur Tengah: Menghubungkan sumbu utama melewati depan Rumah Coklat, Rumah Player (1629, 397), & Kebun 8×5 (1755..2185)
       { x: 1137, y: 460, w: 980, h: 96, style: 'dirt' },
       // Jalur vertikal halaman timur: Menghubungkan pekarangan rumah/kebun ke jalan Portal Area 2A
       { x: 2021, y: 460, w: 96, h: 696, style: 'dirt' },
@@ -772,8 +772,8 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a0_house_cabin_ne',
         sprite: 'cabin_small',
-        x: 2210,
-        y: 410,
+        x: 2235,
+        y: 420,
         w: 118,
         h: 148,
         hasNightWindows: true,
@@ -829,14 +829,14 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_tree_n5', sprite: 'pine_tree', x: 910, y: 34, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
       { id: 'a0_tree_n6', sprite: 'oak_tree', x: 1005, y: 44, w: 104, h: 124, collisionInset: { left: 22, top: 68, right: 22, bottom: 8 } },
 
-      // Hutan Utara (Timur Portal 1A)
-      { id: 'a0_tree_ne1', sprite: 'oak_tree', x: 1315, y: 34, w: 110, h: 130, collisionInset: { left: 24, top: 72, right: 24, bottom: 8 } },
-      { id: 'a0_tree_ne2', sprite: 'pine_tree', x: 1465, y: 32, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
-      { id: 'a0_tree_ne3', sprite: 'orange_tree', x: 1615, y: 46, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
-      { id: 'a0_tree_ne4', sprite: 'pine_tree', x: 1755, y: 32, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
-      { id: 'a0_tree_ne5', sprite: 'oak_tree', x: 1870, y: 38, w: 112, h: 132, collisionInset: { left: 24, top: 74, right: 24, bottom: 8 } },
-      { id: 'a0_tree_ne6', sprite: 'pine_tree', x: 2050, y: 28, w: 92, h: 132, collisionInset: { left: 20, top: 76, right: 20, bottom: 8 } },
-      { id: 'a0_tree_ne7', sprite: 'pine_tree', x: 2255, y: 34, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
+      // Hutan Utara (Timur Portal 1A - tersusun rapi di atas Rumah Coklat, Rumah Player & Kebun 8×5)
+      { id: 'a0_tree_ne1', sprite: 'oak_tree', x: 1315, y: 24, w: 110, h: 130, collisionInset: { left: 24, top: 72, right: 24, bottom: 8 } },
+      { id: 'a0_tree_ne2', sprite: 'pine_tree', x: 1465, y: 20, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
+      { id: 'a0_tree_ne3', sprite: 'orange_tree', x: 1615, y: 34, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
+      { id: 'a0_tree_ne4', sprite: 'pine_tree', x: 1760, y: 12, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
+      { id: 'a0_tree_ne5', sprite: 'oak_tree', x: 1905, y: 18, w: 112, h: 132, collisionInset: { left: 24, top: 74, right: 24, bottom: 8 } },
+      { id: 'a0_tree_ne6', sprite: 'pine_tree', x: 2055, y: 16, w: 92, h: 132, collisionInset: { left: 20, top: 76, right: 20, bottom: 8 } },
+      { id: 'a0_tree_ne7', sprite: 'pine_tree', x: 2245, y: 26, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
 
       // Pepohonan Tepi Barat & Tengah Barat
       { id: 'a0_tree_w1', sprite: 'oak_tree', x: 38, y: 310, w: 112, h: 132, collisionInset: { left: 24, top: 74, right: 24, bottom: 8 } },
@@ -852,14 +852,14 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_tree_w11', sprite: 'oak_tree', x: 890, y: 695, w: 108, h: 128, collisionInset: { left: 22, top: 72, right: 22, bottom: 8 } },
       { id: 'a0_tree_w12', sprite: 'orange_tree', x: 650, y: 370, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
 
-      // Pepohonan Sekitar Rumah Player, Kebun & Halaman Timur
-      { id: 'a0_tree_e1', sprite: 'orange_tree', x: 1865, y: 285, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
+      // Pepohonan Sekitar Rumah Player, Kebun 8×5 & Halaman Timur
+      { id: 'a0_tree_e1', sprite: 'orange_tree', x: 2208, y: 165, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
       { id: 'a0_tree_e2', sprite: 'oak_tree', x: 1898, y: 568, w: 104, h: 124, collisionInset: { left: 22, top: 68, right: 22, bottom: 8 } },
       { id: 'a0_tree_e3', sprite: 'orange_tree', x: 1902, y: 725, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
       { id: 'a0_tree_e4', sprite: 'oak_tree', x: 1585, y: 805, w: 110, h: 130, collisionInset: { left: 24, top: 72, right: 24, bottom: 8 } },
       { id: 'a0_tree_e5', sprite: 'pine_tree', x: 1490, y: 845, w: 92, h: 140, collisionInset: { left: 20, top: 80, right: 20, bottom: 8 } },
       { id: 'a0_tree_e6', sprite: 'orange_tree', x: 1685, y: 870, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
-      { id: 'a0_tree_e7', sprite: 'oak_tree', x: 2268, y: 200, w: 108, h: 128, collisionInset: { left: 22, top: 72, right: 22, bottom: 8 } },
+      { id: 'a0_tree_e7', sprite: 'oak_tree', x: 2275, y: 265, w: 108, h: 128, collisionInset: { left: 22, top: 72, right: 22, bottom: 8 } },
       { id: 'a0_tree_e8', sprite: 'pine_tree', x: 2272, y: 575, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
       { id: 'a0_tree_e9', sprite: 'orange_tree', x: 2145, y: 580, w: 100, h: 106, collisionInset: { left: 22, top: 56, right: 22, bottom: 8 } },
 
@@ -875,7 +875,9 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
 
       // === PAGAR TANAMAN (HEDGE) & SEMAK BUNGA / RUMPUT LIAR (TILESET-1) ===
       { id: 'a0_hedge_nw1', sprite: 'hedge_u', x: 520, y: 205, w: 72, h: 54, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
-      { id: 'a0_hedge_ne1', sprite: 'hedge_u', x: 1510, y: 310, w: 74, h: 56, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
+      { id: 'a0_hedge_ne1', sprite: 'hedge_u', x: 1335, y: 148, w: 74, h: 56, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
+      { id: 'a0_hedge_ne2', sprite: 'hedge_u', x: 1585, y: 148, w: 74, h: 56, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
+      { id: 'a0_hedge_ne3', sprite: 'hedge_u', x: 1265, y: 382, w: 74, h: 56, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
       { id: 'a0_hedge_se1', sprite: 'hedge_u', x: 1475, y: 740, w: 74, h: 56, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
       { id: 'a0_hedge_sw1', sprite: 'hedge_u', x: 750, y: 1135, w: 74, h: 56, collisionInset: { left: 8, top: 18, right: 8, bottom: 6 } },
 
@@ -894,11 +896,11 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_bush_12', sprite: 'yellow_bush', x: 525, y: 995, w: 28, h: 48 },
       { id: 'a0_bush_13', sprite: 'flower_bush', x: 520, y: 1190, w: 42, h: 42 },
       { id: 'a0_bush_14', sprite: 'flower_bush', x: 1030, y: 1155, w: 42, h: 42 },
-      { id: 'a0_bush_15', sprite: 'flower_bush', x: 1280, y: 375, w: 42, h: 42 },
-      { id: 'a0_bush_16', sprite: 'yellow_bush', x: 1522, y: 245, w: 28, h: 48 },
-      { id: 'a0_bush_17', sprite: 'flower_bush', x: 1850, y: 405, w: 42, h: 42 },
-      { id: 'a0_bush_18', sprite: 'yellow_bush', x: 1968, y: 385, w: 28, h: 48 },
-      { id: 'a0_bush_19', sprite: 'flower_bush', x: 2150, y: 515, w: 42, h: 42 },
+      { id: 'a0_bush_15', sprite: 'flower_bush', x: 1272, y: 315, w: 42, h: 42 },
+      { id: 'a0_bush_16', sprite: 'yellow_bush', x: 1516, y: 245, w: 28, h: 48 },
+      { id: 'a0_bush_17', sprite: 'flower_bush', x: 1716, y: 245, w: 42, h: 42 },
+      { id: 'a0_bush_18', sprite: 'yellow_bush', x: 2194, y: 205, w: 28, h: 48 },
+      { id: 'a0_bush_19', sprite: 'flower_bush', x: 2150, y: 568, w: 42, h: 42 },
       { id: 'a0_bush_20', sprite: 'yellow_bush', x: 2335, y: 500, w: 28, h: 48 },
       { id: 'a0_bush_21', sprite: 'flower_bush', x: 1268, y: 815, w: 42, h: 42 },
       { id: 'a0_bush_22', sprite: 'flower_bush', x: 1620, y: 965, w: 42, h: 42 },
@@ -974,11 +976,11 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         collisionInset: { left: 8, top: 68, right: 8, bottom: 8 },
       },
 
-      // === DERETAN GEDUNG PASAR SISI TIMUR (MENGAPIT POKE MARKET) ===
+      // === DERETAN GEDUNG PASAR SISI TIMUR (MENGAPIT POKE MARKET 2× DI KANAN PEREMPATAN) ===
       {
         id: 'a1_b_mart_ne',
         sprite: 'city_mart',
-        x: 1560,
+        x: 1666,
         y: 293,
         w: 213,
         h: 197,
@@ -988,7 +990,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a1_b_tan_ne',
         sprite: 'city_brick_tan',
-        x: 1815,
+        x: 1915,
         y: 241,
         w: 174,
         h: 249,
@@ -998,7 +1000,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a1_b_bakery_ne',
         sprite: 'city_bakery_cafe',
-        x: 2025,
+        x: 2125,
         y: 308,
         w: 224,
         h: 182,
@@ -1008,7 +1010,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a1_hedge_ne_1',
         sprite: 'city_hedge_2trees',
-        x: 1580,
+        x: 1680,
         y: 118,
         w: 186,
         h: 115,
@@ -1017,7 +1019,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a1_hedge_ne_2',
         sprite: 'city_hedge_2trees',
-        x: 1810,
+        x: 1910,
         y: 118,
         w: 186,
         h: 115,
@@ -1112,9 +1114,9 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a1_lamp_nw_0', sprite: 'city_lamp', x: 218, y: 436, w: 18, h: 76 },
       { id: 'a1_lamp_nw_1', sprite: 'city_lamp', x: 556, y: 436, w: 18, h: 76 },
       { id: 'a1_lamp_nw_2', sprite: 'city_lamp', x: 840, y: 436, w: 18, h: 76 },
-      { id: 'a1_lamp_ne_1', sprite: 'city_lamp', x: 1528, y: 436, w: 18, h: 76 },
-      { id: 'a1_lamp_ne_2', sprite: 'city_lamp', x: 1785, y: 436, w: 18, h: 76 },
-      { id: 'a1_lamp_ne_3', sprite: 'city_lamp', x: 1998, y: 436, w: 18, h: 76 },
+      { id: 'a1_lamp_ne_1', sprite: 'city_lamp', x: 1638, y: 436, w: 18, h: 76 },
+      { id: 'a1_lamp_ne_2', sprite: 'city_lamp', x: 1888, y: 436, w: 18, h: 76 },
+      { id: 'a1_lamp_ne_3', sprite: 'city_lamp', x: 2098, y: 436, w: 18, h: 76 },
       { id: 'a1_lamp_ns_n1', sprite: 'city_lamp', x: 1104, y: 245, w: 18, h: 76 },
       { id: 'a1_lamp_ns_n2', sprite: 'city_lamp', x: 1264, y: 245, w: 18, h: 76 },
       { id: 'a1_lamp_ns_s1', sprite: 'city_lamp', x: 1104, y: 740, w: 18, h: 76 },
@@ -1142,11 +1144,21 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
     waterRects: [],
     props: [
-      // === FASILITAS TROTOAR DI SEKITAR POKE CENTER & MART (BLOK 1,1) ===
-      { id: 'a1b_atm_center', sprite: 'metro_atm_kiosk', x: 310, y: 452, w: 34, h: 58, collisionInset: { left: 4, top: 24, right: 4, bottom: 4 } },
-      { id: 'a1b_vending_center', sprite: 'metro_vending_pair', x: 648, y: 500, w: 38, h: 48, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
-      { id: 'a1b_bench_center', sprite: 'metro_bench', x: 355, y: 234, w: 48, h: 33 },
-      { id: 'a1b_bike_center', sprite: 'metro_bike_rack', x: 562, y: 234, w: 80, h: 28 },
+      // === KOMPLEKS APARTEMEN & FASILITAS TROTOAR (BLOK 1,1: x=302..690, y=226..570) ===
+      {
+        id: 'a1b_apt_central',
+        sprite: 'metro_apt_complex',
+        x: 326,
+        y: 242,
+        w: 340,
+        h: 214,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 72, right: 10, bottom: 8 },
+      },
+      { id: 'a1b_bench_center', sprite: 'metro_bench', x: 355, y: 504, w: 48, h: 33 },
+      { id: 'a1b_bike_center', sprite: 'metro_bike_rack', x: 422, y: 506, w: 80, h: 28 },
+      { id: 'a1b_atm_center', sprite: 'metro_atm_kiosk', x: 522, y: 486, w: 34, h: 58, collisionInset: { left: 4, top: 24, right: 4, bottom: 4 } },
+      { id: 'a1b_vending_center', sprite: 'metro_vending_pair', x: 570, y: 494, w: 38, h: 48, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
 
       // === DISTRIK MENARA KACA TENGAH-BARAT (BLOK 2,1: x=892..1092, y=226..570) ===
       {
@@ -1170,61 +1182,51 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         collisionInset: { left: 8, top: 100, right: 8, bottom: 8 },
       },
 
-      // === KOMPLEKS APARTEMEN & STASIUN BAWAH TANAH (BLOK 3,1: x=1294..1745, y=226..570) ===
-      {
-        id: 'a1b_apt_central',
-        sprite: 'metro_apt_complex',
-        x: 1304,
-        y: 232,
-        w: 340,
-        h: 214,
-        hasNightWindows: true,
-        collisionInset: { left: 10, top: 72, right: 10, bottom: 8 },
-      },
+      // === PLAZA POKE CENTER & MART 2× DI KANAN PEREMPATAN (BLOK 3,1: x=1294..1745, y=226..570) ===
       {
         id: 'a1b_escalator_central',
         sprite: 'metro_escalator',
-        x: 1652,
-        y: 242,
-        w: 86,
-        h: 108,
+        x: 1678,
+        y: 236,
+        w: 62,
+        h: 86,
         collisionInset: { left: 8, top: 32, right: 8, bottom: 8 },
-      },
-      {
-        id: 'a1b_subway_central',
-        sprite: 'metro_subway_stairs',
-        x: 1312,
-        y: 468,
-        w: 118,
-        h: 96,
-        sortYOffset: -96,
       },
       {
         id: 'a1b_billboard_central',
         sprite: 'metro_billboard',
-        x: 1446,
-        y: 492,
-        w: 80,
-        h: 66,
-        collisionInset: { left: 8, top: 38, right: 8, bottom: 4 },
+        x: 1680,
+        y: 392,
+        w: 60,
+        h: 56,
+        collisionInset: { left: 8, top: 32, right: 8, bottom: 4 },
       },
       {
         id: 'a1b_vending_central',
         sprite: 'metro_vending_pair',
-        x: 1544,
-        y: 500,
-        w: 84,
-        h: 58,
-        collisionInset: { left: 6, top: 24, right: 6, bottom: 4 },
+        x: 1680,
+        y: 492,
+        w: 58,
+        h: 52,
+        collisionInset: { left: 6, top: 22, right: 6, bottom: 4 },
       },
       {
-        id: 'a1b_atm_central',
+        id: 'a1b_atm_plaza',
         sprite: 'metro_atm_kiosk',
-        x: 1646,
-        y: 494,
-        w: 38,
-        h: 64,
+        x: 1306,
+        y: 446,
+        w: 36,
+        h: 60,
         collisionInset: { left: 4, top: 24, right: 4, bottom: 4 },
+      },
+      {
+        id: 'a1b_subway_central',
+        sprite: 'metro_subway_stairs',
+        x: 1304,
+        y: 780,
+        w: 118,
+        h: 96,
+        sortYOffset: -96,
       },
 
       // === DISTRIK PENCAKAR LANGIT TIMUR LAUT (BLOK 4,1: x=1947..2400, y=226..570) ===
@@ -2144,7 +2146,7 @@ function renderArea1AsphaltRoads(ctx: CanvasRenderingContext2D): void {
     ctx.restore();
   }
 
-  for (const zx of [148, 520, 1030, 1326, 1520]) {
+  for (const zx of [148, 520, 1030, 1326, 1476]) {
     drawCleanCrosswalkBars(ctx, zx, asphaltTop + 8, asphaltTop + asphaltH - 8, 6);
   }
 
@@ -2178,8 +2180,8 @@ function renderArea1AsphaltRoads(ctx: CanvasRenderingContext2D): void {
   drawHEdges(62, 138);
   drawHEdges(188, 512);
   drawHEdges(558, 1022);
-  drawHEdges(1364, 1512);
-  drawHEdges(1558, hXEnd - 68);
+  drawHEdges(1364, 1468);
+  drawHEdges(1514, hXEnd - 68);
 
   // Garis tengah putus-putus putih bersih
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
@@ -2194,8 +2196,8 @@ function renderArea1AsphaltRoads(ctx: CanvasRenderingContext2D): void {
   drawHDashedCenter(62, 136);
   drawHDashedCenter(192, 508);
   drawHDashedCenter(564, 1018);
-  drawHDashedCenter(1370, 1508);
-  drawHDashedCenter(1564, hXEnd - 74);
+  drawHDashedCenter(1370, 1464);
+  drawHDashedCenter(1520, hXEnd - 74);
   ctx.restore();
 }
 
@@ -2530,9 +2532,9 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
 
   if (zebraStripes) {
     const hZebras = [
-      { x: 472, y: 665 }, // Penyeberangan tepat di depan Poke Center & Mart
+      { x: 472, y: 665 },
       { x: 965, y: 665 },
-      { x: 1475, y: 665 },
+      { x: 1514, y: 665 }, // Penyeberangan tepat di depan Poke Center & Mart
       { x: 472, y: 1150 },
       { x: 1475, y: 1150 },
     ];
@@ -3263,7 +3265,7 @@ function renderArea0MeadowTerrain(ctx: CanvasRenderingContext2D): void {
       [96, 560], [260, 610], [395, 585], [685, 645], [890, 580], [1020, 745],
       [145, 920], [285, 865], [440, 995], [635, 1005], [755, 895], [965, 1020],
       [135, 1185], [375, 1250], [510, 1150], [745, 1245], [925, 1170],
-      [1330, 145], [1485, 165], [1695, 175], [1865, 170], [1985, 360], [2200, 150], [2280, 325],
+      [1330, 145], [1415, 168], [1560, 165], [2205, 125], [2225, 360], [2200, 150], [2280, 325],
       [1295, 600], [1495, 620], [1505, 965], [1660, 775], [1940, 860], [2185, 645], [2265, 945],
       [1345, 1210], [1685, 1235], [1935, 1225], [2245, 1230],
     ];
@@ -3301,6 +3303,8 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   const sidewalkSegments = [
     { x: 1137, y: 40, w: 112, h: 1270, r: 16 },
     { x: 1137, y: 460, w: 980, h: 96, r: 22 },
+    // Halaman paving kompleks Rumah Coklat, Rumah Player, & Lahan Pertanian 40 Petak (8×5)
+    { x: 1335, y: 394, w: 850, h: 84, r: 18 },
     { x: 2021, y: 460, w: 96, h: 696, r: 22 },
     { x: 1137, y: 1060, w: 1183, h: 96, r: 16 },
   ];
@@ -3424,9 +3428,9 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(2260, 1075, 44, 66);
   ctx.restore();
 
-  // Zebra cross minimalis di simpang desa & depan halaman rumah
-  drawCleanCrosswalkBars(ctx, 1525, 480, 536, 5);
-  drawCleanCrosswalkBars(ctx, 1875, 480, 536, 5);
+  // Zebra cross minimalis di simpang desa & depan kompleks Rumah Player / Kebun 8×5
+  drawCleanCrosswalkBars(ctx, 1629, 480, 536, 5);
+  drawCleanCrosswalkBars(ctx, 1955, 480, 536, 5);
   drawCleanCrosswalkBars(ctx, 1280, 1080, 1136, 5);
 
   // Marka garis tengah putih putus-putus minimalis
@@ -3448,10 +3452,10 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   // Horizontal tengah (y=508)
   ctx.beginPath();
   ctx.moveTo(1245, 508);
-  ctx.lineTo(1515, 508);
-  ctx.moveTo(1565, 508);
-  ctx.lineTo(1865, 508);
-  ctx.moveTo(1915, 508);
+  ctx.lineTo(1618, 508);
+  ctx.moveTo(1670, 508);
+  ctx.lineTo(1944, 508);
+  ctx.moveTo(1996, 508);
   ctx.lineTo(2062, 508);
   ctx.stroke();
 

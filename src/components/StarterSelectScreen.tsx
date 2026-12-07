@@ -4,6 +4,7 @@ import { soundEngine } from '../audio/soundEngine';
 import {
   MIN_POKEMON_LEVEL,
   POKEMON_SPECIES,
+  STARTER_LEVEL,
   STARTER_SPECIES_IDS,
   StarterSpeciesId,
   TRAINER_CHARACTERS,
@@ -34,8 +35,8 @@ export const StarterSelectScreen: React.FC<StarterSelectScreenProps> = ({
   onBack,
   onConfirmStart,
 }) => {
-  const activeStarterSpecies = POKEMON_SPECIES[selectedStarter];
-  const activeStarterStats = computeRealPokemonStats(selectedStarter, MIN_POKEMON_LEVEL);
+  const activeStarterSpecies = POKEMON_SPECIES[selectedStarter] || POKEMON_SPECIES.pikachu;
+  const activeStarterStats = computeRealPokemonStats(activeStarterSpecies.id, STARTER_LEVEL);
 
   return (
     <div className="w-full h-full flex flex-col justify-between p-4 sm:p-8 pointer-events-none">
@@ -61,7 +62,7 @@ export const StarterSelectScreen: React.FC<StarterSelectScreenProps> = ({
           {/* Header Menu Pilih Pokemon Awal */}
           <div className="border-b border-[#D9CCB4] pb-3">
             <div className="text-xs text-[#7A6652] tabular-nums">
-              Langkah 3 dari 4 · {playerName.trim()} ({TRAINER_CHARACTERS[selectedCharacter].name}) · Slot {selectedSlot} · Lv.{MIN_POKEMON_LEVEL}
+              Langkah 3 dari 4 · {playerName.trim()} ({TRAINER_CHARACTERS[selectedCharacter].name}) · Slot {selectedSlot} · Lv.{STARTER_LEVEL}
             </div>
             <h2 className="font-display text-2xl font-extrabold text-[#4A3728] mt-0.5">
               Pilih Pokémon Awal
@@ -126,7 +127,7 @@ export const StarterSelectScreen: React.FC<StarterSelectScreenProps> = ({
                     {activeStarterSpecies.name}
                   </h3>
                   <span className="text-xs font-bold text-[#D94E41] tabular-nums shrink-0">
-                    Lv.{MIN_POKEMON_LEVEL}
+                    Lv.{STARTER_LEVEL}
                   </span>
                 </div>
                 <div className="text-xs font-medium text-[#7A6652] mt-0.5">

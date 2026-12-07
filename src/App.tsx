@@ -101,7 +101,7 @@ export default function App() {
   const [draftPlayerName, setDraftPlayerName] = useState('');
   const [draftSlot, setDraftSlot] = useState<number>(1);
   const [draftCharacter, setDraftCharacter] = useState<TrainerCharacterId>('ash');
-  const [draftStarter, setDraftStarter] = useState<StarterSpeciesId>('celebi');
+  const [draftStarter, setDraftStarter] = useState<StarterSpeciesId>('pikachu');
   const [gameState, setGameState] = useState<GameStateData>(() =>
     createInitialGameState('Petualang', 1)
   );
@@ -468,7 +468,7 @@ export default function App() {
               for (const caughtSpec of ev.state.self.caughtEnemies) {
                 const inst = createPokemonInstance(
                   caughtSpec.speciesId,
-                  10,
+                  caughtSpec.level || 30,
                   caughtSpec.areaId,
                   prev.totalDays
                 );
@@ -642,8 +642,8 @@ export default function App() {
       setDraftPlayerName('');
       setDraftSlot(1);
       setDraftCharacter('ash');
-      setDraftStarter('celebi');
-      const starterName = POKEMON_SPECIES[starterSpeciesId].name;
+      setDraftStarter('pikachu');
+      const starterName = POKEMON_SPECIES[starterSpeciesId]?.name || 'Pikachu';
       showToast(
         bonusCoins > 0
           ? `Selamat datang, ${saved.playerName}! Partner: ${starterName} · Saldo awal ${saved.coins.toLocaleString('id-ID')} Koin.`
@@ -1586,7 +1586,7 @@ export default function App() {
       soundEngine.playClick();
       setGameState((prev) => ({ ...prev, workerPokemonUid: uid }));
       showToast(
-        uid ? 'Pekerja Kebun ditugaskan merawat 32 petak secara otomatis.' : 'Pekerja Kebun diistirahatkan.'
+        uid ? 'Pekerja Kebun ditugaskan merawat 40 petak secara otomatis.' : 'Pekerja Kebun diistirahatkan.'
       );
     },
     [showToast]
@@ -1983,7 +1983,7 @@ export default function App() {
         if (result.outcome === 'CAUGHT' && result.caughtEnemy) {
           const caught = createPokemonInstance(
             result.caughtEnemy.speciesId,
-            10,
+            result.caughtEnemy.level || 30,
             result.caughtEnemy.caughtArea,
             prev.totalDays
           );
@@ -2179,6 +2179,10 @@ export default function App() {
               void handleRefreshTournament();
             }}
             hasClaimableTournamentPrize={Boolean(tournamentSnapshot?.claimableSession)}
+            muted={muted}
+            masterVolume={masterVolume}
+            onToggleMute={handleToggleMute}
+            onSetMasterVolume={handleSetMasterVolume}
           />
         )}
 
@@ -2234,10 +2238,6 @@ export default function App() {
             trainerProfile={trainerProfile}
             cloudSaves={cloudSaves}
             cloudBusy={cloudBusy}
-            muted={muted}
-            masterVolume={masterVolume}
-            onToggleMute={handleToggleMute}
-            onSetMasterVolume={handleSetMasterVolume}
             onGoogleLogin={() => void handleGoogleLogin()}
             onGoogleLogout={() => void handleGoogleLogout()}
             onSaveToCloud={(slotIdx) => void handleSaveToCloud(slotIdx)}

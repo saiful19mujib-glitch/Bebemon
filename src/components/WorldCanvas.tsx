@@ -186,7 +186,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     ripple: null as { x: number; y: number; startedAt: number } | null,
     keys: new Set<string>(),
     patrols: new Map<string, PatrolRuntime>(),
-    workerPos: { x: 2590, y: 924, targetPlot: 0, cooldown: 0 },
+    workerPos: {
+      x: GARDEN_ORIGIN.x + 20,
+      y: GARDEN_ORIGIN.y + GARDEN_ORIGIN.rows * (GARDEN_ORIGIN.cellH + GARDEN_ORIGIN.gap) + 12,
+      targetPlot: 0,
+      cooldown: 0,
+    },
     particles: [] as WeatherParticle[],
     encounterCooldownUntil: 0,
     portalCooldownUntil: 0,
@@ -803,11 +808,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                     let enteredPortal = false;
                     for (const portal of area.portals) {
                       if (Math.hypot(sim.px - portal.x, sim.py - portal.y) <= portal.radius) {
-                        sim.portalCooldownUntil = now + 260;
+                        sim.portalCooldownUntil = now + 900;
                         sim.encounterCooldownUntil = now + 900;
                         sim.areaId = portal.targetArea;
                         sim.px = portal.targetX;
                         sim.py = portal.targetY;
+                        sim.lastSyncedPos = { areaId: portal.targetArea, x: portal.targetX, y: portal.targetY };
                         sim.targetX = null;
                         sim.targetY = null;
                         sim.pendingBuilding = null;
@@ -903,11 +909,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               if (now > sim.portalCooldownUntil && sim.areaId === activeAreaId) {
                 for (const portal of area.portals) {
                   if (Math.hypot(sim.px - portal.x, sim.py - portal.y) <= portal.radius) {
-                    sim.portalCooldownUntil = now + 260;
+                    sim.portalCooldownUntil = now + 900;
                     sim.encounterCooldownUntil = now + 900;
                     sim.areaId = portal.targetArea;
                     sim.px = portal.targetX;
                     sim.py = portal.targetY;
+                    sim.lastSyncedPos = { areaId: portal.targetArea, x: portal.targetX, y: portal.targetY };
                     sim.targetX = null;
                     sim.targetY = null;
                     sim.pendingBuilding = null;
@@ -1116,13 +1123,21 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
-            // 3. Kebun 32 Petak (8×4, ukuran 0.5×) di Area 00
+            // 3. Kebun 40 Petak (8×5) di Area 00
+            const gardenTotalW =
+              GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW +
+              (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap +
+              20;
+            const gardenTotalH =
+              GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH +
+              (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap +
+              20;
             if (
               activeAreaId === 'area_0' &&
-              GARDEN_ORIGIN.x + 360 >= viewMinX &&
-              GARDEN_ORIGIN.x - 20 <= viewMaxX &&
-              GARDEN_ORIGIN.y + 180 >= viewMinY &&
-              GARDEN_ORIGIN.y - 30 <= viewMaxY
+              GARDEN_ORIGIN.x - 10 + gardenTotalW >= viewMinX &&
+              GARDEN_ORIGIN.x - 10 <= viewMaxX &&
+              GARDEN_ORIGIN.y - 10 + gardenTotalH >= viewMinY &&
+              GARDEN_ORIGIN.y - 10 <= viewMaxY
             ) {
               drawGardenPlots(ctx, gs.gardenPlots, now, gs.seasonIndex);
             }
@@ -1632,7 +1647,7 @@ function planAutoPlayStep(
   const totalSeeds = Object.values(gs.bag.seeds).reduce((sum, n) => sum + (n || 0), 0);
   const sellableCount = getSellableBerryCount(gs);
 
-  // 1. Tugas Kebun 32 Petak di Area 00 (Panen -> Siram -> Tanam)
+  // 1. Tugas Kebun 40 Petak (8×5) di Area 00 (Panen -> Siram -> Tanam)
   if (readyPlot) {
     const center = getGardenPlotCenter(readyPlot.index);
     const berryName = BERRY_MAP[readyPlot.berryId!]?.name || 'Berry';
@@ -1781,8 +1796,8 @@ function drawAreaSceneDetails(
   // 1. Detail Khusus Area 00: Kunang-kunang Malam & Lentera Desa
   if (areaId === 'area_0') {
     const lanterns = [
-      { x: 1560, y: 510 },
-      { x: 1890, y: 510 },
+      { x: 1538, y: 468 },
+      { x: 1995, y: 468 },
       { x: 1110, y: 790 },
       { x: 1560, y: 790 },
     ];
@@ -2078,7 +2093,7 @@ function drawGardenPlots(
     GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap + 20;
 
   ctx.save();
-  // Pagar kayu area kebun 32 petak (bingkai 4 sisi sama rata tanpa teks)
+  // Pagar kayu area kebun 40 petak (8×5) bingkai 4 sisi sama rata tanpa teks
   ctx.fillStyle = 'rgba(92, 64, 40, 0.9)';
   roundRect(ctx, GARDEN_ORIGIN.x - 10, GARDEN_ORIGIN.y - 10, totalW, totalH, 9);
   ctx.fill();

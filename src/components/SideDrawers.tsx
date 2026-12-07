@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ArrowRightLeft,
+  BookOpen,
   Check,
   CircleDot,
   Cloud,
@@ -13,8 +14,6 @@ import {
   Save,
   Sprout,
   Users,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
@@ -37,6 +36,7 @@ import {
 } from '../types/game';
 import { AREA_LABELS, SEASON_NAMES } from '../utils/saveManager';
 import { BagEncyclopediaView } from './BagEncyclopediaView';
+import { PokemonEncyclopediaView } from './PokemonEncyclopediaView';
 
 interface SideDrawersProps {
   modal: Exclude<
@@ -49,10 +49,6 @@ interface SideDrawersProps {
   trainerProfile: TrainerProfile | null;
   cloudSaves: CloudSaveSummary[];
   cloudBusy: boolean;
-  muted: boolean;
-  masterVolume: number;
-  onToggleMute: () => void;
-  onSetMasterVolume: (level: number) => void;
   onGoogleLogin: () => void;
   onGoogleLogout: () => void;
   onSaveToCloud: (slotIndex: number) => void;
@@ -79,10 +75,6 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
   trainerProfile,
   cloudSaves,
   cloudBusy,
-  muted,
-  masterVolume,
-  onToggleMute,
-  onSetMasterVolume,
   onGoogleLogin,
   onGoogleLogout,
   onSaveToCloud,
@@ -121,16 +113,17 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
     BERRY: berryTab === 'ENCYCLOPEDIA' ? 'Berry & Ensiklopedia Item' : 'Berry & Bibit Kebun',
     POKEBALL: 'Koleksi Poké Ball',
     SIMPAN: 'Simpan & Kelola Permainan',
-    SUARA: 'Pengaturan Suara & Musik',
+    ENSIKLOPEDIA: 'Ensiklopedia Pokémon (Normal, Kuat, Mega, Fusion & Hyper)',
   };
 
   const title =
     modal.type === 'GARDEN_PLOT'
-      ? `Kebun 32 Petak · Petak #${modal.plotIndex + 1}`
+      ? `Kebun 40 Petak · Petak #${modal.plotIndex + 1}`
       : `Tas · ${TAS_TAB_TITLES[tasTab]}`;
 
   const isWideModal =
-    modal.type === 'BAG' && tasTab === 'BERRY' && berryTab === 'ENCYCLOPEDIA';
+    modal.type === 'BAG' &&
+    ((tasTab === 'BERRY' && berryTab === 'ENCYCLOPEDIA') || tasTab === 'ENSIKLOPEDIA');
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#2B2118]/55 p-4">
@@ -156,14 +149,14 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
 
         {modal.type === 'BAG' && (
           <div className="px-5 pt-3 pb-2.5 bg-[#EFE6D2]/60 border-b border-[#D9CCB4]">
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 min-w-0">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 min-w-0">
               {(
                 [
                   { id: 'TIM' as const, label: `Tim (${gameState.team.length}/6)`, icon: Users },
                   { id: 'BERRY' as const, label: 'Berry', icon: Sprout },
                   { id: 'POKEBALL' as const, label: 'Pokeball', icon: CircleDot },
                   { id: 'SIMPAN' as const, label: 'Simpan', icon: Save },
-                  { id: 'SUARA' as const, label: 'Suara', icon: muted ? VolumeX : Volume2 },
+                  { id: 'ENSIKLOPEDIA' as const, label: 'Ensiklopedia', icon: BookOpen },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -888,104 +881,10 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
             </div>
           )}
 
-          {/* TAB SUARA (PALING KANAN) */}
-          {modal.type === 'BAG' && tasTab === 'SUARA' && (() => {
-            const pct = Math.round(masterVolume * 100);
-            const effectiveBoost = (masterVolume * 1.75).toFixed(2);
-            return (
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="font-display text-sm font-bold text-[#4A3728]">
-                      Status Suara Game
-                    </div>
-                    <div className="text-xs text-[#7A6652]">
-                      {muted
-                        ? 'Semua musik latar dan efek suara sedang dibisukan.'
-                        : 'Musik latar (maks 85% dari SFX) dan efek suara sedang aktif.'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onToggleMute}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      muted
-                        ? 'bg-[#D94E41] text-white hover:bg-[#C03E32]'
-                        : 'bg-[#2F855A] text-white hover:bg-[#276749]'
-                    }`}
-                  >
-                    {muted ? (
-                      <VolumeX className="w-4 h-4" />
-                    ) : (
-                      <Volume2 className="w-4 h-4" />
-                    )}
-                    <span>{muted ? 'Suara Bisu' : 'Suara Aktif'}</span>
-                  </button>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-display text-sm font-bold text-[#4A3728]">
-                        Penggeser Volume Maksimal (1.75×)
-                      </div>
-                      <div className="text-xs text-[#7A6652] tabular-nums">
-                        Daya suara saat ini: {pct}% ({effectiveBoost}× volume awal)
-                      </div>
-                    </div>
-                    <span className="text-lg font-bold text-[#D94E41] tabular-nums">
-                      {pct}%
-                    </span>
-                  </div>
-
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={pct}
-                    aria-label="Penggeser Volume Game"
-                    onChange={(e) => onSetMasterVolume(Number(e.target.value) / 100)}
-                    className="w-full h-2.5 rounded-lg appearance-none cursor-pointer bg-[#EFE6D2] accent-[#D94E41]"
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[0, 25, 50, 75, 100].map((preset) => {
-                        const isSel = pct === preset;
-                        return (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              onSetMasterVolume(preset / 100);
-                              if (!muted && preset > 0) soundEngine.playClick();
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold tabular-nums transition-colors cursor-pointer ${
-                              isSel
-                                ? 'bg-[#4A3728] text-[#FFFBEB]'
-                                : 'bg-[#EFE6D2] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#E5D8BC]'
-                            }`}
-                          >
-                            {preset}%
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => soundEngine.playPortalChime()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] cursor-pointer whitespace-nowrap"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>Uji Suara</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          {/* TAB ENSIKLOPEDIA POKÉMON (PALING KANAN) */}
+          {modal.type === 'BAG' && tasTab === 'ENSIKLOPEDIA' && (
+            <PokemonEncyclopediaView gameState={gameState} />
+          )}
         </div>
       </div>
     </div>

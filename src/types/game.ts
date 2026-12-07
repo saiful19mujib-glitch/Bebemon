@@ -271,7 +271,7 @@ export type AppScreen =
   | 'PLAYING'
   | 'TOURNAMENT';
 
-export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'SIMPAN' | 'SUARA';
+export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'SIMPAN' | 'ENSIKLOPEDIA';
 
 export type ActiveModal =
   | null

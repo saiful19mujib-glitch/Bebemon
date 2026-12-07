@@ -804,7 +804,7 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
 
 function clampCoopLevel(level: number, allowOverCap = false): number {
   const snapped = Math.round(level / 5) * 5;
-  return Math.max(10, Math.min(allowOverCap ? 85 : 80, snapped));
+  return Math.max(30, Math.min(allowOverCap ? 85 : 80, snapped));
 }
 
 export function pickRandomAreaWildSpecies(areaId: AreaId, excludeSpeciesId: string): string {

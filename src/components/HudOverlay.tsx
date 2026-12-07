@@ -8,11 +8,15 @@ import {
   Maximize2,
   Minimize2,
   Pause,
+  SlidersHorizontal,
   Smartphone,
   Swords,
   Trophy,
   Tv,
   Users,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { AREAS, DAYS_PER_SEASON } from '../data/gameData';
@@ -88,6 +92,10 @@ interface HudOverlayProps {
   onOpenModal: (modal: ActiveModal) => void;
   onOpenTournament: () => void;
   hasClaimableTournamentPrize?: boolean;
+  muted: boolean;
+  masterVolume: number;
+  onToggleMute: () => void;
+  onSetMasterVolume: (level: number) => void;
 }
 
 const SPEED_OPTIONS: SpeedMultiplier[] = [0.5, 1, 2];
@@ -115,7 +123,34 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onOpenModal,
   onOpenTournament,
   hasClaimableTournamentPrize,
+  muted,
+  masterVolume,
+  onToggleMute,
+  onSetMasterVolume,
 }) => {
+  const [isVolumeOpen, setIsVolumeOpen] = React.useState(false);
+  const volumePopoverRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!isVolumeOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (volumePopoverRef.current && !volumePopoverRef.current.contains(e.target as Node)) {
+        setIsVolumeOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsVolumeOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isVolumeOpen]);
+
   const coopPartner = coopParty?.members.find((m) => m.uid !== currentUid);
   const area = AREAS[gameState.areaId];
 
@@ -125,6 +160,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const seasonName = SEASON_NAMES[gameState.seasonIndex % 4];
   const filledSlotsCount = slotSummaries.filter((s) => !s.empty).length;
   const activeSlotLabel = gameState.slotIndex ? `Slot ${gameState.slotIndex}` : 'Simpanan JSON';
+  const volumePct = Math.round(masterVolume * 100);
+  const effectiveBoost = (masterVolume * 1.75).toFixed(2);
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
@@ -354,8 +391,148 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* POJOK KANAN BAWAH: Menu Kode & Iklan (Di Atas Zoom) + Menu Zoom */}
+        {/* POJOK KANAN BAWAH: Kontrol Suara (Di Atas Kode & Iklan) + Kode & Iklan + Menu Zoom */}
         <div className="pointer-events-auto justify-self-end flex flex-col items-end gap-2">
+          {/* Kontrol Suara + Popover Slider Volume */}
+          <div ref={volumePopoverRef} className="relative flex flex-col items-end">
+            {isVolumeOpen && (
+              <div
+                role="dialog"
+                aria-label="Pengaturan Volume Suara"
+                className="absolute bottom-full right-0 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl bg-[#F7F1E3]/98 border border-[#D9CCB4] shadow-xl p-3.5 space-y-3 z-20"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#D9CCB4]/80">
+                  <div>
+                    <div className="font-display text-xs font-bold text-[#4A3728]">
+                      Pengaturan Suara
+                    </div>
+                    <div className="text-[11px] text-[#7A6652] tabular-nums">
+                      Daya suara: {volumePct}% ({effectiveBoost}×)
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-[#D94E41] tabular-nums">
+                      {volumePct}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setIsVolumeOpen(false);
+                      }}
+                      aria-label="Tutup pengatur volume"
+                      className="p-1.5 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={volumePct}
+                    aria-label="Penggeser Volume Game"
+                    onChange={(e) => onSetMasterVolume(Number(e.target.value) / 100)}
+                    className="w-full h-2.5 rounded-lg appearance-none cursor-pointer bg-[#EFE6D2] accent-[#D94E41]"
+                  />
+
+                  <div className="flex items-center justify-between gap-1">
+                    {[0, 25, 50, 75, 100].map((preset) => {
+                      const isSel = volumePct === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            onSetMasterVolume(preset / 100);
+                            if (!muted && preset > 0) soundEngine.playClick();
+                          }}
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                            isSel
+                              ? 'bg-[#4A3728] text-[#FFFBEB]'
+                              : 'bg-[#EFE6D2] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#E5D8BC]'
+                          }`}
+                        >
+                          {preset}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const willUnmute = muted;
+                      onToggleMute();
+                      if (willUnmute) soundEngine.playClick();
+                    }}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      muted
+                        ? 'bg-[#D94E41] text-white hover:bg-[#C03E32]'
+                        : 'bg-[#EFE6D2] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#E5D8BC]'
+                    }`}
+                  >
+                    {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    <span>{muted ? 'Aktifkan' : 'Bisukan'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => soundEngine.playPortalChime()}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#2F855A] text-white text-xs font-bold hover:bg-[#276749] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>Uji Suara</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="inline-flex items-center rounded-xl bg-[#F7F1E3]/95 border border-[#D9CCB4] shadow-md overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  const willUnmute = muted;
+                  onToggleMute();
+                  if (willUnmute) soundEngine.playClick();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title={muted ? 'Aktifkan suara game' : 'Bisukan suara game'}
+              >
+                {muted ? (
+                  <VolumeX className="w-4 h-4 text-[#D94E41]" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-[#2F855A]" />
+                )}
+                <span>{muted ? 'Suara Bisu' : 'Suara Aktif'}</span>
+                <span className="text-[#7A6652] tabular-nums">· {volumePct}%</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setIsVolumeOpen((prev) => !prev);
+                }}
+                aria-expanded={isVolumeOpen}
+                aria-label="Atur Volume Suara"
+                title="Atur Volume Suara"
+                className={`inline-flex items-center justify-center px-2.5 py-1.5 border-l border-[#D9CCB4] transition-colors cursor-pointer ${
+                  isVolumeOpen
+                    ? 'bg-[#4A3728] text-[#FFFBEB]'
+                    : 'text-[#4A3728] hover:bg-[#EFE6D2]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
           {/* Menu Kode & Iklan */}
           <button
             type="button"
