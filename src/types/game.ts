@@ -2,11 +2,17 @@ export type AreaId =
   | 'area_0'
   | 'area_1'
   | 'area_1b'
+  | 'area_1c'
   | 'area_2a'
   | 'area_2b'
+  | 'area_2c'
+  | 'area_2d'
   | 'area_3'
   | 'area_3b'
-  | 'area_4a';
+  | 'area_4a'
+  | 'area_4b'
+  | 'area_4c'
+  | 'area_4d';
 
 export type SeasonId = 'semi' | 'panas' | 'gugur' | 'salju';
 
@@ -47,7 +53,9 @@ export type BuildingId =
   | 'rumah_player'
   | 'poke_market'
   | 'poke_center_mart'
-  | 'poke_training_center';
+  | 'poke_center_mart_2d'
+  | 'poke_training_center'
+  | 'poke_training_center_2b';
 
 export type BallId = 'poke_ball' | 'ultra_ball' | 'master_ball';
 
@@ -269,7 +277,8 @@ export type AppScreen =
   | 'STARTER'
   | 'COIN_BONUS'
   | 'PLAYING'
-  | 'TOURNAMENT';
+  | 'TOURNAMENT'
+  | 'ENCYCLOPEDIA';
 
 export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'SIMPAN' | 'ENSIKLOPEDIA';
 
@@ -279,7 +288,8 @@ export type ActiveModal =
   | { type: 'GARDEN_PLOT'; plotIndex: number }
   | { type: 'BAG'; initialTab?: TasTab }
   | { type: 'LEADERBOARD'; initialTab?: 'RANK' | 'ONLINE' }
-  | { type: 'CODE_AD' };
+  | { type: 'CODE_AD' }
+  | { type: 'WORLD_MAP' };
 
 type BattlePhase =
   | 'PLAYER_CHOICE'
@@ -290,7 +300,7 @@ type BattlePhase =
   | 'ITEM_ANIM'
   | 'BATTLE_END';
 
-export type FusionFormId = 'pikamew' | 'pikamewth' | 'mewmeoth' | 'macevi' | 'arbzeewing' | 'starnix' | 'blachasaur';
+export type FusionFormId = 'pikamew' | 'pikamewth' | 'mewmeoth' | 'macevi' | 'starnix';
 
 export interface FusionFormDef {
   id: FusionFormId;

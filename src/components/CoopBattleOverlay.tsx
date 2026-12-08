@@ -845,9 +845,9 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                 />
               ) : subTab === 'BALLS' ? (
                 <div className="space-y-2">
-                  {(Boolean(selectedEnemy?.uncatchable) || battle.areaId === 'area_4a') && (
+                  {(Boolean(selectedEnemy?.uncatchable) || battle.areaId === 'area_4c') && (
                     <div className="p-2.5 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-xs font-semibold text-[#991B1B]">
-                      Pokémon penjaga Markas Tim Rocket (Area 4A) tidak dapat ditangkap!
+                      Pokémon penjaga Markas Tim Rocket (Area 4C) tidak dapat ditangkap!
                     </div>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -856,7 +856,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                       const count = battle.self.balls[ballId] || 0;
                       const targetActive = selectedEnemy && selectedEnemy.status === 'ACTIVE';
                       const targetUncatchable =
-                        Boolean(selectedEnemy?.uncatchable) || battle.areaId === 'area_4a';
+                        Boolean(selectedEnemy?.uncatchable) || battle.areaId === 'area_4c';
                       const hpRatio = targetActive
                         ? selectedEnemy.hp / Math.max(1, selectedEnemy.maxHp)
                         : 1;

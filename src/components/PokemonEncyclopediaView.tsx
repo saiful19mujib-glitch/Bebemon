@@ -1,48 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Search } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { GameStateData } from '../types/game';
 import {
-  AREAS,
-  FUSION_FORM_LIST,
-  FUSION_MIN_LEVEL,
-  MEGA_MIN_LEVEL,
-  POKEMON_LIST,
-  POKEMON_SPECIES,
-} from '../data/gameData';
-import { GameStateData, MoveDef, PokemonSpecies, PokemonType } from '../types/game';
+  buildEncyclopediaCatalog,
+  EncyclopediaEntry,
+  EncyclopediaTier,
+} from '../utils/encyclopediaData';
 
 interface PokemonEncyclopediaViewProps {
   gameState: GameStateData;
 }
-
-type EncyclopediaTier = 'ALL' | 'NORMAL' | 'STRONG' | 'MEGA' | 'FUSION' | 'HYPER';
-
-interface EncyclopediaEntry {
-  id: string;
-  title: string;
-  subtitle: string;
-  types: PokemonType[];
-  spritePath: string;
-  description: string;
-  hp: number;
-  atk: number;
-  def: number;
-  spd: number;
-  totalStats: number;
-  locationOrRule: string;
-  statusLabel: string;
-  statusActive: boolean;
-  moves: MoveDef[];
-}
-
-const SPECIAL_SPECIES_IDS = new Set(['mega_mewtwo_x', 'mega_mewtwo_y', 'arbzeewing']);
-const STRONG_STAT_THRESHOLD = 560;
-
-function getSpeciesTotalStats(sp: PokemonSpecies): number {
-  return sp.baseHp + sp.baseAtk + sp.baseDef + sp.baseSpd;
-}
-
-const HYPER_POKEMON_ENTRIES: EncyclopediaEntry[] = [];
 
 export const PokemonEncyclopediaView: React.FC<PokemonEncyclopediaViewProps> = ({
   gameState,
@@ -50,162 +18,10 @@ export const PokemonEncyclopediaView: React.FC<PokemonEncyclopediaViewProps> = (
   const [activeTier, setActiveTier] = useState<EncyclopediaTier>('ALL');
   const [query, setQuery] = useState('');
 
-  const { normalList, strongList, megaList, fusionList, hyperList } = useMemo(() => {
-    const caughtSet = new Set(gameState.caughtSpeciesIds);
-
-    const regularSpecies = POKEMON_LIST.filter((sp) => !SPECIAL_SPECIES_IDS.has(sp.id));
-
-    const toRegularEntry = (sp: PokemonSpecies): EncyclopediaEntry => {
-      const area = AREAS[sp.habitatArea];
-      const totalStats = getSpeciesTotalStats(sp);
-      const caught = caughtSet.has(sp.id);
-      return {
-        id: sp.id,
-        title: `#${String(sp.dexNumber).padStart(2, '0')} ${sp.name}`,
-        subtitle: `Lv. Alam ${sp.recommendedLevel} · Peluang Tangkap ${Math.round(sp.catchRate * 100)}%`,
-        types: sp.types,
-        spritePath: sp.spritePath,
-        description: sp.description,
-        hp: sp.baseHp,
-        atk: sp.baseAtk,
-        def: sp.baseDef,
-        spd: sp.baseSpd,
-        totalStats,
-        locationOrRule: area ? `Habitat: Area ${area.code} (${area.name})` : 'Habitat Alam',
-        statusLabel: caught ? 'Tertangkap' : 'Belum Tertangkap',
-        statusActive: caught,
-        moves: sp.moves,
-      };
-    };
-
-    const normal = regularSpecies
-      .filter((sp) => getSpeciesTotalStats(sp) < STRONG_STAT_THRESHOLD)
-      .sort((a, b) => getSpeciesTotalStats(a) - getSpeciesTotalStats(b))
-      .map(toRegularEntry);
-
-    const strong = regularSpecies
-      .filter((sp) => getSpeciesTotalStats(sp) >= STRONG_STAT_THRESHOLD)
-      .sort((a, b) => getSpeciesTotalStats(a) - getSpeciesTotalStats(b))
-      .map(toRegularEntry);
-
-    const megaDefs: Array<{
-      id: string;
-      name: string;
-      baseSpeciesId: string;
-      overrideSpeciesId?: string;
-      spritePath: string;
-      description: string;
-    }> = [
-      {
-        id: 'mega_mewtwo_x',
-        name: 'Mega Mewtwo X',
-        baseSpeciesId: 'mewtwo',
-        overrideSpeciesId: 'mega_mewtwo_x',
-        spritePath: '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png',
-        description:
-          'Wujud Mega Mewtwo X dengan kekuatan fisik dan daya serang jarak dekat ekstrem.',
-      },
-      {
-        id: 'mega_mewtwo_y',
-        name: 'Mega Mewtwo Y',
-        baseSpeciesId: 'mewtwo',
-        overrideSpeciesId: 'mega_mewtwo_y',
-        spritePath: '/assets/aistudio/mega_mewtwo_y_152e53b1.png',
-        description:
-          'Wujud Mega Mewtwo Y dengan energi psikis murni serta kecepatan tinggi.',
-      },
-      {
-        id: 'mega_rayquaza',
-        name: 'Mega Rayquaza',
-        baseSpeciesId: 'rayquaza',
-        spritePath: '/assets/aistudio/mega_rayquaza_2cf3cf60.png',
-        description:
-          'Evolusi Mega penguasa langit yang melipatgandakan seluruh kekuatan tempur 1.5×.',
-      },
-      {
-        id: 'primal_groudon',
-        name: 'Primal Groudon',
-        baseSpeciesId: 'groudon',
-        spritePath: '/assets/aistudio/primal_groudan_6158dd74.png',
-        description:
-          'Kebangkitan purba Groudon dengan energi magma membara dan kekuatan 1.5×.',
-      },
-      {
-        id: 'primal_kyogre',
-        name: 'Primal Kyogre',
-        baseSpeciesId: 'kyogre',
-        spritePath: '/assets/aistudio/primal_kyogre_9f1b6e66.png',
-        description:
-          'Kebangkitan purba Kyogre dengan kuasa samudera purba dan kekuatan 1.5×.',
-      },
-    ];
-
-    const mega: EncyclopediaEntry[] = megaDefs.map((def) => {
-      const parentSp = POKEMON_SPECIES[def.baseSpeciesId];
-      const overrideSp = def.overrideSpeciesId ? POKEMON_SPECIES[def.overrideSpeciesId] : undefined;
-      const hp = overrideSp ? overrideSp.baseHp : Math.round(parentSp.baseHp * 1.5);
-      const atk = overrideSp ? overrideSp.baseAtk : Math.round(parentSp.baseAtk * 1.5);
-      const defStat = overrideSp ? overrideSp.baseDef : Math.round(parentSp.baseDef * 1.5);
-      const spd = overrideSp ? overrideSp.baseSpd : Math.round(parentSp.baseSpd * 1.5);
-      const parentCaught = caughtSet.has(def.baseSpeciesId);
-
-      return {
-        id: def.id,
-        title: def.name,
-        subtitle: `Wujud Mega dari ${parentSp.name} · Min. Lv.${MEGA_MIN_LEVEL} (+5 Lv di Battle)`,
-        types: overrideSp ? overrideSp.types : parentSp.types,
-        spritePath: def.spritePath,
-        description: overrideSp ? overrideSp.description : def.description,
-        hp,
-        atk,
-        def: defStat,
-        spd,
-        totalStats: hp + atk + defStat + spd,
-        locationOrRule: `Syarat: ${parentSp.name} minimal Lv.${MEGA_MIN_LEVEL}`,
-        statusLabel: parentCaught ? 'Induk Dimiliki' : 'Induk Belum Dimiliki',
-        statusActive: parentCaught,
-        moves: overrideSp ? overrideSp.moves : parentSp.moves,
-      };
-    });
-
-    const fusion: EncyclopediaEntry[] = FUSION_FORM_LIST.map((form) => {
-      const baseSp = POKEMON_SPECIES[form.requiredSpeciesIds[0]] || POKEMON_SPECIES.pikachu;
-      const ingredientNames = form.requiredSpeciesIds.map(
-        (id) => POKEMON_SPECIES[id]?.name || id
-      );
-      const allOwned = form.requiredSpeciesIds.every((id) => caughtSet.has(id));
-      const hp = Math.round(baseSp.baseHp * form.statMultiplier);
-      const atk = Math.round(baseSp.baseAtk * form.statMultiplier);
-      const defStat = Math.round(baseSp.baseDef * form.statMultiplier);
-      const spd = Math.round(baseSp.baseSpd * form.statMultiplier);
-
-      return {
-        id: `fusion_${form.id}`,
-        title: form.name,
-        subtitle: `Pengali Fusion ${form.statMultiplier.toFixed(2)}× · Min. Lv.${FUSION_MIN_LEVEL} (+5 Lv)`,
-        types: form.types,
-        spritePath: form.spritePath,
-        description: form.description,
-        hp,
-        atk,
-        def: defStat,
-        spd,
-        totalStats: hp + atk + defStat + spd,
-        locationOrRule: `Bahan: ${ingredientNames.join(' + ')}`,
-        statusLabel: allOwned ? 'Bahan Lengkap' : 'Bahan Belum Lengkap',
-        statusActive: allOwned,
-        moves: form.moves,
-      };
-    });
-
-    return {
-      normalList: normal,
-      strongList: strong,
-      megaList: mega,
-      fusionList: fusion,
-      hyperList: HYPER_POKEMON_ENTRIES,
-    };
-  }, [gameState.caughtSpeciesIds]);
+  const { sections: rawSections, totalPokemonEntries } = useMemo(
+    () => buildEncyclopediaCatalog(gameState.caughtSpeciesIds),
+    [gameState.caughtSpeciesIds]
+  );
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -218,51 +34,15 @@ export const PokemonEncyclopediaView: React.FC<PokemonEncyclopediaViewProps> = (
     });
   };
 
-  const sections = [
-    {
-      id: 'NORMAL' as const,
-      title: '1. Pokémon Normal',
-      note: 'Total Stat Dasar < 560',
-      items: filterEntries(normalList),
-      totalCount: normalList.length,
-    },
-    {
-      id: 'STRONG' as const,
-      title: '2. Pokémon Kuat',
-      note: 'Total Stat Dasar ≥ 560',
-      items: filterEntries(strongList),
-      totalCount: strongList.length,
-    },
-    {
-      id: 'MEGA' as const,
-      title: '3. Pokémon Mega',
-      note: `Wujud Mega & Primal (Min. Lv.${MEGA_MIN_LEVEL})`,
-      items: filterEntries(megaList),
-      totalCount: megaList.length,
-    },
-    {
-      id: 'FUSION' as const,
-      title: '4. Pokémon Fusion',
-      note: `Gabungan Spesies (Min. Lv.${FUSION_MIN_LEVEL})`,
-      items: filterEntries(fusionList),
-      totalCount: fusionList.length,
-    },
-    {
-      id: 'HYPER' as const,
-      title: '5. Pokémon Hyper',
-      note: 'Daftar masih dikosongkan',
-      items: filterEntries(hyperList),
-      totalCount: hyperList.length,
-    },
-  ];
+  const sections = rawSections.map((sec) => ({
+    ...sec,
+    items: filterEntries(sec.items),
+  }));
 
   const visibleSections =
     activeTier === 'ALL'
       ? sections
       : sections.filter((sec) => sec.id === activeTier);
-
-  const totalPokemonEntries =
-    normalList.length + strongList.length + megaList.length + fusionList.length + hyperList.length;
 
   return (
     <div className="space-y-4">
@@ -282,11 +62,10 @@ export const PokemonEncyclopediaView: React.FC<PokemonEncyclopediaViewProps> = (
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'ALL' as const, label: `Semua (${totalPokemonEntries})` },
-            { id: 'NORMAL' as const, label: `1. Normal (${normalList.length})` },
-            { id: 'STRONG' as const, label: `2. Kuat (${strongList.length})` },
-            { id: 'MEGA' as const, label: `3. Mega (${megaList.length})` },
-            { id: 'FUSION' as const, label: `4. Fusion (${fusionList.length})` },
-            { id: 'HYPER' as const, label: `5. Hyper (${hyperList.length})` },
+            ...sections.map((sec) => ({
+              id: sec.id,
+              label: `${sec.shortLabel} (${sec.totalCount})`,
+            })),
           ].map((tab) => {
             const active = activeTier === tab.id;
             return (
@@ -329,10 +108,10 @@ export const PokemonEncyclopediaView: React.FC<PokemonEncyclopediaViewProps> = (
                   <BookOpen className="w-4 h-4" />
                 </div>
                 <div className="text-sm font-bold text-[#4A3728]">
-                  Daftar Pokémon Hyper Masih Kosong
+                  Daftar Pokémon Hyper Masih Kosong (Maks. Lv. 90)
                 </div>
                 <p className="text-xs text-[#7A6652]">
-                  Belum ada spesies Pokémon Hyper yang didaftarkan pada ensiklopedia saat ini.
+                  Belum ada spesies Pokémon Hyper yang didaftarkan. Mode Hyper mencapai puncak Lv. 90 dengan mengaktifkan 1× Cyanmax Berry saat bertarung setelah wujud Mega atau Fusion (Lv. 85) aktif.
                 </p>
               </div>
             ) : section.items.length === 0 ? (
@@ -384,7 +163,7 @@ export const PokemonEncyclopediaView: React.FC<PokemonEncyclopediaViewProps> = (
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[#7A6652]">{entry.locationOrRule}</span>
                         <span className="font-bold text-[#D94E41]">
-                          Total Stat {entry.totalStats}
+                          Total Lv.{entry.maxLevel}: {entry.totalStats}
                         </span>
                       </div>
 

@@ -92,6 +92,22 @@ const BOT_LEAD_SPECIES = [
   'golisopod',
   'nihilego',
   'miraidon',
+  'eevee',
+  'jigglypuff',
+  'ditto',
+  'umbreon',
+  'mimikyu',
+  'lapras',
+  'greninja',
+  'lucario',
+  'gengar',
+  'garchomp',
+  'psyduck',
+  'snorlax',
+  'dragonite',
+  'zoroark',
+  'blaziken',
+  'metagross',
 ];
 
 export const TOURNAMENT_PRIZE_TIERS: Array<{ rankLabel: string; coins: number }> = [

@@ -1,10 +1,12 @@
 import React from 'react';
 import {
   Backpack,
+  BookOpen,
   Clock,
   Coins,
   FastForward,
   Gift,
+  Map as MapIcon,
   Maximize2,
   Minimize2,
   Pause,
@@ -91,6 +93,7 @@ interface HudOverlayProps {
   onSetSpeed: (speed: SpeedMultiplier) => void;
   onOpenModal: (modal: ActiveModal) => void;
   onOpenTournament: () => void;
+  onOpenEncyclopedia: () => void;
   hasClaimableTournamentPrize?: boolean;
   muted: boolean;
   masterVolume: number;
@@ -122,6 +125,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onSetSpeed,
   onOpenModal,
   onOpenTournament,
+  onOpenEncyclopedia,
   hasClaimableTournamentPrize,
   muted,
   masterVolume,
@@ -251,42 +255,70 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-1.5 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenModal({ type: 'BAG' });
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#4A3728] text-[#FFFBEB] text-xs font-semibold hover:bg-[#3A2B1F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Backpack className="w-3.5 h-3.5 text-[#FBBF24]" />
-              <span>Tas</span>
-            </button>
+          <div className="flex flex-col items-end gap-1.5">
+            <div className="flex items-center justify-end gap-1.5 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl shadow-md p-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenModal({ type: 'BAG' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#4A3728] text-[#FFFBEB] text-xs font-semibold hover:bg-[#3A2B1F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Backpack className="w-3.5 h-3.5 text-[#FBBF24]" />
+                <span>Tas</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenTournament();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D97706] text-white text-xs font-semibold hover:bg-[#B45309] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Trophy className="w-3.5 h-3.5" />
-              <span>{hasClaimableTournamentPrize ? 'Turnamen (Klaim)' : 'Turnamen'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenTournament();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D97706] text-white text-xs font-semibold hover:bg-[#B45309] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                <span>{hasClaimableTournamentPrize ? 'Turnamen (Klaim)' : 'Turnamen'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenModal({ type: 'LEADERBOARD' });
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
-            >
-              <Swords className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>PvP ({onlineCount})</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenModal({ type: 'LEADERBOARD' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+              >
+                <Swords className="w-3.5 h-3.5 text-[#2563EB]" />
+                <span>PvP ({onlineCount})</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenEncyclopedia();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F7F1E3]/95 border border-[#D9CCB4] shadow-md text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#D94E41]" />
+                <span>Ensiklopedia</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenModal({ type: 'WORLD_MAP' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F7F1E3]/95 border border-[#D9CCB4] shadow-md text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5 text-[#2F855A]" />
+                <span>Peta</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

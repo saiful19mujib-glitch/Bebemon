@@ -7,6 +7,7 @@ import { BuildingModals } from './components/BuildingModals';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { CodeAdModal } from './components/CodeAdModal';
 import { CoopBattleOverlay } from './components/CoopBattleOverlay';
+import { EncyclopediaScene } from './components/EncyclopediaScene';
 import { HudOverlay } from './components/HudOverlay';
 import { InitialCoinBonusScreen } from './components/InitialCoinBonusScreen';
 import { LoadGameSelectScreen } from './components/LoadGameSelectScreen';
@@ -23,6 +24,7 @@ import { StarterSelectScreen } from './components/StarterSelectScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { TournamentScene } from './components/TournamentScene';
 import { WorldCanvas, AutoPlayAction } from './components/WorldCanvas';
+import { WorldMapModal } from './components/WorldMapModal';
 import { auth, signInWithGooglePopup, signOutFirebase } from './firebase';
 import { preloadWorldMaps } from './utils/imageCache';
 import {
@@ -1406,9 +1408,9 @@ export default function App() {
       const sp = POKEMON_SPECIES[spawn.speciesId];
       const isUncatchable =
         Boolean(spawn.uncatchable) ||
-        prev.areaId === 'area_4a' ||
+        prev.areaId === 'area_4c' ||
         Boolean(sp?.uncatchable);
-      const allowOverCap = spawn.level > MAX_POKEMON_LEVEL || prev.areaId === 'area_4a';
+      const allowOverCap = spawn.level > MAX_POKEMON_LEVEL || prev.areaId === 'area_4c';
       const enemy = createPokemonInstance(
         spawn.speciesId,
         spawn.level,
@@ -2031,7 +2033,7 @@ export default function App() {
             ? battle || pvpBattle || coopBattle
               ? 'PAUSED'
               : 'EXPLORING'
-            : screen === 'TOURNAMENT'
+            : screen === 'TOURNAMENT' || screen === 'ENCYCLOPEDIA'
             ? 'PAUSED'
             : 'TITLE'
         }
@@ -2178,6 +2180,10 @@ export default function App() {
               setScreen('TOURNAMENT');
               void handleRefreshTournament();
             }}
+            onOpenEncyclopedia={() => {
+              setActiveModal(null);
+              setScreen('ENCYCLOPEDIA');
+            }}
             hasClaimableTournamentPrize={Boolean(tournamentSnapshot?.claimableSession)}
             muted={muted}
             masterVolume={masterVolume}
@@ -2199,6 +2205,13 @@ export default function App() {
             onRegisterTournament={() => void handleRegisterTournament()}
             onStartTournamentMatch={() => void handleStartTournamentMatch()}
             onClaimTournamentPrize={(sid) => void handleClaimTournamentPrize(sid)}
+            onBackToWorld={() => setScreen('PLAYING')}
+          />
+        )}
+
+        {screen === 'ENCYCLOPEDIA' && !pvpBattle && (
+          <EncyclopediaScene
+            gameState={gameState}
             onBackToWorld={() => setScreen('PLAYING')}
           />
         )}
@@ -2224,12 +2237,13 @@ export default function App() {
         />
       )}
 
-      {/* Modal Kebun, Tim, Tas, Peta, Simpan */}
+      {/* Modal Kebun, Tim, Tas, Simpan */}
       {screen === 'PLAYING' &&
         activeModal &&
         activeModal.type !== 'BUILDING' &&
         activeModal.type !== 'LEADERBOARD' &&
-        activeModal.type !== 'CODE_AD' && (
+        activeModal.type !== 'CODE_AD' &&
+        activeModal.type !== 'WORLD_MAP' && (
           <SideDrawers
             modal={activeModal}
             gameState={gameState}
@@ -2253,6 +2267,10 @@ export default function App() {
             onUseBerryOnPokemon={handleUseBerryOnPokemon}
             onSaveToSlot={handleSaveToSlot}
             onDownloadJson={handleDownloadJson}
+            onOpenEncyclopedia={() => {
+              setActiveModal(null);
+              setScreen('ENCYCLOPEDIA');
+            }}
             onExitToTitle={() => {
               soundEngine.playClick();
               setActiveModal(null);
@@ -2284,6 +2302,17 @@ export default function App() {
           onClose={() => setActiveModal(null)}
           onRedeemGiftCode={handleRedeemGiftCode}
           onCompleteSimulatedAd={handleCompleteSimulatedAd}
+        />
+      )}
+
+      {/* Modal Peta Dunia Semua Area */}
+      {screen === 'PLAYING' && activeModal?.type === 'WORLD_MAP' && (
+        <WorldMapModal
+          currentAreaId={gameState.areaId}
+          characterId={gameState.characterId}
+          playerName={gameState.playerName}
+          caughtSpeciesIds={gameState.caughtSpeciesIds}
+          onClose={() => setActiveModal(null)}
         />
       )}
 

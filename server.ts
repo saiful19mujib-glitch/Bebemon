@@ -2446,8 +2446,8 @@ async function startServer() {
 
         const areaId = (msg.areaId as AreaId) || player.areaId || 'area_0';
         const primarySpeciesId = String(msg.speciesId || 'celebi');
-        const maxCoopLv = areaId === 'area_4a' ? 85 : 80;
-        const level = Math.max(10, Math.min(maxCoopLv, Math.round(Number(msg.level) || 25)));
+        const maxCoopLv = 80;
+        const level = Math.max(30, Math.min(maxCoopLv, Math.round(Number(msg.level) || 30)));
         const partnerSpeciesId = pickRandomAreaWildSpecies(areaId, primarySpeciesId);
 
         const enemy0 = buildCoopWildEnemy(primarySpeciesId, level, 0, areaId);

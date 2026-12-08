@@ -13,10 +13,8 @@ import {
 } from '../types/game';
 import { getTilesetStaticCollisionRects } from './tilesetRenderer';
 
-const PLAYER_RADIUS = 15;
+const PLAYER_RADIUS = 12;
 const NAV_CELL_SIZE = 30;
-const NAV_COLS = Math.ceil(WORLD_WIDTH / NAV_CELL_SIZE); // 60
-const NAV_ROWS = Math.ceil(WORLD_HEIGHT / NAV_CELL_SIZE); // 34
 
 interface RectBox {
   left: number;
@@ -48,6 +46,10 @@ export interface NavPoint {
 
 interface AreaNavGrid {
   areaId: AreaId;
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
   staticRects: RectBox[];
   forageCircles: CircleObstacle[];
   /** Bitmask sel terblokir statis (bangunan + papan + batas tepi) */
@@ -57,6 +59,7 @@ interface AreaNavGrid {
 }
 
 const navGridCache = new Map<AreaId, AreaNavGrid>();
+const staticCollisionRectsCache = new Map<AreaId, RectBox[]>();
 
 export function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -64,23 +67,26 @@ export function clamp(v: number, min: number, max: number): number {
 
 function getBuildingCollisionRect(b: BuildingPlacement): RectBox {
   return {
-    left: b.x + 16,
-    top: b.y + Math.round(b.height * 0.25),
-    right: b.x + b.width - 16,
-    bottom: b.y + b.height - 14,
+    left: b.x + 20,
+    top: b.y + Math.round(b.height * 0.42),
+    right: b.x + b.width - 20,
+    bottom: b.y + b.height - 12,
   };
 }
 
 function getSignpostCollisionRect(s: { x: number; y: number }): RectBox {
   return {
-    left: s.x - 14,
-    top: s.y - 6,
-    right: s.x + 14,
-    bottom: s.y + 26,
+    left: s.x - 10,
+    top: s.y + 4,
+    right: s.x + 10,
+    bottom: s.y + 22,
   };
 }
 
 export function getStaticCollisionRects(areaId: AreaId): RectBox[] {
+  const cached = staticCollisionRectsCache.get(areaId);
+  if (cached) return cached;
+
   const rects: RectBox[] = [];
   for (const b of Object.values(BUILDINGS)) {
     if (b.areaId === areaId) {
@@ -94,6 +100,7 @@ export function getStaticCollisionRects(areaId: AreaId): RectBox[] {
   for (const tRect of getTilesetStaticCollisionRects(areaId)) {
     rects.push(tRect);
   }
+  staticCollisionRectsCache.set(areaId, rects);
   return rects;
 }
 
@@ -219,10 +226,12 @@ export function resolvePlayerCollisions(
   px: number,
   py: number,
   rects: RectBox[],
-  circles: CircleObstacle[]
+  circles: CircleObstacle[],
+  areaWidth = WORLD_WIDTH,
+  areaHeight = WORLD_HEIGHT
 ): { x: number; y: number; wildBlocked: boolean } {
-  let x = clamp(px, 24, WORLD_WIDTH - 24);
-  let y = clamp(py, 28, WORLD_HEIGHT - 24);
+  let x = clamp(px, 24, areaWidth - 24);
+  let y = clamp(py, 28, areaHeight - 24);
   let wildBlocked = false;
 
   // 3 iterasi relaksasi: dorongan lingkaran dulu lalu rintangan statis agar tembok selalu menang
@@ -284,8 +293,8 @@ export function resolvePlayerCollisions(
       }
     }
 
-    x = clamp(x, 24, WORLD_WIDTH - 24);
-    y = clamp(y, 28, WORLD_HEIGHT - 24);
+    x = clamp(x, 24, areaWidth - 24);
+    y = clamp(y, 28, areaHeight - 24);
   }
 
   return { x, y, wildBlocked };
@@ -297,6 +306,10 @@ function getOrBuildAreaNavGrid(areaId: AreaId): AreaNavGrid {
 
   const staticRects = getStaticCollisionRects(areaId);
   const area = AREAS[areaId];
+  const width = area?.width ?? WORLD_WIDTH;
+  const height = area?.height ?? WORLD_HEIGHT;
+  const cols = Math.ceil(width / NAV_CELL_SIZE);
+  const rows = Math.ceil(height / NAV_CELL_SIZE);
   const forageCircles: CircleObstacle[] = area.forageNodes.map((fn) => ({
     x: fn.x,
     y: fn.y + 2,
@@ -305,46 +318,83 @@ function getOrBuildAreaNavGrid(areaId: AreaId): AreaNavGrid {
     id: fn.id,
   }));
 
-  const staticBlocked = new Uint8Array(NAV_COLS * NAV_ROWS);
+  const staticBlocked = new Uint8Array(cols * rows);
   const forageCellMap = new Map<number, string[]>();
 
-  for (let r = 0; r < NAV_ROWS; r++) {
+  // 1. Tandai batas tepi peta (hanya baris & kolom pinggir)
+  for (let r = 0; r < rows; r++) {
     const cy = r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
-    for (let c = 0; c < NAV_COLS; c++) {
-      const cx = c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
-      const idx = r * NAV_COLS + c;
-
-      if (cx < 20 || cx > WORLD_WIDTH - 20 || cy < 22 || cy > WORLD_HEIGHT - 20) {
-        staticBlocked[idx] = 1;
-        continue;
+    if (cy < 22 || cy > height - 20) {
+      const rowOffset = r * cols;
+      for (let c = 0; c < cols; c++) {
+        staticBlocked[rowOffset + c] = 1;
       }
+    }
+  }
+  for (let c = 0; c < cols; c++) {
+    const cx = c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+    if (cx < 20 || cx > width - 20) {
+      for (let r = 0; r < rows; r++) {
+        staticBlocked[r * cols + c] = 1;
+      }
+    }
+  }
 
-      let blockedByRect = false;
-      for (const rect of staticRects) {
-        if (circleIntersectsRect(cx, cy, PLAYER_RADIUS + 4, rect)) {
-          blockedByRect = true;
-          break;
+  // 2. Tandai hanya sel yang tumpang tindih dengan kotak kolisi statis
+  const rectPad = PLAYER_RADIUS + 4;
+  for (const rect of staticRects) {
+    const cMin = Math.max(0, Math.floor((rect.left - rectPad) / NAV_CELL_SIZE) - 1);
+    const cMax = Math.min(cols - 1, Math.ceil((rect.right + rectPad) / NAV_CELL_SIZE) + 1);
+    const rMin = Math.max(0, Math.floor((rect.top - rectPad) / NAV_CELL_SIZE) - 1);
+    const rMax = Math.min(rows - 1, Math.ceil((rect.bottom + rectPad) / NAV_CELL_SIZE) + 1);
+    for (let r = rMin; r <= rMax; r++) {
+      const cy = r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+      for (let c = cMin; c <= cMax; c++) {
+        const idx = r * cols + c;
+        if (staticBlocked[idx] === 1) continue;
+        const cx = c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+        if (circleIntersectsRect(cx, cy, rectPad, rect)) {
+          staticBlocked[idx] = 1;
         }
       }
-      if (blockedByRect) {
-        staticBlocked[idx] = 1;
-        continue;
-      }
+    }
+  }
 
-      const blockingForages: string[] = [];
-      for (const fc of forageCircles) {
-        if (Math.hypot(cx - fc.x, cy - fc.y) < fc.radius + PLAYER_RADIUS + 2 && fc.id) {
-          blockingForages.push(fc.id);
+  // 3. Tandai sel semak forage hanya dalam radius lokalnya
+  for (const fc of forageCircles) {
+    if (!fc.id) continue;
+    const fPad = fc.radius + PLAYER_RADIUS + 2;
+    const fPadSq = fPad * fPad;
+    const cMin = Math.max(0, Math.floor((fc.x - fPad) / NAV_CELL_SIZE) - 1);
+    const cMax = Math.min(cols - 1, Math.ceil((fc.x + fPad) / NAV_CELL_SIZE) + 1);
+    const rMin = Math.max(0, Math.floor((fc.y - fPad) / NAV_CELL_SIZE) - 1);
+    const rMax = Math.min(rows - 1, Math.ceil((fc.y + fPad) / NAV_CELL_SIZE) + 1);
+    for (let r = rMin; r <= rMax; r++) {
+      const cy = r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+      const dy = cy - fc.y;
+      for (let c = cMin; c <= cMax; c++) {
+        const idx = r * cols + c;
+        if (staticBlocked[idx] === 1) continue;
+        const cx = c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+        const dx = cx - fc.x;
+        if (dx * dx + dy * dy < fPadSq) {
+          const list = forageCellMap.get(idx);
+          if (list) {
+            list.push(fc.id);
+          } else {
+            forageCellMap.set(idx, [fc.id]);
+          }
         }
-      }
-      if (blockingForages.length > 0) {
-        forageCellMap.set(idx, blockingForages);
       }
     }
   }
 
   const grid: AreaNavGrid = {
     areaId,
+    width,
+    height,
+    cols,
+    rows,
     staticRects,
     forageCircles,
     staticBlocked,
@@ -360,8 +410,8 @@ function isCellWalkable(
   r: number,
   targetForageId?: string
 ): boolean {
-  if (c < 0 || c >= NAV_COLS || r < 0 || r >= NAV_ROWS) return false;
-  const idx = r * NAV_COLS + c;
+  if (c < 0 || c >= grid.cols || r < 0 || r >= grid.rows) return false;
+  const idx = r * grid.cols + c;
   if (grid.staticBlocked[idx] === 1) return false;
   const fIds = grid.forageCellMap.get(idx);
   if (!fIds || fIds.length === 0) return true;
@@ -375,8 +425,8 @@ function findNearestWalkableCell(
   startR: number,
   targetForageId?: string
 ): { c: number; r: number } {
-  const sc = clamp(startC, 0, NAV_COLS - 1);
-  const sr = clamp(startR, 0, NAV_ROWS - 1);
+  const sc = clamp(startC, 0, grid.cols - 1);
+  const sr = clamp(startR, 0, grid.rows - 1);
   if (isCellWalkable(grid, sc, sr, targetForageId)) {
     return { c: sc, r: sr };
   }
@@ -442,12 +492,12 @@ export function findNearestSafeWorldPoint(
   targetForageId?: string
 ): NavPoint {
   const grid = getOrBuildAreaNavGrid(areaId);
-  const c = Math.floor(clamp(px, 0, WORLD_WIDTH - 1) / NAV_CELL_SIZE);
-  const r = Math.floor(clamp(py, 0, WORLD_HEIGHT - 1) / NAV_CELL_SIZE);
+  const c = Math.floor(clamp(px, 0, grid.width - 1) / NAV_CELL_SIZE);
+  const r = Math.floor(clamp(py, 0, grid.height - 1) / NAV_CELL_SIZE);
   const safeCell = findNearestWalkableCell(grid, c, r, targetForageId);
   return {
-    x: clamp(safeCell.c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 26, WORLD_WIDTH - 26),
-    y: clamp(safeCell.r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 30, WORLD_HEIGHT - 26),
+    x: clamp(safeCell.c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 26, grid.width - 26),
+    y: clamp(safeCell.r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 30, grid.height - 26),
   };
 }
 
@@ -466,22 +516,22 @@ export function findAreaGridPath(
     return [{ x: goalX, y: goalY }];
   }
 
-  const rawStartC = Math.floor(clamp(startX, 0, WORLD_WIDTH - 1) / NAV_CELL_SIZE);
-  const rawStartR = Math.floor(clamp(startY, 0, WORLD_HEIGHT - 1) / NAV_CELL_SIZE);
-  const rawGoalC = Math.floor(clamp(goalX, 0, WORLD_WIDTH - 1) / NAV_CELL_SIZE);
-  const rawGoalR = Math.floor(clamp(goalY, 0, WORLD_HEIGHT - 1) / NAV_CELL_SIZE);
+  const rawStartC = Math.floor(clamp(startX, 0, grid.width - 1) / NAV_CELL_SIZE);
+  const rawStartR = Math.floor(clamp(startY, 0, grid.height - 1) / NAV_CELL_SIZE);
+  const rawGoalC = Math.floor(clamp(goalX, 0, grid.width - 1) / NAV_CELL_SIZE);
+  const rawGoalR = Math.floor(clamp(goalY, 0, grid.height - 1) / NAV_CELL_SIZE);
 
   const startCell = findNearestWalkableCell(grid, rawStartC, rawStartR, targetForageId);
   const goalCell = findNearestWalkableCell(grid, rawGoalC, rawGoalR, targetForageId);
 
-  const startIdx = startCell.r * NAV_COLS + startCell.c;
-  const goalIdx = goalCell.r * NAV_COLS + goalCell.c;
+  const startIdx = startCell.r * grid.cols + startCell.c;
+  const goalIdx = goalCell.r * grid.cols + goalCell.c;
 
   if (startIdx === goalIdx) {
     return [{ x: goalX, y: goalY }];
   }
 
-  const totalCells = NAV_COLS * NAV_ROWS;
+  const totalCells = grid.cols * grid.rows;
   const gScore = new Float32Array(totalCells);
   gScore.fill(Infinity);
   const fScore = new Float32Array(totalCells);
@@ -531,8 +581,8 @@ export function findAreaGridPath(
     }
 
     closed[current] = 1;
-    const cc = current % NAV_COLS;
-    const cr = Math.floor(current / NAV_COLS);
+    const cc = current % grid.cols;
+    const cr = Math.floor(current / grid.cols);
 
     for (const [dc, dr, stepCost] of dirs) {
       const nc = cc + dc;
@@ -549,7 +599,7 @@ export function findAreaGridPath(
         }
       }
 
-      const nIdx = nr * NAV_COLS + nc;
+      const nIdx = nr * grid.cols + nc;
       if (closed[nIdx] === 1) continue;
 
       const tentativeG = gScore[current] + stepCost;
@@ -572,8 +622,8 @@ export function findAreaGridPath(
   const rawPoints: NavPoint[] = [];
   let trace = goalIdx;
   while (trace !== -1 && trace !== startIdx) {
-    const tc = trace % NAV_COLS;
-    const tr = Math.floor(trace / NAV_COLS);
+    const tc = trace % grid.cols;
+    const tr = Math.floor(trace / grid.cols);
     rawPoints.push({
       x: tc * NAV_CELL_SIZE + NAV_CELL_SIZE / 2,
       y: tr * NAV_CELL_SIZE + NAV_CELL_SIZE / 2,
@@ -627,8 +677,12 @@ export function computeAiSteering(
     targetForageId?: string;
     prevSteer: { x: number; y: number } | null;
     ignoreEdgePenalty?: boolean;
+    areaWidth?: number;
+    areaHeight?: number;
   }
 ): { nx: number; ny: number } {
+  const areaWidth = options.areaWidth ?? WORLD_WIDTH;
+  const areaHeight = options.areaHeight ?? WORLD_HEIGHT;
   const dx = destX - px;
   const dy = destY - py;
   const dist = Math.hypot(dx, dy) || 1;
@@ -659,7 +713,7 @@ export function computeAiSteering(
       const sy = py + uy * d;
       const nearFactor = i === 0 ? 1.45 : i === 1 ? 1.0 : 0.65;
 
-      if (!options.ignoreEdgePenalty && (sx < 26 || sx > WORLD_WIDTH - 26 || sy < 30 || sy > WORLD_HEIGHT - 26)) {
+      if (!options.ignoreEdgePenalty && (sx < 26 || sx > areaWidth - 26 || sy < 30 || sy > areaHeight - 26)) {
         score -= 13 * nearFactor;
       }
 

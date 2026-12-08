@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { AREAS, POKEMON_LIST, POKEMON_SPECIES, getTypeBadgeColor } from '../data/gameData';
+import { AREAS, POKEMON_SPECIES, REGULAR_POKEMON_LIST, getTypeBadgeColor } from '../data/gameData';
 import { PokemonSpecies } from '../types/game';
 import { getCachedAsset } from '../utils/imageCache';
 
@@ -16,7 +16,7 @@ export const PokemonAdStage: React.FC<PokemonAdStageProps> = ({
 
   // Pilih 6 Pokémon acak yang berbeda untuk 6 siklus (masing-masing 5 detik)
   const chosenSpeciesList = useMemo<PokemonSpecies[]>(() => {
-    const pool = POKEMON_LIST.filter((sp) => !sp.summonOnly);
+    const pool = REGULAR_POKEMON_LIST.filter((sp) => !sp.summonOnly);
     // Shuffle pool
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, 6);

@@ -380,7 +380,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
             </>
           )}
 
-          {buildingId === 'poke_center_mart' && (
+          {(buildingId === 'poke_center_mart' || buildingId === 'poke_center_mart_2d') && (
             <>
               <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
                 {[
@@ -573,7 +573,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
             </>
           )}
 
-          {buildingId === 'poke_training_center' && (() => {
+          {(buildingId === 'poke_training_center' || buildingId === 'poke_training_center_2b') && (() => {
             const selectedTrainPoke = gameState.team.find((p) => p.uid === selectedTrainUid);
             const isMaxLevel = (selectedTrainPoke?.level ?? 0) >= MAX_POKEMON_LEVEL;
             return (

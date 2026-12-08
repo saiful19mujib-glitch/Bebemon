@@ -8,10 +8,13 @@ import {
   BERRIES,
   GAME_MINUTES_PER_REAL_SEC,
   getGiftCodeRewardRangeLabel,
+  MAX_HYPER_LEVEL,
+  MAX_MEGA_FUSION_LEVEL,
+  MAX_POKEMON_LEVEL,
   POKE_BALLS,
-  POKEMON_LIST,
 } from '../data/gameData';
 import { BallId, BerryCategory, GameStateData } from '../types/game';
+import { buildEncyclopediaCatalog, EncyclopediaTier } from '../utils/encyclopediaData';
 import { SEASON_NAMES } from '../utils/saveManager';
 
 interface BagEncyclopediaViewProps {
@@ -30,8 +33,14 @@ const SEASON_LABEL_BY_ID: Record<'semi' | 'panas' | 'gugur' | 'salju', string> =
 
 export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameState }) => {
   const [category, setCategory] = useState<EncyclopediaCategory>('ALL');
+  const [pokemonTierFilter, setPokemonTierFilter] = useState<EncyclopediaTier>('ALL');
   const [berryFilter, setBerryFilter] = useState<BerryKindFilter>('ALL');
   const [query, setQuery] = useState('');
+
+  const { sections: rawPokemonSections, totalPokemonEntries } = useMemo(
+    () => buildEncyclopediaCatalog(gameState.caughtSpeciesIds),
+    [gameState.caughtSpeciesIds]
+  );
 
   const forageByBerry = useMemo(() => {
     const map: Record<string, Array<{ areaLabel: string; respawnMinutes: number }>> = {};
@@ -49,16 +58,31 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
   const normalizedQuery = query.trim().toLowerCase();
 
-  const filteredPokemon = useMemo(() => {
+  const filteredPokemonSections = useMemo(() => {
     if (category !== 'ALL' && category !== 'POKEMON') return [];
-    return POKEMON_LIST.filter((sp) => {
-      if (!normalizedQuery) return true;
-      const area = AREAS[sp.habitatArea];
-      const movesText = sp.moves.map((m) => `${m.name} ${m.type} ${m.description}`).join(' ');
-      const haystack = `dex #${sp.dexNumber} ${sp.name} ${sp.types.join(' ')} area ${area?.code} ${area?.name} ${sp.recommendedLevel} ${sp.description} ${movesText}`.toLowerCase();
-      return haystack.includes(normalizedQuery);
-    });
-  }, [category, normalizedQuery]);
+    const targetSections =
+      pokemonTierFilter === 'ALL'
+        ? rawPokemonSections
+        : rawPokemonSections.filter((sec) => sec.id === pokemonTierFilter);
+
+    return targetSections
+      .map((sec) => ({
+        ...sec,
+        items: !normalizedQuery
+          ? sec.items
+          : sec.items.filter((item) => {
+              const movesText = item.moves.map((m) => `${m.name} ${m.type}`).join(' ');
+              const haystack = `${sec.title} ${item.title} ${item.subtitle} ${item.types.join(' ')} ${item.locationOrRule} ${item.description} ${movesText}`.toLowerCase();
+              return haystack.includes(normalizedQuery);
+            }),
+      }))
+      .filter((sec) => !normalizedQuery || sec.items.length > 0 || sec.id === 'HYPER');
+  }, [category, pokemonTierFilter, rawPokemonSections, normalizedQuery]);
+
+  const filteredPokemonCount = useMemo(
+    () => filteredPokemonSections.reduce((sum, sec) => sum + sec.items.length, 0),
+    [filteredPokemonSections]
+  );
 
   const filteredBalls = useMemo(() => {
     if (category !== 'ALL' && category !== 'BALLS') return [];
@@ -95,7 +119,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         cost: 'Gratis (+5 Level saat battle · Min. Lv. 75)',
         location: 'Khusus Mewtwo, Rayquaza, Groudon, & Kyogre',
         summary:
-          'Mengubah Pokémon minimal Lv. 75 ke wujud Mega dengan level naik 1 tingkat (+5, mis. Lv. 80 → Lv. 85) dan seluruh kekuatan meningkat 1.5× lipat.',
+          'Mengubah Pokémon minimal Lv. 75 ke wujud Mega dengan level naik 1 tingkat (+5, maksimal Lv. 80 → Lv. 85) dan kekuatan tempur meningkat 1.5×.',
       },
       {
         id: 'improve_fusion',
@@ -103,7 +127,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         cost: 'Gratis (+5 Level di atas bahan · Semua bahan Min. Lv. 50)',
         location: 'Gabungkan 2–5 Pokémon dari Tim atau Penyimpanan',
         summary:
-          'Semua bahan minimal Lv. 50 dan level hasil naik 1 tingkat (+5 di atas bahan tertinggi, mis. Lv. 80 → Lv. 85). Resep: Pikamew, Pikamewth, Mewmeoth, Macevi, Arbzeewing, Starnix, Blachasaur.',
+          'Semua bahan minimal Lv. 50 dan level hasil naik 1 tingkat (+5 di atas bahan tertinggi, maksimal Lv. 80 → Lv. 85). Resep: Pikamew, Pikamewth, Mewmeoth, Macevi, Starnix.',
       },
       {
         id: 'improve_hyper',
@@ -111,7 +135,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         cost: 'Biaya 1× Cyanmax Berry · Butuh Mega atau Fusion Aktif',
         location: 'Aktifkan setelah Mega atau Fusion selama pertarungan',
         summary:
-          'Menggabungkan kekuatan Fusion dan Mega memakai 1× Cyanmax Berry! Meningkatkan level +5 di atas Mega/Fusion (mis. Lv. 85 → Lv. 90) serta melipatgandakan daya tempur secara drastis.',
+          'Menggabungkan kekuatan Fusion dan Mega memakai 1× Cyanmax Berry! Meningkatkan level +5 di atas Mega/Fusion (maksimal Lv. 85 → Lv. 90) serta melipatgandakan daya tempur.',
       },
     ],
     []
@@ -125,7 +149,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         exp: 600,
         cost: 100,
         location: 'Poke Training Center · Area 3A',
-        note: 'Menambah +600 EXP instan untuk menaikkan level & statistik Pokémon tim (maksimal Lv. 80).',
+        note: `Menambah +600 EXP instan untuk menaikkan level & statistik Pokémon tim (maksimal Lv. ${MAX_POKEMON_LEVEL}).`,
       },
       {
         id: 'train_mid',
@@ -141,7 +165,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         exp: 7500,
         cost: 700,
         location: 'Poke Training Center · Area 3A',
-        note: 'Paket terbaik untuk mencapai Lv. 75–80 menghadapi Bos Trio Sinnoh di Area 3B.',
+        note: `Paket terbaik untuk mencapai Lv. 70–${MAX_POKEMON_LEVEL} menghadapi Bos Trio Sinnoh di Area 3B dan Markas Tim Rocket.`,
       },
     ],
     []
@@ -204,7 +228,8 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
   }, [category, economyServices, normalizedQuery]);
 
   const hasAnyResult =
-    filteredPokemon.length > 0 ||
+    filteredPokemonCount > 0 ||
+    filteredPokemonSections.some((sec) => sec.id === 'HYPER') ||
     filteredBalls.length > 0 ||
     filteredBerries.length > 0 ||
     filteredImprove.length > 0 ||
@@ -230,7 +255,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
           <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4]">
             {[
               { id: 'ALL' as const, label: 'Semua' },
-              { id: 'POKEMON' as const, label: `Pokémon (${POKEMON_LIST.length})` },
+              { id: 'POKEMON' as const, label: `Pokémon (${totalPokemonEntries})` },
               { id: 'BALLS' as const, label: 'Poké Ball (3)' },
               { id: 'BERRIES' as const, label: `Berry (${BERRIES.length})` },
               { id: 'FEATURES' as const, label: 'Improve & Training' },
@@ -252,6 +277,34 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
               </button>
             ))}
           </div>
+
+          {(category === 'ALL' || category === 'POKEMON') && (
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4]">
+              {[
+                { id: 'ALL' as const, label: `Semua (${totalPokemonEntries})` },
+                ...rawPokemonSections.map((sec) => ({
+                  id: sec.id,
+                  label: `${sec.shortLabel} (${sec.totalCount})`,
+                })),
+              ].map((tier) => (
+                <button
+                  key={tier.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setPokemonTierFilter(tier.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    pokemonTierFilter === tier.id
+                      ? 'bg-[#4A3728] text-[#FFFBEB] shadow-sm'
+                      : 'text-[#7A6652] hover:text-[#4A3728]'
+                  }`}
+                >
+                  {tier.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {(category === 'ALL' || category === 'BERRIES') && (
             <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4]">
@@ -288,89 +341,108 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         </div>
       )}
 
-      {/* SEKSI 01: 25 POKÉMON & SPESIFIKASI ALAM */}
-      {filteredPokemon.length > 0 && (
-        <section className="space-y-2.5">
+      {/* SEKSI 01: ENSIKLOPEDIA POKÉMON BERDASARKAN KATEGORI & LEVEL MAKSIMAL */}
+      {filteredPokemonSections.length > 0 && (
+        <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#4A3728]">
-              01. Daftar Lengkap {filteredPokemon.length} Pokémon &amp; Spesifikasi Habitat Alam
+              01. Ensiklopedia Pokémon ({filteredPokemonCount} Entri Aktif · 5 Kategori)
             </h3>
-            <span className="text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
-              Level alam kelipatan 5 (Lv.25–80) · Kenaikan EXP kuadratis `+5` level per level-up
+            <span className="text-xs text-[#7A6652] tabular-nums">
+              Maks. Normal &amp; Kuat Lv.{MAX_POKEMON_LEVEL} · Mega &amp; Fusion Lv.{MAX_MEGA_FUSION_LEVEL} · Hyper Lv.{MAX_HYPER_LEVEL}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {filteredPokemon.map((sp) => {
-              const area = AREAS[sp.habitatArea];
-              const isCaught = gameState.caughtSpeciesIds.includes(sp.id);
+          <div className="space-y-4">
+            {filteredPokemonSections.map((sec) => (
+              <div key={sec.id} className="space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1 border-b border-[#D9CCB4]">
+                  <h4 className="font-display text-xs sm:text-sm font-bold text-[#4A3728]">
+                    {sec.title}
+                  </h4>
+                  <span className="text-xs text-[#7A6652] tabular-nums">
+                    {sec.note} · {sec.items.length} entri
+                  </span>
+                </div>
 
-              return (
-                <div
-                  key={sp.id}
-                  className="p-3.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-2.5 flex flex-col justify-between"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={sp.spritePath}
-                          alt={sp.name}
-                          referrerPolicy="no-referrer"
-                          className="w-10 h-10 object-contain shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-display text-sm font-bold text-[#4A3728] truncate">
-                            #{String(sp.dexNumber).padStart(2, '0')} {sp.name}
+                {sec.id === 'HYPER' ? (
+                  <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] text-center space-y-1">
+                    <div className="text-xs sm:text-sm font-bold text-[#4A3728]">
+                      Daftar Pokémon Hyper Masih Kosong (Maks. Lv. {MAX_HYPER_LEVEL})
+                    </div>
+                    <p className="text-xs text-[#7A6652]">
+                      Mode Hyper (puncak Lv. {MAX_HYPER_LEVEL}) diaktifkan saat pertarungan memakai 1× Cyanmax Berry setelah Mega atau Fusion (Lv. {MAX_MEGA_FUSION_LEVEL}) aktif.
+                    </p>
+                  </div>
+                ) : sec.items.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] text-center text-xs text-[#7A6652]">
+                    Tidak ada Pokémon pada kategori ini yang cocok dengan pencarian.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {sec.items.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="p-3.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-2.5 flex flex-col justify-between"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={entry.spritePath}
+                                alt={entry.title}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-display text-sm font-bold text-[#4A3728] truncate">
+                                  {entry.title}
+                                </div>
+                                <div className="text-xs text-[#7A6652]">
+                                  {entry.types.join(' / ')} · {entry.subtitle}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-xs font-bold shrink-0 ${
+                                entry.statusActive ? 'text-[#2F855A]' : 'text-[#7A6652]'
+                              }`}
+                            >
+                              {entry.statusLabel}
+                            </span>
                           </div>
-                          <div className="text-xs text-[#7A6652]">
-                            {sp.types.join(' / ')} · Habitat: Area {area?.code} ({area?.name})
+
+                          <p className="text-xs text-[#4A3728]/90">{entry.description}</p>
+                        </div>
+
+                        <div className="space-y-1.5 pt-2 border-t border-[#D9CCB4]/70 text-xs text-[#4A3728] tabular-nums">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[#7A6652]">{entry.locationOrRule}</span>
+                            <span className="font-bold text-[#D94E41]">
+                              Total Lv.{entry.maxLevel}: {entry.totalStats}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#7A6652]">
+                            <span>
+                              HP <strong className="text-[#2F855A]">{entry.hp}</strong> · ATK{' '}
+                              <strong className="text-[#4A3728]">{entry.atk}</strong> · DEF{' '}
+                              <strong className="text-[#4A3728]">{entry.def}</strong> · SPD{' '}
+                              <strong className="text-[#4A3728]">{entry.spd}</strong>
+                            </span>
+                          </div>
+
+                          <div className="pt-1 border-t border-[#D9CCB4]/50">
+                            <span className="text-[#7A6652]">Jurus:</span>{' '}
+                            {entry.moves.map((m) => `${m.name} (${m.type} Pw.${m.power})`).join(' · ')}
                           </div>
                         </div>
                       </div>
-                      <span
-                        className={`text-[16.5px] leading-snug font-bold px-2 py-0.5 rounded text-white shrink-0 ${
-                          isCaught ? 'bg-[#2F855A]' : 'bg-[#7A6652]'
-                        }`}
-                      >
-                        {isCaught ? 'Tertangkap' : 'Belum'}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-[#4A3728]/90">{sp.description}</p>
+                    ))}
                   </div>
-
-                  <div className="space-y-1.5 pt-2 border-t border-[#D9CCB4]/70 text-[16.5px] leading-snug text-[#4A3728] tabular-nums">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span>
-                        <span className="text-[#7A6652]">Level Alam:</span>{' '}
-                        <strong className="text-[#D94E41]">Lv. {sp.recommendedLevel}</strong>
-                      </span>
-                      <span>
-                        <span className="text-[#7A6652]">Tangkap:</span>{' '}
-                        <strong>{Math.round(sp.catchRate * 100)}%</strong>
-                      </span>
-                      <span>
-                        <span className="text-[#7A6652]">Hadiah:</span>{' '}
-                        <strong>+{sp.coinReward} Koin</strong>
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[#7A6652]">
-                      <span>
-                        HP <strong>{sp.baseHp}</strong> · ATK <strong>{sp.baseAtk}</strong> · DEF{' '}
-                        <strong>{sp.baseDef}</strong> · SPD <strong>{sp.baseSpd}</strong>
-                      </span>
-                    </div>
-
-                    <div className="pt-1 border-t border-[#D9CCB4]/50">
-                      <span className="text-[#7A6652]">Jurus:</span>{' '}
-                      {sp.moves.map((m) => `${m.name} (${m.type} Pw.${m.power})`).join(' · ')}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                )}
+              </div>
+            ))}
           </div>
         </section>
       )}

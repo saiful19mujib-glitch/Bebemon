@@ -218,6 +218,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     clickStuckAnchor: null as { x: number; y: number; at: number } | null,
     renderScale: 1,
     camAreaId: gameState.areaId,
+    particleAreaId: gameState.areaId,
     renderQueue: [] as Array<{ sortY: number; draw: () => void }>,
     onlineStates: new Map<
       string,
@@ -354,7 +355,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           const viewH = rect.height;
           const activeAreaId: AreaId = currentMode === 'TITLE' ? 'area_0' : sim.areaId;
           const area = AREAS[activeAreaId];
+          const areaW = area?.width ?? WORLD_WIDTH;
+          const areaH = area?.height ?? WORLD_HEIGHT;
           ensureAreaPatrols(activeAreaId);
+
+          if (sim.particleAreaId !== activeAreaId) {
+            sim.particleAreaId = activeAreaId;
+            for (const p of sim.particles) {
+              p.x = Math.random() * areaW;
+              p.y = Math.random() * areaH;
+            }
+          }
 
           // Update partikel cuaca (selalu hidup untuk atmosfer)
           const seasonIdx = gs.seasonIndex % 4;
@@ -364,12 +375,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             p.x += (p.vx + windX) * dt;
             p.y += (p.vy * 0.4 + speedY) * dt;
             p.rot += p.vRot * dt;
-            if (p.y > WORLD_HEIGHT + 20) {
+            if (p.y > areaH + 20) {
               p.y = -15;
-              p.x = Math.random() * WORLD_WIDTH;
+              p.x = Math.random() * areaW;
             }
-            if (p.x > WORLD_WIDTH + 20) p.x = -15;
-            if (p.x < -20) p.x = WORLD_WIDTH + 15;
+            if (p.x > areaW + 20) p.x = -15;
+            if (p.x < -20) p.x = areaW + 15;
           }
 
           // Update patroli Pokémon liar di area aktif
@@ -730,6 +741,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       targetForageId: plan.targetForageId,
                       prevSteer: sim.prevSteer,
                       ignoreEdgePenalty: crossingPortal || distToNav < 90,
+                      areaWidth: areaW,
+                      areaHeight: areaH,
                     }
                   );
                   sim.prevSteer = { x: steer.nx, y: steer.ny };
@@ -778,7 +791,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                     sim.px + stepDx,
                     sim.py + stepDy,
                     staticRects,
-                    activeCircles
+                    activeCircles,
+                    areaW,
+                    areaH
                   );
 
                   // Jika Pokemon liar menjepit Player di jalur sempit saat Auto-Play, otomatis tembus
@@ -796,7 +811,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.px + stepDx,
                       sim.py + stepDy,
                       staticRects,
-                      activeCircles
+                      activeCircles,
+                      areaW,
+                      areaH
                     );
                   }
 
@@ -900,7 +917,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       ignoreForageId: activeTargetForageId,
                     })
                   : activeCircles;
-                const settled = resolvePlayerCollisions(sim.px, sim.py, staticRects, settledCircles);
+                const settled = resolvePlayerCollisions(
+                  sim.px,
+                  sim.py,
+                  staticRects,
+                  settledCircles,
+                  areaW,
+                  areaH
+                );
                 sim.px = settled.x;
                 sim.py = settled.y;
               }
@@ -1050,13 +1074,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
           if (currentMode === 'TITLE') {
             const t = now * 0.00018;
-            const maxCamX = Math.max(0, WORLD_WIDTH - worldViewW);
-            const maxCamY = Math.max(0, WORLD_HEIGHT - worldViewH);
+            const maxCamX = Math.max(0, areaW - worldViewW);
+            const maxCamY = Math.max(0, areaH - worldViewH);
             sim.camX = (Math.sin(t) * 0.5 + 0.5) * maxCamX;
             sim.camY = (Math.cos(t * 0.85) * 0.5 + 0.5) * maxCamY;
           } else {
-            const maxCamX = Math.max(0, WORLD_WIDTH - worldViewW);
-            const maxCamY = Math.max(0, WORLD_HEIGHT - worldViewH);
+            const maxCamX = Math.max(0, areaW - worldViewW);
+            const maxCamY = Math.max(0, areaH - worldViewH);
             const desiredX = clamp(sim.px - worldViewW / 2, 0, maxCamX);
             const desiredY = clamp(sim.py - worldViewH / 2, 0, maxCamY);
             if (sim.camAreaId !== sim.areaId) {
@@ -1087,9 +1111,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             ctx.fillStyle = '#2B2118';
             ctx.fillRect(0, 0, viewW, viewH);
 
-            // Jika viewport dunia lebih lebar/tinggi dari 3600x2010, posisikan tengah
-            const offsetX = worldViewW > WORLD_WIDTH ? (worldViewW - WORLD_WIDTH) / 2 : -sim.camX;
-            const offsetY = worldViewH > WORLD_HEIGHT ? (worldViewH - WORLD_HEIGHT) / 2 : -sim.camY;
+            // Jika viewport dunia lebih lebar/tinggi dari area aktif, posisikan tengah
+            const offsetX = worldViewW > areaW ? (worldViewW - areaW) / 2 : -sim.camX;
+            const offsetY = worldViewH > areaH ? (worldViewH - areaH) / 2 : -sim.camY;
 
             ctx.save();
             ctx.scale(activeScale, activeScale);
@@ -1097,14 +1121,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
             // Batas viewport terlihat dalam koordinat dunia (+ padding untuk bayangan, label & atap)
             const viewMinX = Math.max(0, Math.floor(sim.camX - 180));
-            const viewMaxX = Math.min(WORLD_WIDTH, Math.ceil(sim.camX + worldViewW + 180));
+            const viewMaxX = Math.min(areaW, Math.ceil(sim.camX + worldViewW + 180));
             const viewMinY = Math.max(0, Math.floor(sim.camY - 180));
-            const viewMaxY = Math.min(WORLD_HEIGHT, Math.ceil(sim.camY + worldViewH + 180));
+            const viewMaxY = Math.min(areaH, Math.ceil(sim.camY + worldViewH + 180));
 
             const blitX = Math.max(0, Math.floor(sim.camX));
             const blitY = Math.max(0, Math.floor(sim.camY));
-            const blitW = Math.max(0, Math.min(WORLD_WIDTH, Math.ceil(sim.camX + worldViewW)) - blitX);
-            const blitH = Math.max(0, Math.min(WORLD_HEIGHT, Math.ceil(sim.camY + worldViewH)) - blitY);
+            const blitW = Math.max(0, Math.min(areaW, Math.ceil(sim.camX + worldViewW)) - blitX);
+            const blitH = Math.max(0, Math.min(areaH, Math.ceil(sim.camY + worldViewH)) - blitY);
 
             // 1. Latar Belakang Medan Tileset Per Area (Cached Offscreen & Viewport-Clipped)
             const terrainCanvas = getAreaTerrainCanvas(activeAreaId);
@@ -1356,7 +1380,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             drawSeasonParticles(ctx, sim.particles, seasonIdx);
 
             // 9. Pencahayaan Pagi / Senja / Malam
-            drawDayNightOverlay(ctx, gs.minuteOfDay);
+            drawDayNightOverlay(ctx, gs.minuteOfDay, areaW, areaH);
 
             ctx.restore();
 
@@ -1386,16 +1410,19 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     const viewW = rect.width;
     const viewH = rect.height;
     const sim = simRef.current;
+    const area = AREAS[sim.areaId];
+    const areaW = area?.width ?? WORLD_WIDTH;
+    const areaH = area?.height ?? WORLD_HEIGHT;
 
     const activeScale = sim.renderScale || 1;
     const worldViewW = viewW / activeScale;
     const worldViewH = viewH / activeScale;
 
-    const offsetX = worldViewW > WORLD_WIDTH ? (worldViewW - WORLD_WIDTH) / 2 : -sim.camX;
-    const offsetY = worldViewH > WORLD_HEIGHT ? (worldViewH - WORLD_HEIGHT) / 2 : -sim.camY;
+    const offsetX = worldViewW > areaW ? (worldViewW - areaW) / 2 : -sim.camX;
+    const offsetY = worldViewH > areaH ? (worldViewH - areaH) / 2 : -sim.camY;
 
-    const worldX = clamp((e.clientX - rect.left) / activeScale - offsetX, 24, WORLD_WIDTH - 24);
-    const worldY = clamp((e.clientY - rect.top) / activeScale - offsetY, 28, WORLD_HEIGHT - 24);
+    const worldX = clamp((e.clientX - rect.left) / activeScale - offsetX, 24, areaW - 24);
+    const worldY = clamp((e.clientY - rect.top) / activeScale - offsetY, 28, areaH - 24);
 
     // Cek klik langsung pada pemain online lain di area aktif untuk duel PvP (hitbox 1.5x)
     for (const op of onlinePlayersRef.current) {
@@ -1497,7 +1524,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       sim.workerPos,
       false
     );
-    const safeTarget = resolvePlayerCollisions(worldX, worldY, staticRects, safeCircles);
+    const safeTarget = resolvePlayerCollisions(
+      worldX,
+      worldY,
+      staticRects,
+      safeCircles,
+      areaW,
+      areaH
+    );
 
     sim.pendingBuilding = null;
     sim.pendingPlot = null;
@@ -1818,22 +1852,21 @@ function drawAreaSceneDetails(
   }
 
   // 2. Area 1A & 1B memakai lampu jalan tileset-2 & tileset-3 dengan pendar malam otomatis
-  // 2B. Detail Khusus Area 2A & Area 2B: Kilau Arus Sungai & Kawah Gunung Api Aktif Area 2B
-  if (areaId === 'area_2a' || areaId === 'area_2b') {
+  // 2B. Detail Khusus Area 2A–2D: Kilau Arus Sungai & Kawah Gunung Api Aktif Area 2C & 2D
+  if (areaId === 'area_2a' || areaId === 'area_2b' || areaId === 'area_2c' || areaId === 'area_2d') {
+    const isForestRiver = areaId === 'area_2a' || areaId === 'area_2b';
     // Kilau arus air mengalir Utara -> Selatan di sepanjang sungai berkelok
-    const riverWavePts =
-      areaId === 'area_2a'
-        ? [110, 240, 460, 560, 795, 930, 1060, 1270]
-        : [100, 220, 455, 565, 795, 935, 1215, 1295];
+    const riverWavePts = isForestRiver
+      ? [110, 240, 460, 560, 795, 930, 1060, 1270]
+      : [100, 220, 455, 565, 795, 935, 1215, 1295];
     for (let i = 0; i < riverWavePts.length; i++) {
       const baseY = riverWavePts[i];
       const drift = ((now * 0.025 + i * 37) % 44) - 22;
       const wy = baseY + drift;
-      const rx =
-        areaId === 'area_2a'
-          ? (wy < 560 ? 1072 - (wy / 560) * 62 : wy < 740 ? 1010 - ((wy - 560) / 180) * 64 : 946) +
-            Math.sin(wy * 0.011) * 10
-          : 1175 - (wy / 1350) * 30 + Math.sin(wy * 0.008) * 18;
+      const rx = isForestRiver
+        ? (wy < 560 ? 1072 - (wy / 560) * 62 : wy < 740 ? 1010 - ((wy - 560) / 180) * 64 : 946) +
+          Math.sin(wy * 0.011) * 10
+        : 1175 - (wy / 1350) * 30 + Math.sin(wy * 0.008) * 18;
       const alpha = 0.24 + 0.24 * Math.sin(now * 0.004 + i * 1.3);
       ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
       ctx.lineWidth = 2.5;
@@ -1844,7 +1877,7 @@ function drawAreaSceneDetails(
       ctx.stroke();
     }
 
-    if (areaId === 'area_2b') {
+    if (areaId === 'area_2c' || areaId === 'area_2d') {
       // Pendar kawah gunung api aktif, asap vulkanik & percikan bara di Timur Laut
       const vx = 2090;
       const vy = 96;
@@ -2009,8 +2042,8 @@ function drawAreaSceneDetails(
     }
   }
 
-  // 5. Detail Khusus Area 4A (Markas Tim Rocket): Denyut Emblem Merah Stadion & Sorot Lampu Menara
-  if (areaId === 'area_4a') {
+  // 5. Detail Khusus Area 4C (Markas Tim Rocket): Denyut Emblem Merah Stadion & Sorot Lampu Menara
+  if (areaId === 'area_4c') {
     const cx = 1200;
     const cy = 660;
     const pulse = 0.85 + 0.15 * Math.sin(now * 0.0028);
@@ -2832,7 +2865,12 @@ function drawSeasonParticles(
   ctx.restore();
 }
 
-function drawDayNightOverlay(ctx: CanvasRenderingContext2D, minuteOfDay: number) {
+function drawDayNightOverlay(
+  ctx: CanvasRenderingContext2D,
+  minuteOfDay: number,
+  areaWidth = WORLD_WIDTH,
+  areaHeight = WORLD_HEIGHT
+) {
   // 0..1440 menit
   // 05:00-07:30 (300..450): pagi keemasan
   // 07:30-16:30 (450..990): siang cerah
@@ -2858,7 +2896,7 @@ function drawDayNightOverlay(ctx: CanvasRenderingContext2D, minuteOfDay: number)
   if (color !== 'rgba(0,0,0,0)') {
     ctx.save();
     ctx.fillStyle = color;
-    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    ctx.fillRect(0, 0, areaWidth, areaHeight);
     ctx.restore();
   }
 }

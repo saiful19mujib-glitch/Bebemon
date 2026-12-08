@@ -41,7 +41,11 @@ import { PokemonEncyclopediaView } from './PokemonEncyclopediaView';
 interface SideDrawersProps {
   modal: Exclude<
     ActiveModal,
-    null | { type: 'BUILDING'; buildingId: string } | { type: 'LEADERBOARD' } | { type: 'CODE_AD' }
+    | null
+    | { type: 'BUILDING'; buildingId: string }
+    | { type: 'LEADERBOARD' }
+    | { type: 'CODE_AD' }
+    | { type: 'WORLD_MAP' }
   >;
   gameState: GameStateData;
   slotSummaries: SaveSlotSummary[];
@@ -64,6 +68,7 @@ interface SideDrawersProps {
   onUseBerryOnPokemon: (berryId: string, pokemonUid: string) => void;
   onSaveToSlot: (slotIndex: number) => void;
   onDownloadJson: () => void;
+  onOpenEncyclopedia?: () => void;
   onExitToTitle: () => void;
 }
 
@@ -90,10 +95,13 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
   onUseBerryOnPokemon,
   onSaveToSlot,
   onDownloadJson,
+  onOpenEncyclopedia,
   onExitToTitle,
 }) => {
   const [tasTab, setTasTab] = useState<TasTab>(
-    modal.type === 'BAG' && modal.initialTab ? modal.initialTab : 'TIM'
+    modal.type === 'BAG' && modal.initialTab && modal.initialTab !== 'ENSIKLOPEDIA'
+      ? modal.initialTab
+      : 'TIM'
   );
   const [teamTab, setTeamTab] = useState<'TEAM' | 'STORAGE' | 'DEX'>('TEAM');
   const [berryTab, setBerryTab] = useState<'INVENTORY' | 'ENCYCLOPEDIA'>('INVENTORY');
@@ -101,12 +109,17 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
 
   useEffect(() => {
     if (modal.type === 'BAG') {
+      if (modal.initialTab === 'ENSIKLOPEDIA' && onOpenEncyclopedia) {
+        onClose();
+        onOpenEncyclopedia();
+        return;
+      }
       if (modal.initialTab) {
         setTasTab(modal.initialTab);
       }
       setSelectedBerryForHeal(null);
     }
-  }, [modal]);
+  }, [modal, onClose, onOpenEncyclopedia]);
 
   const TAS_TAB_TITLES: Record<TasTab, string> = {
     TIM: `Tim, Penyimpanan & Pokédex (${POKEMON_LIST.length} Spesies)`,
@@ -167,6 +180,11 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                     type="button"
                     onClick={() => {
                       soundEngine.playClick();
+                      if (tab.id === 'ENSIKLOPEDIA' && onOpenEncyclopedia) {
+                        onClose();
+                        onOpenEncyclopedia();
+                        return;
+                      }
                       setTasTab(tab.id);
                     }}
                     className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${

@@ -1,4 +1,4 @@
-import { WORLD_HEIGHT, WORLD_WIDTH } from '../data/gameData';
+import { AREAS, WORLD_HEIGHT, WORLD_WIDTH } from '../data/gameData';
 import { AreaId, BuildingId } from '../types/game';
 import { getCachedAsset, loadSpriteAsset } from './imageCache';
 
@@ -400,7 +400,9 @@ const BUILDING_SPRITE_KEYS: Record<BuildingId, TilesetSpriteKey> = {
   rumah_player: 'building_rumah_player',
   poke_market: 'building_poke_market',
   poke_center_mart: 'building_poke_center',
+  poke_center_mart_2d: 'building_poke_center',
   poke_training_center: 'building_training_center',
+  poke_training_center_2b: 'building_training_center',
 };
 
 let tileset1Ready = false;
@@ -409,8 +411,11 @@ let tileset3Ready = false;
 let tileset4Ready = false;
 let tileset5Ready = false;
 const spriteCache = new Map<TilesetSpriteKey, HTMLCanvasElement>();
-const MAX_CACHED_AREA_TERRAINS = 3;
+const MAX_CACHED_AREA_TERRAINS = 6;
 const areaTerrainCache = new Map<AreaId, HTMLCanvasElement>();
+const tilesetStaticCollisionCache = new Map<AreaId, TilesetCollisionBox[]>();
+let area4DPavingTileCanvas: HTMLCanvasElement | null = null;
+let area4DTallGrassTileCanvas: HTMLCanvasElement | null = null;
 
 function isCheckerLavender(r: number, g: number, b: number): boolean {
   return Math.abs(r - 200) <= 4 && Math.abs(g - 191) <= 4 && Math.abs(b - 231) <= 4;
@@ -682,7 +687,455 @@ export function getTilesetBuildingCanvas(buildingId: BuildingId): HTMLCanvasElem
   return getTilesetSprite(key);
 }
 
-// Komposisi unik & proporsional untuk seluruh 7 area (2400 × 1350 px)
+function buildArea4DProps(): ScenePropPlacement[] {
+  const props: ScenePropPlacement[] = [];
+  const clearBoxes = [
+    { x1: 84, y1: 284, x2: 4416, y2: 560 }, // North Horizontal Road
+    { x1: 84, y1: 864, x2: 4416, y2: 1140 }, // South Horizontal Road
+    { x1: 84, y1: 0, x2: 360, y2: 1350 }, // West Vertical Road (trimmed left)
+    { x1: 2262, y1: 0, x2: 2538, y2: 1350 }, // Center Vertical Road
+    { x1: 4140, y1: 0, x2: 4416, y2: 1350 }, // East Vertical Road
+  ];
+
+  const isInClearZone = (x: number, y: number, w: number, h: number): boolean => {
+    for (const b of clearBoxes) {
+      if (x + w > b.x1 && x < b.x2 && y + h > b.y1 && y < b.y2) return true;
+    }
+    return false;
+  };
+
+  let seed = 40492026;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const placedBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const overlapsPlaced = (x: number, y: number, w: number, h: number, pad: number): boolean => {
+    for (const p of placedBoxes) {
+      if (x + w + pad > p.x && x - pad < p.x + p.w && y + h + pad > p.y && y - pad < p.y + p.h) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 1. Bebatuan Kota Dekoratif di Area 4D (100% bebas kolisi / walkable agar tidak pernah menghambat player)
+  const walkableRockTemplates: Array<{ sprite: TilesetSpriteKey; w: number; h: number }> = [
+    { sprite: 'f4_rock_cluster_low', w: 94, h: 82 },
+    { sprite: 'f4_boulder', w: 64, h: 66 },
+    { sprite: 'f4_mossy_stone', w: 56, h: 62 },
+    { sprite: 'gray_rock', w: 46, h: 46 },
+    { sprite: 'dark_rock', w: 44, h: 44 },
+    { sprite: 'small_rock', w: 28, h: 26 },
+  ];
+
+  const rockSpots: Array<[number, number]> = [
+    // Zona tengah antara jalan horizontal utara & selatan
+    [760, 710], [1340, 720], [1920, 700],
+    [2920, 710], [3440, 720], [3880, 700],
+    // Zona atas utara (antara portal)
+    [940, 175], [1680, 175], [3020, 175], [3720, 175],
+    // Zona bawah selatan
+    [1040, 1210], [1820, 1210], [3040, 1210], [3740, 1210],
+    // Tepi luar timur
+    [4580, 320], [4580, 720], [4580, 1080],
+  ];
+
+  let rockId = 1;
+  for (let i = 0; i < rockSpots.length; i++) {
+    const [cx, cy] = rockSpots[i];
+    const tpl = walkableRockTemplates[i % walkableRockTemplates.length];
+    const rx = Math.round(cx + (rand() - 0.5) * 40 - tpl.w / 2);
+    const ry = Math.round(cy + (rand() - 0.5) * 32 - tpl.h / 2);
+    if (rx < 48 || rx + tpl.w > 4752 || ry < 48 || ry + tpl.h > 1302) continue;
+    if (isInClearZone(rx, ry, tpl.w, tpl.h) || overlapsPlaced(rx, ry, tpl.w, tpl.h, 48)) continue;
+    placedBoxes.push({ x: rx, y: ry, w: tpl.w, h: tpl.h });
+    props.push({
+      id: `a4d_rock_walk_${rockId++}`,
+      sprite: tpl.sprite,
+      x: rx,
+      y: ry,
+      w: tpl.w,
+      h: tpl.h,
+      sortYOffset: -8,
+    });
+  }
+
+  // 2. Rumput Liar & Semak Padang Rumput (100% bebas kolisi / walkable)
+  const grassTemplates: Array<{ sprite: TilesetSpriteKey; w: number; h: number }> = [
+    { sprite: 'f4_fern_bush', w: 46, h: 66 },
+    { sprite: 'f4_flower_bush_lg', w: 68, h: 52 },
+    { sprite: 'f4_flowering_bush', w: 54, h: 56 },
+    { sprite: 'f4_bush_med_1', w: 44, h: 52 },
+    { sprite: 'f4_bush_med_2', w: 48, h: 52 },
+    { sprite: 'f4_bush_small_1', w: 38, h: 30 },
+    { sprite: 'f4_bush_small_2', w: 38, h: 30 },
+    { sprite: 'flower_bush', w: 38, h: 38 },
+  ];
+
+  let grassId = 1;
+  for (let gx = 410; gx < 4690; gx += 265) {
+    for (let gy = 90; gy < 1260; gy += 220) {
+      if (rand() < 0.48) continue;
+      const tpl = grassTemplates[Math.floor(rand() * grassTemplates.length)];
+      const px = Math.round(gx + (rand() - 0.5) * 76);
+      const py = Math.round(gy + (rand() - 0.5) * 60);
+      if (px < 48 || px + tpl.w > 4752 || py < 48 || py + tpl.h > 1302) continue;
+      if (isInClearZone(px, py, tpl.w, tpl.h) || overlapsPlaced(px, py, tpl.w, tpl.h, 30)) continue;
+      placedBoxes.push({ x: px, y: py, w: tpl.w, h: tpl.h });
+      props.push({
+        id: `a4d_grass_${grassId++}`,
+        sprite: tpl.sprite,
+        x: px,
+        y: py,
+        w: tpl.w,
+        h: tpl.h,
+        sortYOffset: -6,
+      });
+    }
+  }
+
+  return props;
+}
+
+function buildArea1CProps(): ScenePropPlacement[] {
+  const props: ScenePropPlacement[] = [];
+
+  // 1. TEPAT 9 BANGUNAN PERKOTAAN TILESET-3 (SEPARO DARI 18 BANGUNAN AREA 1B) DI SEPARUH ATAS (y: 0..1350)
+  props.push(
+    // Blok Luar Barat Laut (di atas jalan portal y=570)
+    {
+      id: 'a1c_sky_blue_nw_outer',
+      sprite: 'metro_skyscraper_blue',
+      x: 210,
+      y: 150,
+      w: 88,
+      h: 334,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 150, right: 8, bottom: 8 },
+    },
+    // Blok Dalam Barat Laut (x: 622..1099, y: 330..570)
+    {
+      id: 'a1c_apt_nw',
+      sprite: 'metro_apt_complex',
+      x: 646,
+      y: 342,
+      w: 300,
+      h: 214,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 72, right: 10, bottom: 8 },
+    },
+    {
+      id: 'a1c_tower_nw',
+      sprite: 'metro_tower_glass_mid',
+      x: 974,
+      y: 334,
+      w: 94,
+      h: 224,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 88, right: 8, bottom: 8 },
+    },
+    // Blok Dalam Timur Laut (x: 1301..1778, y: 330..570)
+    {
+      id: 'a1c_tower_ne',
+      sprite: 'metro_tower_glass_mid',
+      x: 1330,
+      y: 334,
+      w: 94,
+      h: 224,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 88, right: 8, bottom: 8 },
+    },
+    {
+      id: 'a1c_apt_ne',
+      sprite: 'metro_apt_complex',
+      x: 1450,
+      y: 342,
+      w: 298,
+      h: 214,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 72, right: 10, bottom: 8 },
+    },
+    // Blok Luar Timur Laut (x: 1980..2360)
+    {
+      id: 'a1c_sky_blue_e_outer',
+      sprite: 'metro_skyscraper_blue',
+      x: 2028,
+      y: 150,
+      w: 88,
+      h: 334,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 150, right: 8, bottom: 8 },
+    },
+    {
+      id: 'a1c_sky_beige_e_outer',
+      sprite: 'metro_skyscraper_beige',
+      x: 2146,
+      y: 150,
+      w: 140,
+      h: 334,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 150, right: 10, bottom: 8 },
+    },
+    // Blok Dalam Barat Daya (x: 622..1099, y: 760..1040)
+    {
+      id: 'a1c_mall_sw',
+      sprite: 'metro_glass_mall',
+      x: 660,
+      y: 782,
+      w: 300,
+      h: 240,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 82, right: 12, bottom: 10 },
+    },
+    // Blok Dalam Tenggara (x: 1301..1778, y: 760..1040)
+    {
+      id: 'a1c_warehouse_se',
+      sprite: 'metro_warehouse',
+      x: 1362,
+      y: 784,
+      w: 210,
+      h: 232,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 88, right: 10, bottom: 8 },
+    },
+    // Fasilitas trotoar & taman kota separuh atas (bukan bangunan gedung)
+    { id: 'a1c_subway_se', sprite: 'metro_subway_stairs', x: 1618, y: 774, w: 118, h: 96, sortYOffset: -96 },
+    { id: 'a1c_bus_shelter_se', sprite: 'metro_bus_shelter', x: 1618, y: 904, w: 96, h: 94, collisionInset: { left: 8, top: 36, right: 8, bottom: 6 } },
+    { id: 'a1c_atm_sw', sprite: 'metro_atm_kiosk', x: 988, y: 784, w: 36, h: 58, collisionInset: { left: 4, top: 22, right: 4, bottom: 4 } },
+    { id: 'a1c_vending_sw', sprite: 'metro_vending_pair', x: 984, y: 860, w: 62, h: 48, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
+    { id: 'a1c_bench_sw', sprite: 'metro_bench', x: 988, y: 928, w: 48, h: 33 },
+    { id: 'a1c_bike_sw', sprite: 'metro_bike_rack', x: 982, y: 980, w: 68, h: 26 },
+    { id: 'a1c_lamp_d1', sprite: 'metro_lamp_double', x: 350, y: 520, w: 60, h: 48 },
+    { id: 'a1c_lamp_d2', sprite: 'metro_lamp_double', x: 760, y: 520, w: 60, h: 48 },
+    { id: 'a1c_lamp_d3', sprite: 'metro_lamp_double', x: 1520, y: 520, w: 60, h: 48 },
+    { id: 'a1c_lamp_d4', sprite: 'metro_lamp_double', x: 760, y: 714, w: 60, h: 48 },
+    { id: 'a1c_lamp_d5', sprite: 'metro_lamp_double', x: 1520, y: 714, w: 60, h: 48 },
+    { id: 'a1c_lamp_p1', sprite: 'metro_lamp_park', x: 1072, y: 1244, w: 24, h: 68 },
+    { id: 'a1c_lamp_p2', sprite: 'metro_lamp_park', x: 1304, y: 1244, w: 24, h: 68 },
+    { id: 'a1c_bench_trans_w', sprite: 'metro_bench', x: 970, y: 1272, w: 48, h: 33 },
+    { id: 'a1c_bench_trans_e', sprite: 'metro_bench', x: 1380, y: 1272, w: 48, h: 33 },
+  );
+
+  // Zona jalan & portal bebas hambatan (seluruh area 2400 x 2700)
+  const clearBoxes = [
+    // Jalan Aspal Atas
+    { x1: 396, y1: 118, x2: 2004, y2: 352 }, // Horizontal Utara kota
+    { x1: 20, y1: 546, x2: 2004, y2: 784 }, // Horizontal Tengah kota & portal Barat
+    { x1: 396, y1: 1016, x2: 2004, y2: 1254 }, // Horizontal Selatan kota
+    { x1: 396, y1: 118, x2: 646, y2: 1254 }, // Vertikal Barat kota
+    { x1: 1075, y1: 118, x2: 1325, y2: 1395 }, // Vertikal Tengah kota -> transisi bukit
+    { x1: 1754, y1: 118, x2: 2004, y2: 1254 }, // Vertikal Timur kota
+    // Koridor papan petunjuk & bangunan kota
+    { x1: 270, y1: 490, x2: 380, y2: 565 },
+    { x1: 1295, y1: 1270, x2: 1375, y2: 1355 },
+    // Jalan Tanah Perbukitan Bawah
+    { x1: 1110, y1: 1345, x2: 1290, y2: 2515 }, // Tulang punggung vertikal perbukitan
+    { x1: 210, y1: 1550, x2: 2190, y2: 1700 }, // Jalan bukit atas
+    { x1: 210, y1: 1950, x2: 2190, y2: 2100 }, // Jalan lembah tengah
+    { x1: 210, y1: 2370, x2: 2190, y2: 2520 }, // Jalan lingkar selatan
+    { x1: 210, y1: 1550, x2: 362, y2: 2520 }, // Jalan lingkar barat
+    { x1: 2038, y1: 1550, x2: 2190, y2: 2520 }, // Jalan lingkar timur
+  ];
+
+  const isInClearZone = (x: number, y: number, w: number, h: number): boolean => {
+    for (const b of clearBoxes) {
+      if (x + w > b.x1 && x < b.x2 && y + h > b.y1 && y < b.y2) return true;
+    }
+    return false;
+  };
+
+  const placedBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const existing of props) {
+    placedBoxes.push({ x: existing.x, y: existing.y, w: existing.w, h: existing.h });
+  }
+
+  const overlapsPlaced = (x: number, y: number, w: number, h: number, pad: number): boolean => {
+    for (const p of placedBoxes) {
+      if (x + w + pad > p.x && x - pad < p.x + p.w && y + h + pad > p.y && y - pad < p.y + p.h) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const tryPlace = (placement: ScenePropPlacement, pad = 12): boolean => {
+    if (placement.x < 16 || placement.x + placement.w > 2384 || placement.y < 16 || placement.y + placement.h > 2684) {
+      return false;
+    }
+    if (isInClearZone(placement.x, placement.y, placement.w, placement.h)) return false;
+    if (overlapsPlaced(placement.x, placement.y, placement.w, placement.h, pad)) return false;
+    placedBoxes.push({ x: placement.x, y: placement.y, w: placement.w, h: placement.h });
+    props.push(placement);
+    return true;
+  };
+
+  // 2. BANYAK BUKIT BEBATUAN DARI TILESET-4 DI SEPARUH BAWAH (y: 1270..2680)
+  const hillSpecs: Array<{ sprite: TilesetSpriteKey; x: number; y: number; w: number; h: number; inset: NonNullable<ScenePropPlacement['collisionInset']> }> = [
+    // Kaki bukit perbatasan utara (kiri & kanan koridor transisi)
+    { sprite: 'f4_big_cave_hill', x: 520, y: 1280, w: 265, h: 250, inset: { left: 26, top: 82, right: 26, bottom: 14 } },
+    { sprite: 'f4_mossy_cave_mid', x: 830, y: 1320, w: 148, h: 162, inset: { left: 16, top: 48, right: 16, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 1425, y: 1335, w: 134, h: 150, inset: { left: 16, top: 46, right: 16, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1630, y: 1280, w: 265, h: 250, inset: { left: 26, top: 82, right: 26, bottom: 14 } },
+    { sprite: 'f4_cave_arch_wide', x: 210, y: 1345, w: 205, h: 122, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+    { sprite: 'f4_cave_arch_wide', x: 1995, y: 1345, w: 205, h: 122, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+
+    // Kuadran Bukit Barat Atas (x: 380..1085, y: 1715..1935)
+    { sprite: 'f4_big_cave_hill', x: 470, y: 1710, w: 258, h: 236, inset: { left: 24, top: 76, right: 24, bottom: 14 } },
+    { sprite: 'f4_hill_stairs_top', x: 760, y: 1720, w: 118, h: 126, inset: { left: 12, top: 36, right: 12, bottom: 10 } },
+    { sprite: 'f4_rock_spire_2', x: 920, y: 1735, w: 104, h: 130, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+
+    // Kuadran Bukit Timur Atas (x: 1310..2015, y: 1715..1935)
+    { sprite: 'f4_rock_pyramid', x: 1390, y: 1725, w: 134, h: 148, inset: { left: 14, top: 46, right: 14, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1580, y: 1710, w: 258, h: 236, inset: { left: 24, top: 76, right: 24, bottom: 14 } },
+    { sprite: 'f4_mossy_cave_mid', x: 1868, y: 1730, w: 134, h: 152, inset: { left: 14, top: 48, right: 14, bottom: 10 } },
+
+    // Kuadran Bukit Barat Bawah (x: 380..1085, y: 2115..2355)
+    { sprite: 'f4_mossy_cave_mid', x: 430, y: 2130, w: 146, h: 164, inset: { left: 16, top: 48, right: 16, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 640, y: 2115, w: 265, h: 246, inset: { left: 24, top: 78, right: 24, bottom: 14 } },
+    { sprite: 'f4_hill_stairs_bot', x: 938, y: 2145, w: 120, h: 124, inset: { left: 12, top: 36, right: 12, bottom: 10 } },
+
+    // Kuadran Bukit Timur Bawah (x: 1310..2015, y: 2115..2355)
+    { sprite: 'f4_cave_arch_wide', x: 1365, y: 2135, w: 214, h: 128, inset: { left: 18, top: 38, right: 18, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 1620, y: 2125, w: 140, h: 154, inset: { left: 16, top: 46, right: 16, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1785, y: 2115, w: 245, h: 238, inset: { left: 24, top: 76, right: 24, bottom: 14 } },
+
+    // Lereng & Tebing Pinggiran Luar Barat / Timur (tileset 4)
+    { sprite: 'f4_rock_pyramid', x: 46, y: 1700, w: 126, h: 142, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 38, y: 2120, w: 136, h: 152, inset: { left: 14, top: 46, right: 14, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 2224, y: 1700, w: 136, h: 152, inset: { left: 14, top: 46, right: 14, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 2226, y: 2120, w: 128, h: 144, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+
+    // Pegunungan Selatan (y: 2526..2675)
+    { sprite: 'f4_big_cave_hill', x: 250, y: 2525, w: 248, h: 155, inset: { left: 22, top: 52, right: 22, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 540, y: 2530, w: 128, h: 142, inset: { left: 14, top: 42, right: 14, bottom: 10 } },
+    { sprite: 'f4_cave_arch_wide', x: 710, y: 2535, w: 200, h: 124, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 960, y: 2528, w: 142, h: 148, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 1298, y: 2528, w: 142, h: 148, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+    { sprite: 'f4_cave_arch_wide', x: 1488, y: 2535, w: 200, h: 124, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 1730, y: 2530, w: 128, h: 142, inset: { left: 14, top: 42, right: 14, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1900, y: 2525, w: 248, h: 155, inset: { left: 22, top: 52, right: 22, bottom: 10 } },
+  ];
+
+  hillSpecs.forEach((hSpec, idx) => {
+    tryPlace(
+      {
+        id: `a1c_hill_${idx + 1}`,
+        sprite: hSpec.sprite,
+        x: hSpec.x,
+        y: hSpec.y,
+        w: hSpec.w,
+        h: hSpec.h,
+        collisionInset: hSpec.inset,
+      },
+      10
+    );
+  });
+
+  // 3. BANYAK PEPOHONAN LEBAT DI KOTA DAN PERBUKITAN (TILESET-4)
+  let seed = 1031904;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const treeTemplates: Array<{ sprite: TilesetSpriteKey; w: number; h: number; inset: NonNullable<ScenePropPlacement['collisionInset']> }> = [
+    { sprite: 'f4_pine_tall_dark', w: 96, h: 126, inset: { left: 26, top: 74, right: 26, bottom: 10 } },
+    { sprite: 'f4_pine_hero', w: 94, h: 140, inset: { left: 26, top: 86, right: 26, bottom: 10 } },
+    { sprite: 'f4_pine_wide', w: 74, h: 112, inset: { left: 18, top: 68, right: 18, bottom: 10 } },
+    { sprite: 'f4_pine_narrow', w: 68, h: 108, inset: { left: 16, top: 64, right: 16, bottom: 10 } },
+    { sprite: 'f4_oak_hero', w: 116, h: 126, inset: { left: 32, top: 72, right: 32, bottom: 12 } },
+    { sprite: 'f4_broad_oak_tree', w: 102, h: 138, inset: { left: 26, top: 82, right: 26, bottom: 12 } },
+    { sprite: 'f4_dark_oak_tree', w: 108, h: 116, inset: { left: 28, top: 66, right: 28, bottom: 10 } },
+    { sprite: 'f4_tall_green_tree', w: 82, h: 140, inset: { left: 20, top: 86, right: 20, bottom: 10 } },
+    { sprite: 'f4_blossom_tree', w: 108, h: 114, inset: { left: 28, top: 66, right: 28, bottom: 10 } },
+    { sprite: 'f4_olive_slender', w: 62, h: 102, inset: { left: 14, top: 60, right: 14, bottom: 8 } },
+  ];
+
+  // Dinding hutan lebat di sisi luar atas kota & lembah selatan
+  const forestWallSpots: Array<[number, number]> = [
+    [45, 24], [340, 24], [660, 14], [970, 14], [1340, 14], [1660, 14], [2020, 24],
+    [35, 1185], [165, 1390], [2180, 1185], [2200, 1460],
+  ];
+  forestWallSpots.forEach(([fx, fy], idx) => {
+    tryPlace(
+      {
+        id: `a1c_forest_wall_${idx + 1}`,
+        sprite: 'f4_forest_wall',
+        x: fx,
+        y: fy,
+        w: 240,
+        h: 112,
+        collisionInset: { left: 16, top: 44, right: 16, bottom: 10 },
+      },
+      12
+    );
+  });
+
+  // Sebar pohon secara padat teratur di seluruh ruang kosong kota & perbukitan
+  let treeId = 1;
+  for (let ty = 32; ty < 2590; ty += 126) {
+    for (let tx = 36; tx < 2285; tx += 122) {
+      const isSouthHills = ty >= 1220;
+      const densityThreshold = isSouthHills ? 0.16 : 0.42;
+      if (rand() < densityThreshold) continue;
+      const tpl = treeTemplates[Math.floor(rand() * treeTemplates.length)];
+      const px = Math.round(tx + (rand() - 0.5) * 32);
+      const py = Math.round(ty + (rand() - 0.5) * 26);
+      tryPlace(
+        {
+          id: `a1c_tree_${treeId++}`,
+          sprite: tpl.sprite,
+          x: px,
+          y: py,
+          w: tpl.w,
+          h: tpl.h,
+          collisionInset: tpl.inset,
+        },
+        12
+      );
+    }
+  }
+
+  // 4. BEBATUAN PELENGKAP, SPIRAL BATU & SEMAK ALAMI (TILESET-4)
+  const accentTemplates: Array<{ sprite: TilesetSpriteKey; w: number; h: number; inset?: ScenePropPlacement['collisionInset'] }> = [
+    { sprite: 'f4_rock_spire_1', w: 62, h: 110, inset: { left: 10, top: 56, right: 10, bottom: 8 } },
+    { sprite: 'f4_rock_cluster_low', w: 92, h: 80, inset: { left: 12, top: 34, right: 12, bottom: 8 } },
+    { sprite: 'f4_boulder', w: 58, h: 62, inset: { left: 8, top: 24, right: 8, bottom: 6 } },
+    { sprite: 'f4_mossy_stone', w: 54, h: 60, inset: { left: 8, top: 24, right: 8, bottom: 6 } },
+    { sprite: 'f4_stump', w: 64, h: 52, inset: { left: 10, top: 20, right: 10, bottom: 6 } },
+    { sprite: 'f4_fern_bush', w: 46, h: 64 },
+    { sprite: 'f4_flower_bush_lg', w: 68, h: 52 },
+  ];
+
+  let accentId = 1;
+  for (let ay = 1310; ay < 2610; ay += 165) {
+    for (let ax = 60; ax < 2290; ax += 185) {
+      if (rand() < 0.35) continue;
+      const tpl = accentTemplates[Math.floor(rand() * accentTemplates.length)];
+      const px = Math.round(ax + (rand() - 0.5) * 44);
+      const py = Math.round(ay + (rand() - 0.5) * 34);
+      tryPlace(
+        {
+          id: `a1c_rock_shrub_${accentId++}`,
+          sprite: tpl.sprite,
+          x: px,
+          y: py,
+          w: tpl.w,
+          h: tpl.h,
+          collisionInset: tpl.inset,
+          sortYOffset: tpl.inset ? 0 : -6,
+        },
+        10
+      );
+    }
+  }
+
+  return props;
+}
+
+// Komposisi unik & proporsional untuk seluruh area
 export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
   area_0: {
     baseStyle: 'meadow',
@@ -925,7 +1378,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
     waterRects: [],
     props: [
-      // === DERETAN GEDUNG KOTA SISI BARAT JALAN UTAMA (UTARA) ===
+      // === DERETAN GEDUNG KOTA SISI BARAT JALAN UTAMA (UTARA) - 2X LIPAT ===
       {
         id: 'a1_b_twin_nw',
         sprite: 'city_twin_buildings',
@@ -957,15 +1410,6 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         collisionInset: { left: 10, top: 56, right: 14, bottom: 8 },
       },
       {
-        id: 'a1_hedge_nw',
-        sprite: 'city_hedge_wide',
-        x: 295,
-        y: 92,
-        w: 195,
-        h: 99,
-        collisionInset: { left: 8, top: 32, right: 8, bottom: 8 },
-      },
-      {
         id: 'a1_b_tan_ns_nw',
         sprite: 'city_brick_tan',
         x: 855,
@@ -975,8 +1419,38 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 8, top: 68, right: 8, bottom: 8 },
       },
+      // Tambahan 2x gedung di Area 1A Sisi Barat Utara
+      {
+        id: 'a1_b_shop_extra_nw1',
+        sprite: 'shop_plain',
+        x: 100,
+        y: 210,
+        w: 140,
+        h: 170,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 60, right: 10, bottom: 8 },
+      },
+      {
+        id: 'a1_b_manor_extra_nw2',
+        sprite: 'stone_manor',
+        x: 850,
+        y: 330,
+        w: 170,
+        h: 175,
+        hasNightWindows: true,
+        collisionInset: { left: 12, top: 70, right: 16, bottom: 8 },
+      },
+      {
+        id: 'a1_hedge_nw',
+        sprite: 'city_hedge_wide',
+        x: 295,
+        y: 92,
+        w: 195,
+        h: 99,
+        collisionInset: { left: 8, top: 32, right: 8, bottom: 8 },
+      },
 
-      // === DERETAN GEDUNG PASAR SISI TIMUR (MENGAPIT POKE MARKET 2× DI KANAN PEREMPATAN) ===
+      // === DERETAN GEDUNG PASAR SISI TIMUR (MENGAPIT POKE MARKET 2× DI KANAN PEREMPATAN) - 2X LIPAT ===
       {
         id: 'a1_b_mart_ne',
         sprite: 'city_mart',
@@ -1007,6 +1481,27 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 10, top: 56, right: 14, bottom: 8 },
       },
+      // Tambahan 2x gedung di Area 1A Sisi Timur Utara
+      {
+        id: 'a1_b_twin_extra_ne1',
+        sprite: 'city_twin_buildings',
+        x: 1320,
+        y: 210,
+        w: 280,
+        h: 258,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 68, right: 10, bottom: 8 },
+      },
+      {
+        id: 'a1_b_brown_extra_ne2',
+        sprite: 'city_brick_brown',
+        x: 2130,
+        y: 80,
+        w: 188,
+        h: 249,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 68, right: 18, bottom: 8 },
+      },
       {
         id: 'a1_hedge_ne_1',
         sprite: 'city_hedge_2trees',
@@ -1026,7 +1521,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         collisionInset: { left: 10, top: 45, right: 10, bottom: 8 },
       },
 
-      // === DERETAN GEDUNG KOTA SISI BARAT (SELATAN JALAN PASAR & KIRI JALAN UTAMA) ===
+      // === DERETAN GEDUNG KOTA SISI BARAT (SELATAN JALAN PASAR & KIRI JALAN UTAMA) - 2X LIPAT ===
       {
         id: 'a1_b_tan_sw',
         sprite: 'city_brick_tan',
@@ -1067,8 +1562,29 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 8, top: 68, right: 18, bottom: 8 },
       },
+      // Tambahan 2x gedung di Area 1A Sisi Barat Selatan
+      {
+        id: 'a1_b_brown_extra_sw1',
+        sprite: 'city_brick_brown',
+        x: 100,
+        y: 880,
+        w: 188,
+        h: 249,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 68, right: 18, bottom: 8 },
+      },
+      {
+        id: 'a1_b_shop_extra_sw2',
+        sprite: 'shop_plain',
+        x: 480,
+        y: 930,
+        w: 140,
+        h: 170,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 60, right: 10, bottom: 8 },
+      },
 
-      // === DERETAN GEDUNG KOTA SISI TIMUR (SELATAN JALAN PASAR & KANAN JALAN UTAMA) ===
+      // === DERETAN GEDUNG KOTA SISI TIMUR (SELATAN JALAN PASAR & KANAN JALAN UTAMA) - 2X LIPAT ===
       {
         id: 'a1_b_tan_ns_se',
         sprite: 'city_brick_tan',
@@ -1109,6 +1625,27 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 8, top: 58, right: 8, bottom: 8 },
       },
+      // Tambahan 2x gedung di Area 1A Sisi Timur Selatan
+      {
+        id: 'a1_b_mart_extra_se1',
+        sprite: 'city_mart',
+        x: 2160,
+        y: 900,
+        w: 213,
+        h: 197,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 58, right: 8, bottom: 8 },
+      },
+      {
+        id: 'a1_b_tan_extra_se2',
+        sprite: 'city_brick_tan',
+        x: 1750,
+        y: 980,
+        w: 174,
+        h: 249,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 68, right: 8, bottom: 8 },
+      },
 
       // === LAMPU JALAN & BANGKU TROTOAR DARI TILESET-2 ===
       { id: 'a1_lamp_nw_0', sprite: 'city_lamp', x: 218, y: 436, w: 18, h: 76 },
@@ -1137,14 +1674,14 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { x: 690, y: 36, w: 202, h: 1209, style: 'asphalt' },
       { x: 1092, y: 36, w: 202, h: 1278, style: 'asphalt' },
       { x: 1745, y: 36, w: 202, h: 1209, style: 'asphalt' },
-      // 3 Jalan Aspal Horizontal Utama terhubung penuh antara jalan vertikal Barat dan Timur (tanpa ujung buntu)
+      // 3 Jalan Aspal Horizontal Utama terhubung penuh antara jalan vertikal Barat dan Timur (ruas tengah berlanjut ke Portal Timur Area 1C)
       { x: 100, y: 36, w: 1847, h: 190, style: 'asphalt' },
-      { x: 100, y: 570, w: 1847, h: 190, style: 'asphalt' },
+      { x: 100, y: 570, w: 2260, h: 190, style: 'asphalt' },
       { x: 100, y: 1055, w: 1847, h: 190, style: 'asphalt' },
     ],
     waterRects: [],
     props: [
-      // === KOMPLEKS APARTEMEN & FASILITAS TROTOAR (BLOK 1,1: x=302..690, y=226..570) ===
+      // === KOMPLEKS APARTEMEN & GEDUNG MENJULANG TINGGI (4X LIPAT DI BLOK NW) ===
       {
         id: 'a1b_apt_central',
         sprite: 'metro_apt_complex',
@@ -1155,12 +1692,42 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 10, top: 72, right: 10, bottom: 8 },
       },
+      {
+        id: 'a1b_sky_blue_nw_extra1',
+        sprite: 'metro_skyscraper_blue',
+        x: 320,
+        y: 28,
+        w: 88,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 150, right: 8, bottom: 8 },
+      },
+      {
+        id: 'a1b_sky_beige_nw_extra2',
+        sprite: 'metro_skyscraper_beige',
+        x: 430,
+        y: 28,
+        w: 130,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 150, right: 10, bottom: 8 },
+      },
+      {
+        id: 'a1b_tower_mid_nw_extra3',
+        sprite: 'metro_tower_glass_mid',
+        x: 580,
+        y: 36,
+        w: 86,
+        h: 266,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 100, right: 8, bottom: 8 },
+      },
       { id: 'a1b_bench_center', sprite: 'metro_bench', x: 355, y: 504, w: 48, h: 33 },
       { id: 'a1b_bike_center', sprite: 'metro_bike_rack', x: 422, y: 506, w: 80, h: 28 },
       { id: 'a1b_atm_center', sprite: 'metro_atm_kiosk', x: 522, y: 486, w: 34, h: 58, collisionInset: { left: 4, top: 24, right: 4, bottom: 4 } },
       { id: 'a1b_vending_center', sprite: 'metro_vending_pair', x: 570, y: 494, w: 38, h: 48, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
 
-      // === DISTRIK MENARA KACA TENGAH-BARAT (BLOK 2,1: x=892..1092, y=226..570) ===
+      // === DISTRIK MENARA KACA & PENCAKAR LANGIT TENGAH-BARAT (4X LIPAT DI BLOK MW) ===
       {
         id: 'a1b_sky_blue_nw',
         sprite: 'metro_skyscraper_blue',
@@ -1181,8 +1748,28 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 8, top: 100, right: 8, bottom: 8 },
       },
+      {
+        id: 'a1b_sky_beige_mw_extra1',
+        sprite: 'metro_skyscraper_beige',
+        x: 910,
+        y: 30,
+        w: 130,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 150, right: 10, bottom: 8 },
+      },
+      {
+        id: 'a1b_apt_mw_extra2',
+        sprite: 'metro_apt_complex',
+        x: 720,
+        y: 250,
+        w: 160,
+        h: 214,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 72, right: 10, bottom: 8 },
+      },
 
-      // === PLAZA POKE CENTER & MART 2× DI KANAN PEREMPATAN (BLOK 3,1: x=1294..1745, y=226..570) ===
+      // === PLAZA POKE CENTER & MART 2× DI KANAN PEREMPATAN & GEDUNG PENCATKAR LANGIT (4X LIPAT DI BLOK NE) ===
       {
         id: 'a1b_escalator_central',
         sprite: 'metro_escalator',
@@ -1228,8 +1815,28 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         h: 96,
         sortYOffset: -96,
       },
+      {
+        id: 'a1b_sky_blue_ne_extra1',
+        sprite: 'metro_skyscraper_blue',
+        x: 1320,
+        y: 230,
+        w: 88,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 150, right: 8, bottom: 8 },
+      },
+      {
+        id: 'a1b_tower_mid_ne_extra2',
+        sprite: 'metro_tower_glass_mid',
+        x: 1450,
+        y: 250,
+        w: 86,
+        h: 266,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 100, right: 8, bottom: 8 },
+      },
 
-      // === DISTRIK PENCAKAR LANGIT TIMUR LAUT (BLOK 4,1: x=1947..2400, y=226..570) ===
+      // === DISTRIK PENCAKAR LANGIT TIMUR LAUT (4X LIPAT DI BLOK NE UJUNG) ===
       {
         id: 'a1b_sky_beige_ne',
         sprite: 'metro_skyscraper_beige',
@@ -1260,11 +1867,31 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         hasNightWindows: true,
         collisionInset: { left: 10, top: 88, right: 10, bottom: 8 },
       },
+      {
+        id: 'a1b_sky_blue_ne_extra3',
+        sprite: 'metro_skyscraper_blue',
+        x: 1960,
+        y: 30,
+        w: 88,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 150, right: 8, bottom: 8 },
+      },
+      {
+        id: 'a1b_sky_beige_ne_extra4',
+        sprite: 'metro_skyscraper_beige',
+        x: 2100,
+        y: 20,
+        w: 140,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 150, right: 10, bottom: 8 },
+      },
       { id: 'a1b_vending_ne', sprite: 'metro_vending_pair', x: 2216, y: 248, w: 72, h: 52, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
       { id: 'a1b_atm_ne', sprite: 'metro_atm_kiosk', x: 2298, y: 242, w: 36, h: 58, collisionInset: { left: 4, top: 20, right: 4, bottom: 4 } },
       { id: 'a1b_bench_ne', sprite: 'metro_bench', x: 2342, y: 266, w: 46, h: 33 },
 
-      // === DISTRIK MALL KACA & ALUN-ALUN TROTOAR BARAT DAYA (BLOK 1,2: x=302..690, y=760..1055) ===
+      // === DISTRIK MALL KACA & ALUN-ALUN TROTOAR BARAT DAYA (4X LIPAT DI BLOK SW) ===
       {
         id: 'a1b_mall_sw',
         sprite: 'metro_glass_mall',
@@ -1274,6 +1901,26 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         h: 246,
         hasNightWindows: true,
         collisionInset: { left: 12, top: 82, right: 12, bottom: 10 },
+      },
+      {
+        id: 'a1b_sky_blue_sw_extra1',
+        sprite: 'metro_skyscraper_blue',
+        x: 320,
+        y: 1080,
+        w: 88,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 150, right: 8, bottom: 8 },
+      },
+      {
+        id: 'a1b_sky_beige_sw_extra2',
+        sprite: 'metro_skyscraper_beige',
+        x: 430,
+        y: 1080,
+        w: 130,
+        h: 334,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 150, right: 10, bottom: 8 },
       },
       { id: 'a1b_atm_sw', sprite: 'metro_atm_kiosk', x: 632, y: 782, w: 36, h: 58, collisionInset: { left: 4, top: 22, right: 4, bottom: 4 } },
       { id: 'a1b_vending_sw', sprite: 'metro_vending_pair', x: 624, y: 856, w: 60, h: 46, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
@@ -1303,10 +1950,32 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
   },
 
+  area_1c: {
+    baseStyle: 'town',
+    roads: [
+      // Bagian Atas (Perkotaan Aspal Tileset-3)
+      { x: 420, y: 140, w: 1560, h: 190, style: 'asphalt' },
+      { x: 36, y: 570, w: 1944, h: 190, style: 'asphalt' },
+      { x: 420, y: 1040, w: 1560, h: 190, style: 'asphalt' },
+      { x: 420, y: 140, w: 202, h: 1090, style: 'asphalt' },
+      { x: 1099, y: 140, w: 202, h: 1235, style: 'asphalt' },
+      { x: 1778, y: 140, w: 202, h: 1090, style: 'asphalt' },
+      // Bagian Bawah (Jalur Tanah Perbukitan Bebatuan Tileset-4)
+      { x: 1145, y: 1365, w: 110, h: 1120, style: 'dirt' },
+      { x: 240, y: 1580, w: 1920, h: 90, style: 'dirt' },
+      { x: 240, y: 1980, w: 1920, h: 90, style: 'dirt' },
+      { x: 240, y: 2400, w: 1920, h: 90, style: 'dirt' },
+      { x: 240, y: 1580, w: 92, h: 910, style: 'dirt' },
+      { x: 2068, y: 1580, w: 92, h: 910, style: 'dirt' },
+    ],
+    waterRects: [],
+    props: buildArea1CProps(),
+  },
+
   area_2a: {
     baseStyle: 'highland',
     roads: [
-      // Jalur Tanah Utama Barat-Timur menghubungkan Portal Area 00 (75, 678) <-> Jembatan Kayu <-> Portal Area 2B (2323, 678)
+      // Jalur Tanah Utama Barat-Timur menghubungkan Portal Area 00 (75, 678) <-> Jembatan Kayu <-> Portal Area 2B (2320, 678)
       { x: 48, y: 638, w: 2304, h: 82, style: 'dirt' },
       // Cabang Jalan Tanah Hutan Utara & Selatan (bebas jalur patroli Pokémon)
       { x: 526, y: 190, w: 74, h: 460, style: 'dirt' },
@@ -1358,7 +2027,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a2a_tree_11', sprite: 'f4_blossom_tree', x: 2145, y: 395, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
       { id: 'a2a_tree_12', sprite: 'f4_pine_hero', x: 1320, y: 485, w: 102, h: 148, collisionInset: { left: 24, top: 88, right: 24, bottom: 10 } },
       { id: 'a2a_tree_13', sprite: 'f4_olive_slender', x: 1645, y: 480, w: 82, h: 138, collisionInset: { left: 20, top: 82, right: 20, bottom: 10 } },
-      { id: 'a2a_tree_14', sprite: 'f4_oak_lush', x: 1955, y: 485, w: 108, h: 120, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a2a_tree_14', sprite: 'f4_oak_lush', x: 2240, y: 420, w: 108, h: 120, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
       { id: 'a2a_tree_15', sprite: 'f4_pine_tall_dark', x: 295, y: 740, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
       { id: 'a2a_tree_16', sprite: 'f4_broad_oak_tree', x: 230, y: 925, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
       { id: 'a2a_tree_17', sprite: 'f4_blossom_tree', x: 380, y: 1170, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
@@ -1386,7 +2055,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a2a_bush_4', sprite: 'f4_bush_med_1', x: 1105, y: 495, w: 46, h: 54 },
       { id: 'a2a_bush_5', sprite: 'f4_flowering_bush', x: 1275, y: 560, w: 54, h: 56 },
       { id: 'a2a_bush_6', sprite: 'f4_fern_bush', x: 1435, y: 555, w: 46, h: 66 },
-      { id: 'a2a_bush_7', sprite: 'f4_flower_bush_lg', x: 1920, y: 575, w: 68, h: 52 },
+      { id: 'a2a_bush_7', sprite: 'f4_flower_bush_lg', x: 2235, y: 600, w: 68, h: 52 },
       { id: 'a2a_bush_8', sprite: 'f4_bush_med_2', x: 2085, y: 565, w: 48, h: 54 },
       { id: 'a2a_bush_9', sprite: 'f4_flowering_bush', x: 425, y: 740, w: 54, h: 56 },
       { id: 'a2a_bush_10', sprite: 'f4_bush_small_1', x: 865, y: 748, w: 40, h: 32 },
@@ -1399,16 +2068,241 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
   },
 
+  // Area 2B (baru): Layout dan ubin hutan/sungai identik dengan Area 2A
   area_2b: {
     baseStyle: 'highland',
     roads: [
-      // Jalur Tanah Utama Dataran Tinggi: Portal 2A (75, 678) -> Jembatan Sungai -> Belok Selatan -> Menuju Kaki Gunung Api Timur
+      { x: 48, y: 638, w: 2304, h: 82, style: 'dirt' },
+      { x: 526, y: 190, w: 74, h: 460, style: 'dirt' },
+      { x: 526, y: 190, w: 724, h: 70, style: 'dirt' },
+      { x: 1178, y: 190, w: 72, h: 460, style: 'dirt' },
+      { x: 526, y: 342, w: 724, h: 66, style: 'dirt' },
+      { x: 1498, y: 708, w: 74, h: 498, style: 'dirt' },
+      { x: 526, y: 1140, w: 1046, h: 72, style: 'dirt' },
+      { x: 2012, y: 610, w: 160, h: 35, style: 'dirt' },
+    ],
+    waterRects: [
+      { x: 1020, y: 0, w: 98, h: 336, collision: true },
+      { x: 966, y: 408, w: 102, h: 222, collision: true },
+      { x: 896, y: 726, w: 100, h: 408, collision: true },
+      { x: 896, y: 1216, w: 100, h: 134, collision: true },
+      { x: 1855, y: 125, w: 225, h: 130, collision: true },
+    ],
+    props: [
+      { id: 'a2b_f_bridge_main', sprite: 'f4_log_bridge', x: 924, y: 632, w: 118, h: 90, sortYOffset: -80 },
+      { id: 'a2b_f_bridge_north', sprite: 'f4_log_bridge', x: 966, y: 338, w: 116, h: 70, sortYOffset: -70 },
+      { id: 'a2b_f_bridge_south', sprite: 'f4_log_bridge', x: 892, y: 1140, w: 118, h: 74, sortYOffset: -74 },
+      { id: 'a2b_f_cave_nw', sprite: 'f4_big_cave_hill', x: 34, y: 38, w: 230, h: 226, collisionInset: { left: 18, top: 82, right: 18, bottom: 16 } },
+      { id: 'a2b_f_cave_ne', sprite: 'f4_cave_arch_wide', x: 2125, y: 58, w: 215, h: 122, collisionInset: { left: 16, top: 34, right: 16, bottom: 10 } },
+      { id: 'a2b_f_cave_sw', sprite: 'f4_mossy_cave_mid', x: 56, y: 1120, w: 158, h: 175, collisionInset: { left: 16, top: 62, right: 16, bottom: 12 } },
+      { id: 'a2b_f_wall_n1', sprite: 'f4_forest_wall', x: 280, y: 26, w: 235, h: 112, collisionInset: { left: 18, top: 62, right: 18, bottom: 10 } },
+      { id: 'a2b_f_wall_n2', sprite: 'f4_forest_wall', x: 640, y: 26, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2b_f_wall_n3', sprite: 'f4_forest_wall', x: 1290, y: 30, w: 275, h: 124, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2b_f_wall_w1', sprite: 'f4_forest_wall', x: 26, y: 765, w: 255, h: 118, collisionInset: { left: 18, top: 64, right: 18, bottom: 10 } },
+      { id: 'a2b_f_wall_s1', sprite: 'f4_forest_wall', x: 1640, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2b_f_wall_s2', sprite: 'f4_forest_wall', x: 2020, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2b_f_tree_1', sprite: 'f4_pine_tall_dark', x: 68, y: 280, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_2', sprite: 'f4_blossom_tree', x: 75, y: 445, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_3', sprite: 'f4_oak_hero', x: 350, y: 165, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2b_f_tree_4', sprite: 'f4_pine_hero', x: 925, y: 34, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2b_f_tree_5', sprite: 'f4_tall_green_tree', x: 1135, y: 32, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_6', sprite: 'f4_blossom_tree', x: 1585, y: 42, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_7', sprite: 'f4_pine_wide', x: 1735, y: 36, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_8', sprite: 'f4_broad_oak_tree', x: 2110, y: 205, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_9', sprite: 'f4_pine_narrow', x: 2245, y: 235, w: 92, h: 145, collisionInset: { left: 22, top: 86, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_10', sprite: 'f4_dark_oak_tree', x: 1935, y: 265, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_12', sprite: 'f4_pine_hero', x: 1320, y: 485, w: 102, h: 148, collisionInset: { left: 24, top: 88, right: 24, bottom: 10 } },
+      { id: 'a2b_f_tree_13', sprite: 'f4_olive_slender', x: 1645, y: 480, w: 82, h: 138, collisionInset: { left: 20, top: 82, right: 20, bottom: 10 } },
+      { id: 'a2b_f_tree_14', sprite: 'f4_oak_lush', x: 2245, y: 420, w: 108, h: 120, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a2b_f_tree_15', sprite: 'f4_pine_tall_dark', x: 295, y: 740, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_16', sprite: 'f4_broad_oak_tree', x: 230, y: 925, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_17', sprite: 'f4_blossom_tree', x: 380, y: 1170, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_18', sprite: 'f4_pine_hero', x: 645, y: 1200, w: 96, h: 135, collisionInset: { left: 22, top: 80, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_19', sprite: 'f4_oak_hero', x: 765, y: 1200, w: 118, h: 128, collisionInset: { left: 26, top: 72, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_20', sprite: 'f4_pine_wide', x: 1065, y: 1190, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_21', sprite: 'f4_tall_green_tree', x: 1240, y: 1185, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_22', sprite: 'f4_dark_oak_tree', x: 2180, y: 830, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_23', sprite: 'f4_pine_tall_dark', x: 2230, y: 990, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      // --- Penambahan 5x lipat pohon rimbun Area 2B ---
+      { id: 'a2b_f_tree_extra_1', sprite: 'f4_pine_tall_dark', x: 195, y: 190, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_2', sprite: 'f4_oak_hero', x: 310, y: 220, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_3', sprite: 'f4_blossom_tree', x: 440, y: 200, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_4', sprite: 'f4_dark_oak_tree', x: 630, y: 210, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_5', sprite: 'f4_pine_wide', x: 800, y: 230, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_6', sprite: 'f4_broad_oak_tree', x: 1000, y: 195, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_7', sprite: 'f4_tall_green_tree', x: 1250, y: 210, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_8', sprite: 'f4_pine_hero', x: 1420, y: 190, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_9', sprite: 'f4_blossom_tree', x: 1680, y: 215, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_10', sprite: 'f4_oak_hero', x: 1850, y: 200, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_11', sprite: 'f4_pine_tall_dark', x: 195, y: 480, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_12', sprite: 'f4_dark_oak_tree', x: 380, y: 510, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_13', sprite: 'f4_broad_oak_tree', x: 620, y: 460, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_14', sprite: 'f4_pine_wide', x: 800, y: 480, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_15', sprite: 'f4_tall_green_tree', x: 1280, y: 490, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_16', sprite: 'f4_blossom_tree', x: 1450, y: 465, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_17', sprite: 'f4_oak_hero', x: 1750, y: 480, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_19', sprite: 'f4_pine_tall_dark', x: 180, y: 820, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_20', sprite: 'f4_broad_oak_tree', x: 390, y: 800, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_21', sprite: 'f4_dark_oak_tree', x: 620, y: 840, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_22', sprite: 'f4_blossom_tree', x: 790, y: 810, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_23', sprite: 'f4_pine_wide', x: 1270, y: 840, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_24', sprite: 'f4_oak_hero', x: 1450, y: 815, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_25', sprite: 'f4_tall_green_tree', x: 1780, y: 830, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_26', sprite: 'f4_pine_hero', x: 1980, y: 800, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_27', sprite: 'f4_dark_oak_tree', x: 180, y: 1050, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_28', sprite: 'f4_pine_tall_dark', x: 600, y: 1060, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_29', sprite: 'f4_blossom_tree', x: 780, y: 1040, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_30', sprite: 'f4_broad_oak_tree', x: 1300, y: 1050, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_31', sprite: 'f4_oak_hero', x: 1630, y: 1020, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2b_f_tree_extra_32', sprite: 'f4_pine_hero', x: 1980, y: 1050, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2b_f_log_1', sprite: 'f4_log_moss', x: 615, y: 500, w: 118, h: 56, collisionInset: { left: 12, top: 20, right: 12, bottom: 8 } },
+      { id: 'a2b_f_log_2', sprite: 'f4_log_horiz', x: 1595, y: 745, w: 132, h: 48, collisionInset: { left: 12, top: 18, right: 12, bottom: 8 } },
+      { id: 'a2b_f_log_3', sprite: 'f4_log_diag', x: 315, y: 1040, w: 132, h: 54, collisionInset: { left: 14, top: 20, right: 14, bottom: 8 } },
+      { id: 'a2b_f_stump_1', sprite: 'f4_stump', x: 184, y: 310, w: 64, h: 52, collisionInset: { left: 10, top: 22, right: 10, bottom: 6 } },
+      { id: 'a2b_f_stump_2', sprite: 'f4_stump', x: 865, y: 510, w: 64, h: 52, collisionInset: { left: 10, top: 22, right: 10, bottom: 6 } },
+      { id: 'a2b_f_stump_3', sprite: 'f4_stump', x: 1750, y: 748, w: 64, h: 52, collisionInset: { left: 10, top: 22, right: 10, bottom: 6 } },
+      { id: 'a2b_f_stone_1', sprite: 'f4_mossy_stone', x: 920, y: 205, w: 56, h: 62, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      { id: 'a2b_f_stone_2', sprite: 'f4_rock_cluster_low', x: 1795, y: 270, w: 92, h: 80, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
+      { id: 'a2b_f_bush_1', sprite: 'f4_flowering_bush', x: 255, y: 565, w: 54, h: 56 },
+      { id: 'a2b_f_bush_2', sprite: 'f4_fern_bush', x: 465, y: 560, w: 46, h: 66 },
+      { id: 'a2b_f_bush_3', sprite: 'f4_flower_bush_lg', x: 640, y: 572, w: 68, h: 52 },
+      { id: 'a2b_f_bush_4', sprite: 'f4_bush_med_1', x: 1105, y: 495, w: 46, h: 54 },
+      { id: 'a2b_f_bush_5', sprite: 'f4_flowering_bush', x: 1275, y: 560, w: 54, h: 56 },
+      { id: 'a2b_f_bush_6', sprite: 'f4_fern_bush', x: 1435, y: 555, w: 46, h: 66 },
+      { id: 'a2b_f_bush_7', sprite: 'f4_flower_bush_lg', x: 2235, y: 600, w: 68, h: 52 },
+      { id: 'a2b_f_bush_8', sprite: 'f4_bush_med_2', x: 1885, y: 580, w: 48, h: 54 },
+      { id: 'a2b_f_bush_9', sprite: 'f4_flowering_bush', x: 425, y: 740, w: 54, h: 56 },
+      { id: 'a2b_f_bush_10', sprite: 'f4_bush_small_1', x: 865, y: 748, w: 40, h: 32 },
+      { id: 'a2b_f_bush_11', sprite: 'f4_fern_bush', x: 1055, y: 742, w: 46, h: 66 },
+      { id: 'a2b_f_bush_12', sprite: 'f4_flower_bush_lg', x: 1850, y: 748, w: 68, h: 52 },
+      { id: 'a2b_f_bush_13', sprite: 'f4_conifer_sapling', x: 2135, y: 745, w: 42, h: 70 },
+      { id: 'a2b_f_bush_14', sprite: 'f4_flowering_bush', x: 860, y: 1015, w: 54, h: 56 },
+      { id: 'a2b_f_bush_15', sprite: 'f4_fern_bush', x: 1410, y: 1065, w: 46, h: 66 },
+      { id: 'a2b_f_bush_16', sprite: 'f4_flower_bush_lg', x: 1620, y: 1125, w: 68, h: 52 },
+    ],
+  },
+
+  // Area 2C (baru): Layout & ubin Dataran Tinggi Volkanik (sama dengan Area 2D) dengan jalan lurus menuju Portal Timur (2320, 678)
+  area_2c: {
+    baseStyle: 'highland',
+    roads: [
+      { x: 48, y: 640, w: 2304, h: 78, style: 'dirt' },
+      { x: 740, y: 185, w: 74, h: 485, style: 'dirt' },
+      { x: 740, y: 325, w: 505, h: 68, style: 'dirt' },
+      { x: 1445, y: 640, w: 78, h: 495, style: 'dirt' },
+      { x: 1030, y: 1065, w: 1120, h: 74, style: 'dirt' },
+      { x: 2070, y: 490, w: 78, h: 649, style: 'dirt' },
+    ],
+    waterRects: [
+      { x: 1126, y: 0, w: 98, h: 320, collision: true },
+      { x: 1114, y: 396, w: 98, h: 236, collision: true },
+      { x: 1098, y: 726, w: 98, h: 336, collision: true },
+      { x: 1092, y: 1144, w: 98, h: 206, collision: true },
+    ],
+    props: [
+      { id: 'a2c_bridge_main', sprite: 'f4_log_bridge', x: 1090, y: 634, w: 116, h: 88, sortYOffset: -80 },
+      { id: 'a2c_bridge_north', sprite: 'f4_log_bridge', x: 1116, y: 324, w: 114, h: 70, sortYOffset: -70 },
+      { id: 'a2c_bridge_south', sprite: 'f4_log_bridge', x: 1102, y: 1065, w: 116, h: 74, sortYOffset: -74 },
+      { id: 'a2c_hill_nw', sprite: 'f4_big_cave_hill', x: 40, y: 38, w: 262, h: 256, collisionInset: { left: 18, top: 94, right: 18, bottom: 16 } },
+      { id: 'a2c_stairs_n', sprite: 'f4_hill_stairs_top', x: 722, y: 48, w: 108, h: 126, collisionInset: { left: 10, top: 20, right: 10, bottom: 8 } },
+      { id: 'a2c_hill_n_mid', sprite: 'f4_mossy_cave_mid', x: 865, y: 42, w: 152, h: 168, collisionInset: { left: 16, top: 64, right: 16, bottom: 12 } },
+      { id: 'a2c_hill_sw', sprite: 'f4_big_cave_hill', x: 96, y: 935, w: 260, h: 255, collisionInset: { left: 18, top: 94, right: 18, bottom: 16 } },
+      { id: 'a2c_cave_sc', sprite: 'f4_cave_arch_wide', x: 1245, y: 785, w: 192, h: 108, collisionInset: { left: 16, top: 34, right: 16, bottom: 10 } },
+      { id: 'a2c_stairs_e', sprite: 'f4_hill_stairs_bot', x: 2054, y: 405, w: 110, h: 110, sortYOffset: -70 },
+      { id: 'a2c_hill_se', sprite: 'f4_mossy_cave_mid', x: 2175, y: 735, w: 164, h: 182, collisionInset: { left: 16, top: 66, right: 16, bottom: 12 } },
+      { id: 'a2c_rock_v1', sprite: 'f4_rock_pyramid', x: 1758, y: 245, w: 124, h: 140, collisionInset: { left: 14, top: 56, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_v2', sprite: 'f4_rock_spire_1', x: 1815, y: 95, w: 82, h: 148, collisionInset: { left: 14, top: 68, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_v3', sprite: 'f4_rock_spire_2', x: 2245, y: 120, w: 106, h: 138, collisionInset: { left: 14, top: 58, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_v4', sprite: 'f4_rock_pyramid', x: 2230, y: 310, w: 124, h: 140, collisionInset: { left: 14, top: 56, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_v5', sprite: 'f4_rock_cluster_low', x: 1835, y: 410, w: 112, h: 98, collisionInset: { left: 12, top: 34, right: 12, bottom: 8 } },
+      { id: 'a2c_rock_v6', sprite: 'f4_boulder', x: 1965, y: 412, w: 68, h: 72, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
+      { id: 'a2c_rock_v7', sprite: 'f4_mossy_stone', x: 2178, y: 445, w: 64, h: 70, collisionInset: { left: 10, top: 24, right: 10, bottom: 8 } },
+      { id: 'a2c_rock_w1', sprite: 'f4_rock_spire_2', x: 64, y: 345, w: 98, h: 128, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_w2', sprite: 'f4_rock_cluster_low', x: 175, y: 415, w: 106, h: 92, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
+      { id: 'a2c_rock_w3', sprite: 'f4_rock_spire_1', x: 395, y: 760, w: 78, h: 138, collisionInset: { left: 12, top: 64, right: 12, bottom: 10 } },
+      { id: 'a2c_rock_w4', sprite: 'f4_boulder', x: 505, y: 815, w: 66, h: 70, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
+      { id: 'a2c_rock_c1', sprite: 'f4_rock_pyramid', x: 1020, y: 205, w: 102, h: 118, collisionInset: { left: 12, top: 46, right: 12, bottom: 8 } },
+      { id: 'a2c_rock_c2', sprite: 'f4_mossy_stone', x: 1025, y: 455, w: 62, h: 68, collisionInset: { left: 10, top: 24, right: 10, bottom: 8 } },
+      { id: 'a2c_rock_s1', sprite: 'f4_rock_spire_2', x: 620, y: 1125, w: 98, h: 128, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_s2', sprite: 'f4_rock_cluster_low', x: 750, y: 1180, w: 106, h: 92, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
+      { id: 'a2c_rock_s3', sprite: 'f4_rock_pyramid', x: 1320, y: 1165, w: 114, h: 130, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_se1', sprite: 'f4_rock_spire_1', x: 2210, y: 970, w: 80, h: 142, collisionInset: { left: 14, top: 64, right: 14, bottom: 10 } },
+      { id: 'a2c_rock_se2', sprite: 'f4_boulder', x: 2195, y: 1150, w: 68, h: 72, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
+      { id: 'a2c_wall_n1', sprite: 'f4_forest_wall', x: 350, y: 28, w: 280, h: 126, collisionInset: { left: 18, top: 70, right: 18, bottom: 10 } },
+      { id: 'a2c_wall_n2', sprite: 'f4_forest_wall', x: 1310, y: 30, w: 280, h: 126, collisionInset: { left: 18, top: 70, right: 18, bottom: 10 } },
+      { id: 'a2c_wall_s1', sprite: 'f4_forest_wall', x: 1540, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2c_wall_s2', sprite: 'f4_forest_wall', x: 1840, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2c_tree_1', sprite: 'f4_pine_tall_dark', x: 64, y: 475, w: 108, h: 138, collisionInset: { left: 26, top: 82, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_2', sprite: 'f4_pine_hero', x: 365, y: 505, w: 96, h: 132, collisionInset: { left: 22, top: 78, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_3', sprite: 'f4_oak_hero', x: 540, y: 500, w: 118, h: 126, collisionInset: { left: 26, top: 70, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_4', sprite: 'f4_pine_wide', x: 1020, y: 50, w: 94, h: 140, collisionInset: { left: 22, top: 82, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_5', sprite: 'f4_tall_green_tree', x: 1625, y: 40, w: 92, h: 156, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_6', sprite: 'f4_pine_narrow', x: 1255, y: 470, w: 88, h: 138, collisionInset: { left: 22, top: 82, right: 22, bottom: 10 } },
+      // Digeser sedikit ke utara agar jalan tanah menuju Portal Timur Area 2D (2320, 678) bebas hambatan
+      { id: 'a2c_tree_7', sprite: 'f4_blossom_tree', x: 2225, y: 488, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_8', sprite: 'f4_pine_tall_dark', x: 235, y: 745, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_9', sprite: 'f4_broad_oak_tree', x: 435, y: 1055, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_10', sprite: 'f4_dark_oak_tree', x: 1280, y: 920, w: 122, h: 128, collisionInset: { left: 26, top: 72, right: 26, bottom: 10 } },
+      // --- Penambahan 5x lipat pohon rimbun Area 2C ---
+      { id: 'a2c_tree_extra_1', sprite: 'f4_pine_tall_dark', x: 180, y: 190, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_2', sprite: 'f4_oak_hero', x: 320, y: 210, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2c_tree_extra_3', sprite: 'f4_blossom_tree', x: 450, y: 190, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_4', sprite: 'f4_dark_oak_tree', x: 610, y: 200, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_5', sprite: 'f4_pine_wide', x: 820, y: 220, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_extra_6', sprite: 'f4_broad_oak_tree', x: 980, y: 190, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_7', sprite: 'f4_tall_green_tree', x: 1270, y: 200, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_extra_8', sprite: 'f4_pine_hero', x: 1450, y: 190, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2c_tree_extra_9', sprite: 'f4_blossom_tree', x: 1660, y: 210, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_10', sprite: 'f4_oak_hero', x: 1880, y: 190, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2c_tree_extra_11', sprite: 'f4_pine_tall_dark', x: 190, y: 490, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_12', sprite: 'f4_dark_oak_tree', x: 370, y: 500, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_13', sprite: 'f4_broad_oak_tree', x: 630, y: 450, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_14', sprite: 'f4_pine_wide', x: 810, y: 470, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_extra_15', sprite: 'f4_tall_green_tree', x: 1290, y: 480, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_extra_16', sprite: 'f4_blossom_tree', x: 1470, y: 460, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_17', sprite: 'f4_oak_hero', x: 1730, y: 470, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2c_tree_extra_18', sprite: 'f4_pine_hero', x: 1960, y: 480, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2c_tree_extra_19', sprite: 'f4_pine_tall_dark', x: 170, y: 830, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_20', sprite: 'f4_broad_oak_tree', x: 380, y: 810, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_21', sprite: 'f4_dark_oak_tree', x: 610, y: 830, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_22', sprite: 'f4_blossom_tree', x: 800, y: 800, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_23', sprite: 'f4_pine_wide', x: 1260, y: 830, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_extra_24', sprite: 'f4_oak_hero', x: 1470, y: 810, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2c_tree_extra_25', sprite: 'f4_tall_green_tree', x: 1760, y: 820, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2c_tree_extra_26', sprite: 'f4_pine_hero', x: 1960, y: 790, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2c_tree_extra_27', sprite: 'f4_dark_oak_tree', x: 170, y: 1060, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_28', sprite: 'f4_pine_tall_dark', x: 590, y: 1050, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_29', sprite: 'f4_blossom_tree', x: 770, y: 1030, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_30', sprite: 'f4_broad_oak_tree', x: 1280, y: 1040, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2c_tree_extra_31', sprite: 'f4_oak_hero', x: 1540, y: 1030, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2c_tree_extra_32', sprite: 'f4_pine_hero', x: 1960, y: 1040, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2c_log_1', sprite: 'f4_log_moss', x: 865, y: 495, w: 118, h: 56, collisionInset: { left: 12, top: 20, right: 12, bottom: 8 } },
+      { id: 'a2c_log_2', sprite: 'f4_log_diag', x: 1630, y: 545, w: 128, h: 54, collisionInset: { left: 14, top: 20, right: 14, bottom: 8 } },
+      { id: 'a2c_stump_1', sprite: 'f4_stump', x: 965, y: 1175, w: 62, h: 50, collisionInset: { left: 10, top: 22, right: 10, bottom: 6 } },
+      { id: 'a2c_bush_1', sprite: 'f4_fern_bush', x: 270, y: 575, w: 46, h: 66 },
+      { id: 'a2c_bush_2', sprite: 'f4_flower_bush_lg', x: 645, y: 575, w: 68, h: 52 },
+      { id: 'a2c_bush_3', sprite: 'f4_flowering_bush', x: 880, y: 575, w: 54, h: 56 },
+      { id: 'a2c_bush_4', sprite: 'f4_fern_bush', x: 1030, y: 575, w: 46, h: 66 },
+      { id: 'a2c_bush_5', sprite: 'f4_bush_med_1', x: 1255, y: 635, w: 44, h: 54 },
+      { id: 'a2c_bush_6', sprite: 'f4_flower_bush_lg', x: 1555, y: 575, w: 68, h: 52 },
+      { id: 'a2c_bush_7', sprite: 'f4_conifer_sapling', x: 1995, y: 535, w: 42, h: 70 },
+      { id: 'a2c_bush_8', sprite: 'f4_flowering_bush', x: 1255, y: 1005, w: 54, h: 56 },
+      { id: 'a2c_bush_9', sprite: 'f4_fern_bush', x: 1995, y: 1005, w: 46, h: 66 },
+    ],
+  },
+
+  // Area 2D (eks Area 2B): Dataran Tinggi Volkanik
+  area_2d: {
+    baseStyle: 'highland',
+    roads: [
+      // Jalur Tanah Utama Dataran Tinggi: Portal 2C (75, 678) -> Jembatan Sungai -> Belok Selatan -> Menuju Kaki Gunung Api Timur
       { x: 48, y: 640, w: 1475, h: 78, style: 'dirt' },
       { x: 740, y: 185, w: 74, h: 485, style: 'dirt' },
       { x: 740, y: 325, w: 505, h: 68, style: 'dirt' },
       { x: 1445, y: 640, w: 78, h: 495, style: 'dirt' },
       { x: 1030, y: 1065, w: 1120, h: 74, style: 'dirt' },
       { x: 2070, y: 490, w: 78, h: 649, style: 'dirt' },
+      { x: 1810, y: 1035, w: 160, h: 35, style: 'dirt' },
     ],
     waterRects: [
       // Sungai Dataran Tinggi Utara-Selatan di Lembah Tengah (terputus aman tepat di 3 jembatan)
@@ -1418,69 +2312,69 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { x: 1092, y: 1144, w: 98, h: 206, collision: true },
     ],
     props: [
-      // === JEMBATAN KAYU SUNGAI AREA 2B (dapat dilalui) ===
-      { id: 'a2b_bridge_main', sprite: 'f4_log_bridge', x: 1090, y: 634, w: 116, h: 88, sortYOffset: -80 },
-      { id: 'a2b_bridge_north', sprite: 'f4_log_bridge', x: 1116, y: 324, w: 114, h: 70, sortYOffset: -70 },
-      { id: 'a2b_bridge_south', sprite: 'f4_log_bridge', x: 1102, y: 1065, w: 116, h: 74, sortYOffset: -74 },
+      // === JEMBATAN KAYU SUNGAI AREA 2D (dapat dilalui) ===
+      { id: 'a2d_bridge_main', sprite: 'f4_log_bridge', x: 1090, y: 634, w: 116, h: 88, sortYOffset: -80 },
+      { id: 'a2d_bridge_north', sprite: 'f4_log_bridge', x: 1116, y: 324, w: 114, h: 70, sortYOffset: -70 },
+      { id: 'a2d_bridge_south', sprite: 'f4_log_bridge', x: 1102, y: 1065, w: 116, h: 74, sortYOffset: -74 },
 
       // === BUKIT BESAR, GUA & TANGGA TEBING DATARAN TINGGI (TILESET-4) ===
-      { id: 'a2b_hill_nw', sprite: 'f4_big_cave_hill', x: 40, y: 38, w: 262, h: 256, collisionInset: { left: 18, top: 94, right: 18, bottom: 16 } },
-      { id: 'a2b_stairs_n', sprite: 'f4_hill_stairs_top', x: 722, y: 48, w: 108, h: 126, collisionInset: { left: 10, top: 20, right: 10, bottom: 8 } },
-      { id: 'a2b_hill_n_mid', sprite: 'f4_mossy_cave_mid', x: 865, y: 42, w: 152, h: 168, collisionInset: { left: 16, top: 64, right: 16, bottom: 12 } },
-      { id: 'a2b_hill_sw', sprite: 'f4_big_cave_hill', x: 96, y: 935, w: 260, h: 255, collisionInset: { left: 18, top: 94, right: 18, bottom: 16 } },
-      { id: 'a2b_cave_sc', sprite: 'f4_cave_arch_wide', x: 1245, y: 785, w: 192, h: 108, collisionInset: { left: 16, top: 34, right: 16, bottom: 10 } },
-      { id: 'a2b_stairs_e', sprite: 'f4_hill_stairs_bot', x: 2054, y: 405, w: 110, h: 110, sortYOffset: -70 },
-      { id: 'a2b_hill_se', sprite: 'f4_mossy_cave_mid', x: 2175, y: 735, w: 164, h: 182, collisionInset: { left: 16, top: 66, right: 16, bottom: 12 } },
+      { id: 'a2d_hill_nw', sprite: 'f4_big_cave_hill', x: 40, y: 38, w: 262, h: 256, collisionInset: { left: 18, top: 94, right: 18, bottom: 16 } },
+      { id: 'a2d_stairs_n', sprite: 'f4_hill_stairs_top', x: 722, y: 48, w: 108, h: 126, collisionInset: { left: 10, top: 20, right: 10, bottom: 8 } },
+      { id: 'a2d_hill_n_mid', sprite: 'f4_mossy_cave_mid', x: 865, y: 42, w: 152, h: 168, collisionInset: { left: 16, top: 64, right: 16, bottom: 12 } },
+      { id: 'a2d_hill_sw', sprite: 'f4_big_cave_hill', x: 96, y: 935, w: 260, h: 255, collisionInset: { left: 18, top: 94, right: 18, bottom: 16 } },
+      { id: 'a2d_cave_sc', sprite: 'f4_cave_arch_wide', x: 1245, y: 785, w: 192, h: 108, collisionInset: { left: 16, top: 34, right: 16, bottom: 10 } },
+      { id: 'a2d_stairs_e', sprite: 'f4_hill_stairs_bot', x: 2054, y: 405, w: 110, h: 110, sortYOffset: -70 },
+      { id: 'a2d_hill_se', sprite: 'f4_mossy_cave_mid', x: 2175, y: 735, w: 164, h: 182, collisionInset: { left: 16, top: 66, right: 16, bottom: 12 } },
 
       // === BEBATUAN LIAR PEGUNUNGAN & KAKI GUNUNG API (TILESET-4) ===
-      { id: 'a2b_rock_v1', sprite: 'f4_rock_pyramid', x: 1758, y: 245, w: 124, h: 140, collisionInset: { left: 14, top: 56, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_v2', sprite: 'f4_rock_spire_1', x: 1815, y: 95, w: 82, h: 148, collisionInset: { left: 14, top: 68, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_v3', sprite: 'f4_rock_spire_2', x: 2245, y: 120, w: 106, h: 138, collisionInset: { left: 14, top: 58, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_v4', sprite: 'f4_rock_pyramid', x: 2230, y: 310, w: 124, h: 140, collisionInset: { left: 14, top: 56, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_v5', sprite: 'f4_rock_cluster_low', x: 1835, y: 410, w: 112, h: 98, collisionInset: { left: 12, top: 34, right: 12, bottom: 8 } },
-      { id: 'a2b_rock_v6', sprite: 'f4_boulder', x: 1965, y: 412, w: 68, h: 72, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
-      { id: 'a2b_rock_v7', sprite: 'f4_mossy_stone', x: 2178, y: 445, w: 64, h: 70, collisionInset: { left: 10, top: 24, right: 10, bottom: 8 } },
-      { id: 'a2b_rock_w1', sprite: 'f4_rock_spire_2', x: 64, y: 345, w: 98, h: 128, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_w2', sprite: 'f4_rock_cluster_low', x: 175, y: 415, w: 106, h: 92, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
-      { id: 'a2b_rock_w3', sprite: 'f4_rock_spire_1', x: 395, y: 760, w: 78, h: 138, collisionInset: { left: 12, top: 64, right: 12, bottom: 10 } },
-      { id: 'a2b_rock_w4', sprite: 'f4_boulder', x: 505, y: 815, w: 66, h: 70, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
-      { id: 'a2b_rock_c1', sprite: 'f4_rock_pyramid', x: 1020, y: 205, w: 102, h: 118, collisionInset: { left: 12, top: 46, right: 12, bottom: 8 } },
-      { id: 'a2b_rock_c2', sprite: 'f4_mossy_stone', x: 1025, y: 455, w: 62, h: 68, collisionInset: { left: 10, top: 24, right: 10, bottom: 8 } },
-      { id: 'a2b_rock_s1', sprite: 'f4_rock_spire_2', x: 620, y: 1125, w: 98, h: 128, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_s2', sprite: 'f4_rock_cluster_low', x: 750, y: 1180, w: 106, h: 92, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
-      { id: 'a2b_rock_s3', sprite: 'f4_rock_pyramid', x: 1320, y: 1165, w: 114, h: 130, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_se1', sprite: 'f4_rock_spire_1', x: 2210, y: 970, w: 80, h: 142, collisionInset: { left: 14, top: 64, right: 14, bottom: 10 } },
-      { id: 'a2b_rock_se2', sprite: 'f4_boulder', x: 2195, y: 1150, w: 68, h: 72, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
+      { id: 'a2d_rock_v1', sprite: 'f4_rock_pyramid', x: 1758, y: 245, w: 124, h: 140, collisionInset: { left: 14, top: 56, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_v2', sprite: 'f4_rock_spire_1', x: 1815, y: 95, w: 82, h: 148, collisionInset: { left: 14, top: 68, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_v3', sprite: 'f4_rock_spire_2', x: 2245, y: 120, w: 106, h: 138, collisionInset: { left: 14, top: 58, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_v4', sprite: 'f4_rock_pyramid', x: 2230, y: 310, w: 124, h: 140, collisionInset: { left: 14, top: 56, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_v5', sprite: 'f4_rock_cluster_low', x: 1835, y: 410, w: 112, h: 98, collisionInset: { left: 12, top: 34, right: 12, bottom: 8 } },
+      { id: 'a2d_rock_v6', sprite: 'f4_boulder', x: 1965, y: 412, w: 68, h: 72, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
+      { id: 'a2d_rock_v7', sprite: 'f4_mossy_stone', x: 2178, y: 445, w: 64, h: 70, collisionInset: { left: 10, top: 24, right: 10, bottom: 8 } },
+      { id: 'a2d_rock_w1', sprite: 'f4_rock_spire_2', x: 64, y: 345, w: 98, h: 128, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_w2', sprite: 'f4_rock_cluster_low', x: 175, y: 415, w: 106, h: 92, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
+      { id: 'a2d_rock_w3', sprite: 'f4_rock_spire_1', x: 395, y: 760, w: 78, h: 138, collisionInset: { left: 12, top: 64, right: 12, bottom: 10 } },
+      { id: 'a2d_rock_w4', sprite: 'f4_boulder', x: 505, y: 815, w: 66, h: 70, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
+      { id: 'a2d_rock_c1', sprite: 'f4_rock_pyramid', x: 1020, y: 205, w: 102, h: 118, collisionInset: { left: 12, top: 46, right: 12, bottom: 8 } },
+      { id: 'a2d_rock_c2', sprite: 'f4_mossy_stone', x: 1025, y: 455, w: 62, h: 68, collisionInset: { left: 10, top: 24, right: 10, bottom: 8 } },
+      { id: 'a2d_rock_s1', sprite: 'f4_rock_spire_2', x: 620, y: 1125, w: 98, h: 128, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_s2', sprite: 'f4_rock_cluster_low', x: 750, y: 1180, w: 106, h: 92, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
+      { id: 'a2d_rock_s3', sprite: 'f4_rock_pyramid', x: 1320, y: 1165, w: 114, h: 130, collisionInset: { left: 14, top: 52, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_se1', sprite: 'f4_rock_spire_1', x: 2210, y: 970, w: 80, h: 142, collisionInset: { left: 14, top: 64, right: 14, bottom: 10 } },
+      { id: 'a2d_rock_se2', sprite: 'f4_boulder', x: 2195, y: 1150, w: 68, h: 72, collisionInset: { left: 10, top: 26, right: 10, bottom: 8 } },
 
-      // === HUTAN PINUS & POHON PEGUNUNGAN AREA 2B (TILESET-4) ===
-      { id: 'a2b_wall_n1', sprite: 'f4_forest_wall', x: 350, y: 28, w: 280, h: 126, collisionInset: { left: 18, top: 70, right: 18, bottom: 10 } },
-      { id: 'a2b_wall_n2', sprite: 'f4_forest_wall', x: 1310, y: 30, w: 280, h: 126, collisionInset: { left: 18, top: 70, right: 18, bottom: 10 } },
-      { id: 'a2b_wall_s1', sprite: 'f4_forest_wall', x: 1540, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
-      { id: 'a2b_wall_s2', sprite: 'f4_forest_wall', x: 1840, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
-      { id: 'a2b_tree_1', sprite: 'f4_pine_tall_dark', x: 64, y: 475, w: 108, h: 138, collisionInset: { left: 26, top: 82, right: 26, bottom: 10 } },
-      { id: 'a2b_tree_2', sprite: 'f4_pine_hero', x: 365, y: 505, w: 96, h: 132, collisionInset: { left: 22, top: 78, right: 22, bottom: 10 } },
-      { id: 'a2b_tree_3', sprite: 'f4_oak_hero', x: 540, y: 500, w: 118, h: 126, collisionInset: { left: 26, top: 70, right: 26, bottom: 10 } },
-      { id: 'a2b_tree_4', sprite: 'f4_pine_wide', x: 1020, y: 50, w: 94, h: 140, collisionInset: { left: 22, top: 82, right: 22, bottom: 10 } },
-      { id: 'a2b_tree_5', sprite: 'f4_tall_green_tree', x: 1625, y: 40, w: 92, h: 156, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
-      { id: 'a2b_tree_6', sprite: 'f4_pine_narrow', x: 1255, y: 470, w: 88, h: 138, collisionInset: { left: 22, top: 82, right: 22, bottom: 10 } },
-      { id: 'a2b_tree_7', sprite: 'f4_blossom_tree', x: 2225, y: 535, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
-      { id: 'a2b_tree_8', sprite: 'f4_pine_tall_dark', x: 235, y: 745, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
-      { id: 'a2b_tree_9', sprite: 'f4_broad_oak_tree', x: 435, y: 1055, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
-      { id: 'a2b_tree_10', sprite: 'f4_dark_oak_tree', x: 1280, y: 920, w: 122, h: 128, collisionInset: { left: 26, top: 72, right: 26, bottom: 10 } },
+      // === HUTAN PINUS & POHON PEGUNUNGAN AREA 2D (TILESET-4) ===
+      { id: 'a2d_wall_n1', sprite: 'f4_forest_wall', x: 350, y: 28, w: 280, h: 126, collisionInset: { left: 18, top: 70, right: 18, bottom: 10 } },
+      { id: 'a2d_wall_n2', sprite: 'f4_forest_wall', x: 1310, y: 30, w: 280, h: 126, collisionInset: { left: 18, top: 70, right: 18, bottom: 10 } },
+      { id: 'a2d_wall_s1', sprite: 'f4_forest_wall', x: 1540, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2d_wall_s2', sprite: 'f4_forest_wall', x: 1840, y: 1175, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a2d_tree_1', sprite: 'f4_pine_tall_dark', x: 64, y: 475, w: 108, h: 138, collisionInset: { left: 26, top: 82, right: 26, bottom: 10 } },
+      { id: 'a2d_tree_2', sprite: 'f4_pine_hero', x: 365, y: 505, w: 96, h: 132, collisionInset: { left: 22, top: 78, right: 22, bottom: 10 } },
+      { id: 'a2d_tree_3', sprite: 'f4_oak_hero', x: 540, y: 500, w: 118, h: 126, collisionInset: { left: 26, top: 70, right: 26, bottom: 10 } },
+      { id: 'a2d_tree_4', sprite: 'f4_pine_wide', x: 1020, y: 50, w: 94, h: 140, collisionInset: { left: 22, top: 82, right: 22, bottom: 10 } },
+      { id: 'a2d_tree_5', sprite: 'f4_tall_green_tree', x: 1625, y: 40, w: 92, h: 156, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2d_tree_6', sprite: 'f4_pine_narrow', x: 1255, y: 470, w: 88, h: 138, collisionInset: { left: 22, top: 82, right: 22, bottom: 10 } },
+      { id: 'a2d_tree_7', sprite: 'f4_blossom_tree', x: 2225, y: 535, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2d_tree_8', sprite: 'f4_pine_tall_dark', x: 235, y: 745, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a2d_tree_9', sprite: 'f4_broad_oak_tree', x: 435, y: 1055, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2d_tree_10', sprite: 'f4_dark_oak_tree', x: 1280, y: 920, w: 122, h: 128, collisionInset: { left: 26, top: 72, right: 26, bottom: 10 } },
 
       // === BATANG KAYU TUMBANG, TUNGGUL, & SEMAK DATARAN TINGGI ===
-      { id: 'a2b_log_1', sprite: 'f4_log_moss', x: 865, y: 495, w: 118, h: 56, collisionInset: { left: 12, top: 20, right: 12, bottom: 8 } },
-      { id: 'a2b_log_2', sprite: 'f4_log_diag', x: 1630, y: 545, w: 128, h: 54, collisionInset: { left: 14, top: 20, right: 14, bottom: 8 } },
-      { id: 'a2b_stump_1', sprite: 'f4_stump', x: 965, y: 1175, w: 62, h: 50, collisionInset: { left: 10, top: 22, right: 10, bottom: 6 } },
-      { id: 'a2b_bush_1', sprite: 'f4_fern_bush', x: 270, y: 575, w: 46, h: 66 },
-      { id: 'a2b_bush_2', sprite: 'f4_flower_bush_lg', x: 645, y: 575, w: 68, h: 52 },
-      { id: 'a2b_bush_3', sprite: 'f4_flowering_bush', x: 880, y: 575, w: 54, h: 56 },
-      { id: 'a2b_bush_4', sprite: 'f4_fern_bush', x: 1030, y: 575, w: 46, h: 66 },
-      { id: 'a2b_bush_5', sprite: 'f4_bush_med_1', x: 1255, y: 635, w: 44, h: 54 },
-      { id: 'a2b_bush_6', sprite: 'f4_flower_bush_lg', x: 1555, y: 575, w: 68, h: 52 },
-      { id: 'a2b_bush_7', sprite: 'f4_conifer_sapling', x: 1995, y: 535, w: 42, h: 70 },
-      { id: 'a2b_bush_8', sprite: 'f4_flowering_bush', x: 1255, y: 1005, w: 54, h: 56 },
-      { id: 'a2b_bush_9', sprite: 'f4_fern_bush', x: 1995, y: 1005, w: 46, h: 66 },
+      { id: 'a2d_log_1', sprite: 'f4_log_moss', x: 865, y: 495, w: 118, h: 56, collisionInset: { left: 12, top: 20, right: 12, bottom: 8 } },
+      { id: 'a2d_log_2', sprite: 'f4_log_diag', x: 1630, y: 545, w: 128, h: 54, collisionInset: { left: 14, top: 20, right: 14, bottom: 8 } },
+      { id: 'a2d_stump_1', sprite: 'f4_stump', x: 965, y: 1175, w: 62, h: 50, collisionInset: { left: 10, top: 22, right: 10, bottom: 6 } },
+      { id: 'a2d_bush_1', sprite: 'f4_fern_bush', x: 270, y: 575, w: 46, h: 66 },
+      { id: 'a2d_bush_2', sprite: 'f4_flower_bush_lg', x: 645, y: 575, w: 68, h: 52 },
+      { id: 'a2d_bush_3', sprite: 'f4_flowering_bush', x: 880, y: 575, w: 54, h: 56 },
+      { id: 'a2d_bush_4', sprite: 'f4_fern_bush', x: 1030, y: 575, w: 46, h: 66 },
+      { id: 'a2d_bush_5', sprite: 'f4_bush_med_1', x: 1255, y: 635, w: 44, h: 54 },
+      { id: 'a2d_bush_6', sprite: 'f4_flower_bush_lg', x: 1555, y: 575, w: 68, h: 52 },
+      { id: 'a2d_bush_7', sprite: 'f4_conifer_sapling', x: 1995, y: 535, w: 42, h: 70 },
+      { id: 'a2d_bush_8', sprite: 'f4_flowering_bush', x: 1255, y: 1005, w: 54, h: 56 },
+      { id: 'a2d_bush_9', sprite: 'f4_fern_bush', x: 2012, y: 725, w: 46, h: 66 },
     ],
   },
 
@@ -1816,14 +2710,14 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         collisionInset: { left: 10, top: 45, right: 10, bottom: 8 },
       },
       // === LAMPU JALAN & BANGKU TROTOAR JALAN ASPAL LURUS (tileset-2) ===
-      { id: 'a3b_lamp_n1', sprite: 'city_lamp', x: 310, y: 528, w: 20, h: 82 },
-      { id: 'a3b_lamp_n2', sprite: 'city_lamp', x: 560, y: 528, w: 20, h: 82 },
-      { id: 'a3b_lamp_n3', sprite: 'city_lamp', x: 810, y: 528, w: 20, h: 82 },
-      { id: 'a3b_lamp_n4', sprite: 'city_lamp', x: 1020, y: 528, w: 20, h: 82 },
-      { id: 'a3b_lamp_s1', sprite: 'city_lamp', x: 310, y: 678, w: 20, h: 82 },
-      { id: 'a3b_lamp_s2', sprite: 'city_lamp', x: 560, y: 678, w: 20, h: 82 },
-      { id: 'a3b_lamp_s3', sprite: 'city_lamp', x: 810, y: 678, w: 20, h: 82 },
-      { id: 'a3b_lamp_s4', sprite: 'city_lamp', x: 1020, y: 678, w: 20, h: 82 },
+      { id: 'a3b_lamp_n1', sprite: 'city_lamp', x: 310, y: 442, w: 20, h: 82 },
+      { id: 'a3b_lamp_n2', sprite: 'city_lamp', x: 560, y: 442, w: 20, h: 82 },
+      { id: 'a3b_lamp_n3', sprite: 'city_lamp', x: 810, y: 442, w: 20, h: 82 },
+      { id: 'a3b_lamp_n4', sprite: 'city_lamp', x: 1020, y: 442, w: 20, h: 82 },
+      { id: 'a3b_lamp_s1', sprite: 'city_lamp', x: 310, y: 772, w: 20, h: 82 },
+      { id: 'a3b_lamp_s2', sprite: 'city_lamp', x: 560, y: 772, w: 20, h: 82 },
+      { id: 'a3b_lamp_s3', sprite: 'city_lamp', x: 810, y: 772, w: 20, h: 82 },
+      { id: 'a3b_lamp_s4', sprite: 'city_lamp', x: 1020, y: 772, w: 20, h: 82 },
       { id: 'a3b_bench_n1', sprite: 'city_bench_front', x: 425, y: 590, w: 62, h: 32 },
       { id: 'a3b_bench_n2', sprite: 'city_bench_front', x: 685, y: 590, w: 62, h: 32 },
       { id: 'a3b_bench_n3', sprite: 'city_bench_front', x: 915, y: 590, w: 62, h: 32 },
@@ -1841,50 +2735,140 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
   area_4a: {
     baseStyle: 'town',
     roads: [
-      // Jalan penghubung dari Portal Timur Area 1A (2323, 579) menuju Lingkar Jalan Raya Stadion
+      { x: 48, y: 497, w: 2304, h: 164, style: 'asphalt' },
+      { x: 1118, y: 497, w: 164, h: 817, style: 'asphalt' },
+    ],
+    waterRects: [],
+    props: [
+      { id: 'a4a_lamp_n1', sprite: 'city_lamp', x: 220, y: 420, w: 18, h: 76 },
+      { id: 'a4a_lamp_n2', sprite: 'city_lamp', x: 610, y: 420, w: 18, h: 76 },
+      { id: 'a4a_lamp_n3', sprite: 'city_lamp', x: 1000, y: 420, w: 18, h: 76 },
+      { id: 'a4a_lamp_n4', sprite: 'city_lamp', x: 1390, y: 420, w: 18, h: 76 },
+      { id: 'a4a_lamp_n5', sprite: 'city_lamp', x: 1780, y: 420, w: 18, h: 76 },
+      { id: 'a4a_lamp_n6', sprite: 'city_lamp', x: 2170, y: 420, w: 18, h: 76 },
+      { id: 'a4a_lamp_s1', sprite: 'city_lamp', x: 220, y: 658, w: 18, h: 76 },
+      { id: 'a4a_lamp_s2', sprite: 'city_lamp', x: 610, y: 658, w: 18, h: 76 },
+      { id: 'a4a_lamp_s3', sprite: 'city_lamp', x: 1000, y: 658, w: 18, h: 76 },
+      { id: 'a4a_lamp_s4', sprite: 'city_lamp', x: 1390, y: 658, w: 18, h: 76 },
+      { id: 'a4a_lamp_s5', sprite: 'city_lamp', x: 1780, y: 658, w: 18, h: 76 },
+      { id: 'a4a_lamp_s6', sprite: 'city_lamp', x: 2170, y: 658, w: 18, h: 76 },
+      { id: 'a4a_lamp_s_w1', sprite: 'city_lamp', x: 1094, y: 850, w: 18, h: 76 },
+      { id: 'a4a_lamp_s_e1', sprite: 'city_lamp', x: 1288, y: 850, w: 18, h: 76 },
+      { id: 'a4a_lamp_s_w2', sprite: 'city_lamp', x: 1094, y: 1100, w: 18, h: 76 },
+      { id: 'a4a_lamp_s_e2', sprite: 'city_lamp', x: 1288, y: 1100, w: 18, h: 76 },
+      { id: 'a4a_hedge_n1', sprite: 'city_hedge_wide', x: 325, y: 392, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_n2', sprite: 'city_hedge_wide', x: 715, y: 392, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_n3', sprite: 'city_hedge_wide', x: 1105, y: 392, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_n4', sprite: 'city_hedge_wide', x: 1495, y: 392, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_n5', sprite: 'city_hedge_wide', x: 1885, y: 392, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_s1', sprite: 'city_hedge_wide', x: 325, y: 666, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_s2', sprite: 'city_hedge_wide', x: 715, y: 666, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_s4', sprite: 'city_hedge_wide', x: 1495, y: 666, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+      { id: 'a4a_hedge_s5', sprite: 'city_hedge_wide', x: 1885, y: 666, w: 195, h: 99, collisionInset: { left: 8, top: 32, right: 8, bottom: 8 } },
+    ],
+  },
+
+  area_4b: {
+    baseStyle: 'town',
+    roads: [
+      { x: 48, y: 497, w: 2304, h: 164, style: 'asphalt' },
+      { x: 1118, y: 497, w: 164, h: 817, style: 'asphalt' },
+    ],
+    waterRects: [],
+    props: [
+      { id: 'a4b_lamp_n1', sprite: 'city_lamp', x: 220, y: 420, w: 18, h: 76 },
+      { id: 'a4b_lamp_n2', sprite: 'city_lamp', x: 610, y: 420, w: 18, h: 76 },
+      { id: 'a4b_lamp_n3', sprite: 'city_lamp', x: 1000, y: 420, w: 18, h: 76 },
+      { id: 'a4b_lamp_n4', sprite: 'city_lamp', x: 1390, y: 420, w: 18, h: 76 },
+      { id: 'a4b_lamp_n5', sprite: 'city_lamp', x: 1780, y: 420, w: 18, h: 76 },
+      { id: 'a4b_lamp_n6', sprite: 'city_lamp', x: 2170, y: 420, w: 18, h: 76 },
+      { id: 'a4b_lamp_s1', sprite: 'city_lamp', x: 220, y: 658, w: 18, h: 76 },
+      { id: 'a4b_lamp_s2', sprite: 'city_lamp', x: 610, y: 658, w: 18, h: 76 },
+      { id: 'a4b_lamp_s3', sprite: 'city_lamp', x: 1000, y: 658, w: 18, h: 76 },
+      { id: 'a4b_lamp_s4', sprite: 'city_lamp', x: 1390, y: 658, w: 18, h: 76 },
+      { id: 'a4b_lamp_s5', sprite: 'city_lamp', x: 1780, y: 658, w: 18, h: 76 },
+      { id: 'a4b_lamp_s6', sprite: 'city_lamp', x: 2170, y: 658, w: 18, h: 76 },
+      { id: 'a4b_lamp_s_w1', sprite: 'city_lamp', x: 1094, y: 850, w: 18, h: 76 },
+      { id: 'a4b_lamp_s_e1', sprite: 'city_lamp', x: 1288, y: 850, w: 18, h: 76 },
+      { id: 'a4b_lamp_s_w2', sprite: 'city_lamp', x: 1094, y: 1100, w: 18, h: 76 },
+      { id: 'a4b_lamp_s_e2', sprite: 'city_lamp', x: 1288, y: 1100, w: 18, h: 76 },
+      { id: 'a4b_hedge_n1', sprite: 'city_hedge_2trees', x: 330, y: 378, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_n2', sprite: 'city_hedge_2trees', x: 720, y: 378, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_n3', sprite: 'city_hedge_2trees', x: 1110, y: 378, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_n4', sprite: 'city_hedge_2trees', x: 1500, y: 378, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_n5', sprite: 'city_hedge_2trees', x: 1890, y: 378, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_s1', sprite: 'city_hedge_2trees', x: 330, y: 666, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_s2', sprite: 'city_hedge_2trees', x: 720, y: 666, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_s4', sprite: 'city_hedge_2trees', x: 1500, y: 666, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+      { id: 'a4b_hedge_s5', sprite: 'city_hedge_2trees', x: 1890, y: 666, w: 186, h: 115, collisionInset: { left: 8, top: 38, right: 8, bottom: 8 } },
+    ],
+  },
+
+  area_4c: {
+    baseStyle: 'town',
+    roads: [
+      // Jalan penghubung dari Portal Timur Area 4B (2320, 579) menuju Lingkar Jalan Raya Stadion
       { x: 1832, y: 515, w: 530, h: 128, style: 'asphalt' },
       // Jalan Raya Aspal Lingkar Persegi mengelilingi alun-alun Stadion Besar Tim Rocket
       { x: 420, y: 150, w: 1560, h: 128, style: 'asphalt' },
       { x: 420, y: 1050, w: 1560, h: 128, style: 'asphalt' },
       { x: 420, y: 150, w: 148, h: 1028, style: 'asphalt' },
       { x: 1832, y: 150, w: 148, h: 1028, style: 'asphalt' },
+      // Jalan penghubung Selatan menuju Portal Area 4D (1200, 1279)
+      { x: 1126, y: 1050, w: 148, h: 264, style: 'asphalt' },
     ],
     waterRects: [],
     props: [
-      // === STADION BESAR MARKAS TIM ROCKET DI TENGAH AREA 4A (NON-INTERAKTIF, KOLISI PADAT) ===
+      // === STADION BESAR MARKAS TIM ROCKET DI TENGAH AREA 4C (NON-INTERAKTIF, KOLISI DASAR PRESISI) ===
       {
-        id: 'a4a_rocket_stadium',
+        id: 'a4c_rocket_stadium',
         sprite: 'rocket_stadium_hq',
         x: 890,
         y: 459,
         w: 620,
         h: 410,
-        sortYOffset: -20,
+        sortYOffset: -16,
         hasNightWindows: true,
-        collisionInset: { left: 18, top: 42, right: 18, bottom: 14 },
+        collisionInset: { left: 24, top: 68, right: 24, bottom: 16 },
       },
       // === LAMPU JALAN & BANGKU TROTOAR DI SEKITAR JALAN RAYA & ALUN-ALUN PAVING ===
-      { id: 'a4a_lamp_e_n1', sprite: 'city_lamp', x: 2040, y: 438, w: 18, h: 76 },
-      { id: 'a4a_lamp_e_n2', sprite: 'city_lamp', x: 2245, y: 438, w: 18, h: 76 },
-      { id: 'a4a_lamp_e_s1', sprite: 'city_lamp', x: 2040, y: 636, w: 18, h: 76 },
-      { id: 'a4a_lamp_e_s2', sprite: 'city_lamp', x: 2245, y: 636, w: 18, h: 76 },
-      { id: 'a4a_lamp_n1', sprite: 'city_lamp', x: 640, y: 74, w: 18, h: 76 },
-      { id: 'a4a_lamp_n2', sprite: 'city_lamp', x: 960, y: 74, w: 18, h: 76 },
-      { id: 'a4a_lamp_n3', sprite: 'city_lamp', x: 1440, y: 74, w: 18, h: 76 },
-      { id: 'a4a_lamp_n4', sprite: 'city_lamp', x: 1740, y: 74, w: 18, h: 76 },
-      { id: 'a4a_lamp_s1', sprite: 'city_lamp', x: 640, y: 1170, w: 18, h: 76 },
-      { id: 'a4a_lamp_s2', sprite: 'city_lamp', x: 960, y: 1170, w: 18, h: 76 },
-      { id: 'a4a_lamp_s3', sprite: 'city_lamp', x: 1440, y: 1170, w: 18, h: 76 },
-      { id: 'a4a_lamp_s4', sprite: 'city_lamp', x: 1740, y: 1170, w: 18, h: 76 },
-      { id: 'a4a_lamp_w1', sprite: 'city_lamp', x: 398, y: 440, w: 18, h: 76 },
-      { id: 'a4a_lamp_w2', sprite: 'city_lamp', x: 398, y: 800, w: 18, h: 76 },
-      { id: 'a4a_lamp_e_loop1', sprite: 'city_lamp', x: 1984, y: 360, w: 18, h: 76 },
-      { id: 'a4a_lamp_e_loop2', sprite: 'city_lamp', x: 1984, y: 840, w: 18, h: 76 },
-      { id: 'a4a_bench_nw', sprite: 'city_bench_front', x: 815, y: 416, w: 54, h: 28 },
-      { id: 'a4a_bench_ne', sprite: 'city_bench_front', x: 1530, y: 416, w: 54, h: 28 },
-      { id: 'a4a_bench_sw', sprite: 'city_bench_front', x: 815, y: 892, w: 54, h: 28 },
-      { id: 'a4a_bench_se', sprite: 'city_bench_front', x: 1530, y: 892, w: 54, h: 28 },
+      { id: 'a4c_lamp_e_n1', sprite: 'city_lamp', x: 2040, y: 438, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_e_n2', sprite: 'city_lamp', x: 2245, y: 438, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_e_s1', sprite: 'city_lamp', x: 2040, y: 636, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_e_s2', sprite: 'city_lamp', x: 2245, y: 636, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_n1', sprite: 'city_lamp', x: 640, y: 74, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_n2', sprite: 'city_lamp', x: 960, y: 74, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_n3', sprite: 'city_lamp', x: 1440, y: 74, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_n4', sprite: 'city_lamp', x: 1740, y: 74, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_s1', sprite: 'city_lamp', x: 640, y: 1170, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_s2', sprite: 'city_lamp', x: 960, y: 1170, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_s3', sprite: 'city_lamp', x: 1440, y: 1170, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_s4', sprite: 'city_lamp', x: 1740, y: 1170, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_s_w1', sprite: 'city_lamp', x: 1102, y: 1190, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_s_e1', sprite: 'city_lamp', x: 1280, y: 1190, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_w1', sprite: 'city_lamp', x: 398, y: 440, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_w2', sprite: 'city_lamp', x: 398, y: 800, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_e_loop1', sprite: 'city_lamp', x: 1984, y: 360, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_lamp_e_loop2', sprite: 'city_lamp', x: 1984, y: 840, w: 18, h: 76, collisionInset: { left: 4, top: 64, right: 4, bottom: 4 } },
+      { id: 'a4c_bench_nw', sprite: 'city_bench_front', x: 815, y: 416, w: 54, h: 28, collisionInset: { left: 6, top: 14, right: 6, bottom: 4 } },
+      { id: 'a4c_bench_ne', sprite: 'city_bench_front', x: 1530, y: 416, w: 54, h: 28, collisionInset: { left: 6, top: 14, right: 6, bottom: 4 } },
+      { id: 'a4c_bench_sw', sprite: 'city_bench_front', x: 815, y: 892, w: 54, h: 28, collisionInset: { left: 6, top: 14, right: 6, bottom: 4 } },
+      { id: 'a4c_bench_se', sprite: 'city_bench_front', x: 1530, y: 892, w: 54, h: 28, collisionInset: { left: 6, top: 14, right: 6, bottom: 4 } },
     ],
+  },
+
+  area_4d: {
+    baseStyle: 'meadow',
+    roads: [
+      // Lingkar & Persimpangan Jalan Aspal + Paving Kanan-Kiri (4800 x 1350 · 2× × 1× Area 00)
+      { x: 140, y: 340, w: 4220, h: 164, style: 'asphalt' },
+      { x: 140, y: 920, w: 4220, h: 164, style: 'asphalt' },
+      { x: 140, y: 48, w: 164, h: 1254, style: 'asphalt' },
+      { x: 2318, y: 48, w: 164, h: 1254, style: 'asphalt' },
+      { x: 4196, y: 48, w: 164, h: 1254, style: 'asphalt' },
+    ],
+    waterRects: [],
+    props: buildArea4DProps(),
   },
 };
 
@@ -1897,6 +2881,9 @@ export function getAreaWaterRects(areaId: AreaId): AreaWaterRect[] {
 }
 
 export function getTilesetStaticCollisionRects(areaId: AreaId): TilesetCollisionBox[] {
+  const cached = tilesetStaticCollisionCache.get(areaId);
+  if (cached) return cached;
+
   const layout = AREA_SCENE_LAYOUTS[areaId];
   if (!layout) return [];
   const rects: TilesetCollisionBox[] = [];
@@ -1921,8 +2908,8 @@ export function getTilesetStaticCollisionRects(areaId: AreaId): TilesetCollision
     });
   }
 
-  // Kaki Gunung Api aktif di Timur Laut Area 2B
-  if (areaId === 'area_2b') {
+  // Kaki Gunung Api aktif di Timur Laut Area 2C & Area 2D
+  if (areaId === 'area_2c' || areaId === 'area_2d') {
     rects.push({
       left: 1915,
       top: 135,
@@ -1931,6 +2918,7 @@ export function getTilesetStaticCollisionRects(areaId: AreaId): TilesetCollision
     });
   }
 
+  tilesetStaticCollisionCache.set(areaId, rects);
   return rects;
 }
 
@@ -2234,27 +3222,28 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
     }
   }
 
-  // 2. Tiga Jalan Aspal Horizontal Utama terhubung bersih antara Barat (x=100) & Timur (x=1947)
+  // 2. Tiga Jalan Aspal Horizontal Utama (ruas tengah y=570 berlanjut ke Timur menuju Portal Area 1C)
   const hYs = [36, 570, 1055];
   const hXStart = 100;
   const hWidth = 1847;
   const hHeight = 190;
   for (const hy of hYs) {
+    const segW = hy === 570 ? 2260 : hWidth;
     if (roadH) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(hXStart, hy, hWidth, hHeight);
+      ctx.rect(hXStart, hy, segW, hHeight);
       ctx.clip();
       ctx.imageSmoothingEnabled = false;
-      for (let tx = hXStart; tx < hXStart + hWidth; tx += roadH.width) {
+      for (let tx = hXStart; tx < hXStart + segW; tx += roadH.width) {
         ctx.drawImage(roadH, tx, hy, roadH.width, hHeight);
       }
       ctx.restore();
     } else {
       ctx.fillStyle = '#C4C4C4';
-      ctx.fillRect(hXStart, hy, hWidth, hHeight);
+      ctx.fillRect(hXStart, hy, segW, hHeight);
       ctx.fillStyle = '#4C4C4C';
-      ctx.fillRect(hXStart, hy + 51, hWidth, 98);
+      ctx.fillRect(hXStart, hy + 51, segW, 98);
     }
 
     // Marka garis tengah kuning putus-putus di sepanjang jalan horizontal
@@ -2264,7 +3253,7 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
     ctx.setLineDash([28, 22]);
     ctx.beginPath();
     ctx.moveTo(hXStart + 52, hy + 103);
-    ctx.lineTo(hXStart + hWidth - 52, hy + 103);
+    ctx.lineTo(hXStart + segW - (hy === 570 ? 20 : 52), hy + 103);
     ctx.stroke();
     ctx.restore();
   }
@@ -2344,10 +3333,11 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
     }
   };
 
-  // 3A. Hanya 3 Persimpangan 4-Arah Penuh (Internal)
+  // 3A. Persimpangan 4-Arah Penuh (termasuk (1745, 570) yang menghubungkan Portal Area 1C di Timur)
   const fullIntersections = [
     { vx: 690, hy: 570 },
     { vx: 1092, hy: 570 },
+    { vx: 1745, hy: 570 },
     { vx: 1092, hy: 1055 },
   ];
   for (const inter of fullIntersections) {
@@ -2396,25 +3386,6 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#4C4C4C';
     ctx.fillRect(vx + 140, hy + 52, 62, 92);
     drawClippedCross(vx, hy, vx + 145, hy, 103, 190);
-    ctx.save();
-    ctx.strokeStyle = '#C4A763';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([24, 18]);
-    ctx.beginPath();
-    ctx.moveTo(vx + 99, hy + 48);
-    ctx.lineTo(vx + 99, hy + 148);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Pertigaan T Kanan di (1745, 570) (tertutup Timur, terbuka ke Utara, Selatan, Barat)
-  {
-    const vx = 1745;
-    const hy = 570;
-    drawVerticalSegmentAt(vx, hy - 51, hy + 233);
-    ctx.fillStyle = '#4C4C4C';
-    ctx.fillRect(vx, hy + 52, 62, 92);
-    drawClippedCross(vx, hy, vx - 47, hy, 105, 190);
     ctx.save();
     ctx.strokeStyle = '#C4A763';
     ctx.lineWidth = 4;
@@ -2535,6 +3506,7 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
       { x: 472, y: 665 },
       { x: 965, y: 665 },
       { x: 1514, y: 665 }, // Penyeberangan tepat di depan Poke Center & Mart
+      { x: 2040, y: 665 }, // Penyeberangan menuju Portal Timur Area 1C
       { x: 472, y: 1150 },
       { x: 1475, y: 1150 },
     ];
@@ -2547,6 +3519,342 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
       ctx.restore();
     }
   }
+}
+
+function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const splitY = 1350;
+  const tallGrass = getTilesetSprite('f4_tall_grass');
+  const flowerMeadow = getTilesetSprite('f4_flower_meadow');
+  const dirtCrossPlain = getTilesetSprite('f4_dirt_cross_plain');
+  const dirtCrossLeaves = getTilesetSprite('f4_dirt_cross_leaves');
+  const roadV = getTilesetSprite('metro_road_v');
+  const roadVZebra = getTilesetSprite('metro_road_v_zebra');
+  const zebraStripes = getTilesetSprite('metro_zebra_stripes');
+  const roadH = getTilesetSprite('metro_road_h');
+  const roadCross = getTilesetSprite('metro_road_cross');
+
+  // 1. Latar rumput dua zona (Kota Hijau Terang di Atas -> Perbukitan Hijau Pegunungan di Bawah)
+  ctx.save();
+  const baseGrad = ctx.createLinearGradient(0, splitY - 120, 0, splitY + 140);
+  baseGrad.addColorStop(0, '#5CA648');
+  baseGrad.addColorStop(1, '#4C8F3F');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Nuansa padang berbatu di separuh bawah (y: 1350..2700)
+  const rockPatches = [
+    { x: 560, y: 1830, rx: 280, ry: 120 },
+    { x: 1740, y: 1830, rx: 280, ry: 120 },
+    { x: 700, y: 2240, rx: 320, ry: 130 },
+    { x: 1720, y: 2240, rx: 320, ry: 130 },
+    { x: 1200, y: 2595, rx: 920, ry: 95 },
+  ];
+  for (const p of rockPatches) {
+    const rg = ctx.createRadialGradient(p.x, p.y, 20, p.x, p.y, p.rx);
+    rg.addColorStop(0, 'rgba(116, 108, 92, 0.34)');
+    rg.addColorStop(1, 'rgba(76, 143, 63, 0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (tallGrass || flowerMeadow) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.55;
+    let seed = 183749;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let py = splitY + 60; py < h - 80; py += 210) {
+      for (let px = 110; px < w - 120; px += 240) {
+        if (nextRand() < 0.35) continue;
+        const dx = Math.round(px + (nextRand() - 0.5) * 65);
+        const dy = Math.round(py + (nextRand() - 0.5) * 55);
+        if (flowerMeadow && nextRand() < 0.45) {
+          ctx.drawImage(flowerMeadow, dx, dy, 92, 104);
+        } else if (tallGrass) {
+          ctx.drawImage(tallGrass, dx, dy, 128, 108);
+        }
+      }
+    }
+  }
+  ctx.restore();
+
+  // 2. Jaringan Jalan Tanah Perbukitan Separuh Bawah (y: 1350..2700)
+  const lowerDirtRoads: AreaRoadSegment[] = [
+    { x: 1145, y: 1355, w: 110, h: 1130, style: 'dirt' },
+    { x: 240, y: 1580, w: 1920, h: 90, style: 'dirt' },
+    { x: 240, y: 1980, w: 1920, h: 90, style: 'dirt' },
+    { x: 240, y: 2400, w: 1920, h: 90, style: 'dirt' },
+    { x: 240, y: 1580, w: 92, h: 910, style: 'dirt' },
+    { x: 2068, y: 1580, w: 92, h: 910, style: 'dirt' },
+  ];
+  renderCleanDirtRoads(ctx, lowerDirtRoads);
+
+  if (dirtCrossPlain || dirtCrossLeaves) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.72;
+    const crossNodes = [
+      { x: 1134, y: 1562, leaves: false },
+      { x: 1134, y: 1962, leaves: true },
+      { x: 1134, y: 2382, leaves: false },
+      { x: 220, y: 1562, leaves: true },
+      { x: 220, y: 1962, leaves: false },
+      { x: 220, y: 2382, leaves: true },
+      { x: 2048, y: 1562, leaves: true },
+      { x: 2048, y: 1962, leaves: false },
+      { x: 2048, y: 2382, leaves: true },
+    ];
+    for (const c of crossNodes) {
+      const sp = c.leaves ? dirtCrossLeaves || dirtCrossPlain : dirtCrossPlain || dirtCrossLeaves;
+      if (sp) ctx.drawImage(sp, c.x, c.y, 132, 124);
+    }
+    ctx.restore();
+  }
+
+  // 3. Jaringan Jalan Aspal Perkotaan Tileset-3 di Separuh Atas (y: 0..1380)
+  const vSegments = [
+    { x: 420, y1: 140, y2: 1230 },
+    { x: 1099, y1: 140, y2: 1365 },
+    { x: 1778, y1: 140, y2: 1230 },
+  ];
+  for (const seg of vSegments) {
+    if (roadV) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(seg.x, seg.y1, 202, seg.y2 - seg.y1);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = false;
+      for (let ty = seg.y1; ty < seg.y2; ty += roadV.height) {
+        ctx.drawImage(roadV, seg.x, ty, 202, roadV.height);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#C4C4C4';
+      ctx.fillRect(seg.x, seg.y1, 202, seg.y2 - seg.y1);
+      ctx.fillStyle = '#4C4C4C';
+      ctx.fillRect(seg.x + 48, seg.y1, 108, seg.y2 - seg.y1);
+    }
+  }
+
+  const hRows = [
+    { xStart: 420, hy: 140, width: 1560 },
+    { xStart: 36, hy: 570, width: 1944 }, // Tersambung langsung ke Portal Barat (Area 1B)
+    { xStart: 420, hy: 1040, width: 1560 },
+  ];
+  for (const hr of hRows) {
+    if (roadH) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(hr.xStart, hr.hy, hr.width, 190);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = false;
+      for (let tx = hr.xStart; tx < hr.xStart + hr.width; tx += roadH.width) {
+        ctx.drawImage(roadH, tx, hr.hy, roadH.width, 190);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#C4C4C4';
+      ctx.fillRect(hr.xStart, hr.hy, hr.width, 190);
+      ctx.fillStyle = '#4C4C4C';
+      ctx.fillRect(hr.xStart, hr.hy + 51, hr.width, 98);
+    }
+
+    ctx.save();
+    ctx.strokeStyle = '#C4A763';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([28, 22]);
+    ctx.beginPath();
+    ctx.moveTo(hr.xStart + (hr.hy === 570 ? 18 : 52), hr.hy + 103);
+    ctx.lineTo(hr.xStart + hr.width - 52, hr.hy + 103);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const drawClippedCross = (
+    vx: number,
+    hy: number,
+    clipX: number,
+    clipY: number,
+    clipW: number,
+    clipH: number
+  ) => {
+    if (roadCross) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(clipX, clipY, clipW, clipH);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(roadCross, vx - 47, hy - 51, 295, 284);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(clipX, clipY, clipW, clipH);
+      ctx.clip();
+      ctx.fillStyle = '#4C4C4C';
+      ctx.fillRect(vx + 48, hy, 108, 190);
+      ctx.fillRect(vx, hy + 51, 202, 98);
+      ctx.restore();
+    }
+  };
+
+  // Persimpangan penuh 4-arah
+  for (const inter of [
+    { vx: 420, hy: 570 },
+    { vx: 1099, hy: 570 },
+    { vx: 1099, hy: 1040 },
+  ]) {
+    drawClippedCross(inter.vx, inter.hy, inter.vx - 47, inter.hy - 51, 295, 284);
+  }
+
+  // Pertigaan T Atas Tengah (1099, 140)
+  {
+    const vx = 1099;
+    const hy = 140;
+    drawClippedCross(vx, hy, vx - 47, hy + 107, 295, 126);
+    ctx.save();
+    ctx.strokeStyle = '#C4A763';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([24, 18]);
+    ctx.beginPath();
+    ctx.moveTo(vx + 50, hy + 103);
+    ctx.lineTo(vx + 152, hy + 103);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Pertigaan T Kanan Tengah (1778, 570)
+  {
+    const vx = 1778;
+    const hy = 570;
+    ctx.fillStyle = '#4C4C4C';
+    ctx.fillRect(vx, hy + 52, 62, 92);
+    drawClippedCross(vx, hy, vx - 47, hy, 105, 190);
+    ctx.save();
+    ctx.strokeStyle = '#C4A763';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([24, 18]);
+    ctx.beginPath();
+    ctx.moveTo(vx + 99, hy + 48);
+    ctx.lineTo(vx + 99, hy + 148);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Empat Sudut Siku L Tertutup untuk Kotak Jalan Kota
+  const drawCityLCorner = (vx: number, hy: number, corner: 'nw' | 'ne' | 'sw' | 'se') => {
+    const isWest = corner === 'nw' || corner === 'sw';
+    const isNorth = corner === 'nw' || corner === 'ne';
+    ctx.save();
+    ctx.fillStyle = '#BFBFBD';
+    ctx.fillRect(vx, hy, 202, 190);
+    ctx.fillStyle = '#7A7A78';
+    if (isWest) ctx.fillRect(vx, hy, 2, 190);
+    else ctx.fillRect(vx + 200, hy, 2, 190);
+    if (isNorth) ctx.fillRect(vx, hy, 202, 2);
+    else ctx.fillRect(vx, hy + 188, 202, 2);
+
+    const outerX = isWest ? vx + 52 : vx + 150;
+    const outerY = isNorth ? hy + 52 : hy + 147;
+    const openX = isWest ? vx + 202 : vx;
+    const openY = isNorth ? hy + 190 : hy;
+
+    ctx.fillStyle = '#4C4C4C';
+    ctx.beginPath();
+    ctx.moveTo(outerX, openY);
+    ctx.lineTo(outerX, isNorth ? outerY + 18 : outerY - 18);
+    ctx.quadraticCurveTo(outerX, outerY, isWest ? outerX + 18 : outerX - 18, outerY);
+    ctx.lineTo(openX, outerY);
+    ctx.lineTo(openX, openY);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#464646';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(isWest ? vx + 50 : vx + 152, openY);
+    ctx.lineTo(isWest ? vx + 50 : vx + 152, isNorth ? hy + 70 : hy + 129);
+    ctx.quadraticCurveTo(
+      isWest ? vx + 50 : vx + 152,
+      isNorth ? hy + 50 : hy + 149,
+      isWest ? vx + 70 : vx + 132,
+      isNorth ? hy + 50 : hy + 149
+    );
+    ctx.lineTo(openX, isNorth ? hy + 50 : hy + 149);
+    ctx.stroke();
+
+    const midX = vx + 99;
+    const midY = hy + 103;
+    ctx.strokeStyle = '#C4A763';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([20, 14]);
+    ctx.beginPath();
+    ctx.moveTo(midX, openY);
+    ctx.lineTo(midX, isNorth ? midY + 18 : midY - 18);
+    ctx.quadraticCurveTo(midX, midY, isWest ? midX + 18 : midX - 18, midY);
+    ctx.lineTo(openX, midY);
+    ctx.stroke();
+    ctx.restore();
+
+    const innerClipX = isWest ? vx + 145 : vx;
+    const innerClipY = isNorth ? hy + 138 : hy;
+    drawClippedCross(vx, hy, innerClipX, innerClipY, isWest ? 57 : 58, isNorth ? 52 : 62);
+  };
+
+  drawCityLCorner(420, 140, 'nw');
+  drawCityLCorner(1778, 140, 'ne');
+  drawCityLCorner(420, 1040, 'sw');
+  drawCityLCorner(1778, 1040, 'se');
+
+  // Zebra Cross kota & transisi aspal-ke-jalan-tanah perbukitan (y: 1335..1385)
+  if (roadVZebra) {
+    for (const vz of [
+      { x: 1099, y: 400 },
+      { x: 1099, y: 885 },
+      { x: 1099, y: 1248 },
+    ]) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(roadVZebra, vz.x, vz.y, 202, 105);
+      ctx.restore();
+    }
+  }
+  if (zebraStripes) {
+    for (const hz of [
+      { x: 255, y: 665 },
+      { x: 850, y: 665 },
+      { x: 1525, y: 665 },
+      { x: 850, y: 1135 },
+      { x: 1525, y: 1135 },
+    ]) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(hz.x, hz.y);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(zebraStripes, -44, -22, 88, 44);
+      ctx.restore();
+    }
+  }
+
+  // Apron transisi batu & tanah menghubungkan ujung aspal (1099..1301) ke jalur tanah perbukitan (1145..1255)
+  ctx.save();
+  const transGrad = ctx.createLinearGradient(0, 1340, 0, 1405);
+  transGrad.addColorStop(0, '#4C4C4C');
+  transGrad.addColorStop(0.45, '#8B857B');
+  transGrad.addColorStop(1, 'rgba(196, 158, 108, 0)');
+  ctx.fillStyle = transGrad;
+  ctx.beginPath();
+  ctx.moveTo(1147, 1340);
+  ctx.lineTo(1253, 1340);
+  ctx.lineTo(1255, 1405);
+  ctx.lineTo(1145, 1405);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 function renderArea3CoastalTerrainAndRoads(ctx: CanvasRenderingContext2D): void {
@@ -2723,12 +4031,12 @@ function renderArea3CoastalTerrainAndRoads(ctx: CanvasRenderingContext2D): void 
   ctx.lineTo(hXEnd - 46, hY + hH);
   ctx.stroke();
 
-  // Jalur penghubung paving rapi dari trotoar atas ke pintu Poke Training Center (doorX: 860, doorY: 553)
+  // Jalur penghubung paving rapi dari trotoar atas ke pintu Poke Training Center Area 3 (doorX: 688, doorY: 582)
   ctx.fillStyle = '#CBD5E1';
-  ctx.fillRect(820, 553, 80, hY - 553 + 2);
+  ctx.fillRect(648, 582, 80, hY - 582 + 2);
   ctx.strokeStyle = '#64748B';
   ctx.lineWidth = 2;
-  ctx.strokeRect(820, 553, 80, hY - 553);
+  ctx.strokeRect(648, 582, 80, hY - 582);
 
   // Badan aspal gelap bersih
   ctx.fillStyle = '#374151';
@@ -3475,8 +4783,8 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
-function getArea2RiverCenterX(areaId: 'area_2a' | 'area_2b', y: number): number {
-  if (areaId === 'area_2a') {
+function getArea2RiverCenterX(areaId: 'area_2a' | 'area_2b' | 'area_2c' | 'area_2d', y: number): number {
+  if (areaId === 'area_2a' || areaId === 'area_2b') {
     const base =
       y < 560
         ? 1072 - (y / 560) * 62
@@ -3617,9 +4925,9 @@ function drawVolcanoPeakArea2B(ctx: CanvasRenderingContext2D): void {
 
 function renderArea2ForestRiverTerrain(
   ctx: CanvasRenderingContext2D,
-  areaId: 'area_2a' | 'area_2b'
+  areaId: 'area_2a' | 'area_2b' | 'area_2c' | 'area_2d'
 ): void {
-  const isHighland = areaId === 'area_2b';
+  const isHighland = areaId === 'area_2c' || areaId === 'area_2d';
   const tallGrass = getTilesetSprite('f4_tall_grass');
   const flowerMeadow = getTilesetSprite('f4_flower_meadow');
   const roots1 = getTilesetSprite('f4_roots_1');
@@ -3858,6 +5166,7 @@ function renderArea2ForestRiverTerrain(
           { x: 960, y: 632, kind: 'leaves' },
           { x: 710, y: 300, kind: 'leaves' },
           { x: 1418, y: 632, kind: 'plain' },
+          ...(areaId === 'area_2c' ? [{ x: 1920, y: 632, kind: 'leaves' as const }] : []),
           { x: 1418, y: 880, kind: 'leaves' },
           { x: 1418, y: 1030, kind: 'plain' },
           { x: 1750, y: 1030, kind: 'leaves' },
@@ -3891,22 +5200,26 @@ function renderArea2ForestRiverTerrain(
     ctx.restore();
   }
 
-  // 4. Gunung Api Aktif khusus di Timur Laut Area 2B
+  // 4. Gunung Api Aktif khusus di Timur Laut Area 2C & Area 2D
   if (isHighland) {
     drawVolcanoPeakArea2B(ctx);
   }
 }
 
 function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
+  const areaDef = AREAS[areaId];
+  const w = areaDef?.width ?? WORLD_WIDTH;
+  const h = areaDef?.height ?? WORLD_HEIGHT;
+
   const canvas = document.createElement('canvas');
-  canvas.width = WORLD_WIDTH;
-  canvas.height = WORLD_HEIGHT;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
   // 1. Warna hijau rumput polos yang bersih & seragam tanpa sambungan ubin terpotong
   ctx.fillStyle = '#5CA648';
-  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  ctx.fillRect(0, 0, w, h);
 
   // 2. Render jaringan jalan & lanskap sesuai gaya area
   const layout = AREA_SCENE_LAYOUTS[areaId];
@@ -3916,14 +5229,20 @@ function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
     renderArea1AsphaltRoads(ctx);
   } else if (areaId === 'area_1b') {
     renderArea1BAsphaltRoads(ctx);
-  } else if (areaId === 'area_2a' || areaId === 'area_2b') {
+  } else if (areaId === 'area_1c') {
+    renderArea1CTerrain(ctx, w, h);
+  } else if (areaId === 'area_2a' || areaId === 'area_2b' || areaId === 'area_2c' || areaId === 'area_2d') {
     renderArea2ForestRiverTerrain(ctx, areaId);
   } else if (areaId === 'area_3') {
     renderArea3CoastalTerrainAndRoads(ctx);
   } else if (areaId === 'area_3b') {
     renderArea3BOceanAbyssTerrain(ctx);
-  } else if (areaId === 'area_4a') {
-    renderArea4ARocketBaseTerrain(ctx);
+  } else if (areaId === 'area_4a' || areaId === 'area_4b') {
+    renderArea4CorridorAsphaltRoad(ctx);
+  } else if (areaId === 'area_4c') {
+    renderArea4CRocketBaseTerrain(ctx);
+  } else if (areaId === 'area_4d') {
+    renderArea4DAsphaltGrid(ctx, w, h);
   } else if (layout && layout.roads.length > 0) {
     renderCleanDirtRoads(ctx, layout.roads);
   }
@@ -3932,7 +5251,7 @@ function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
   ctx.save();
   ctx.strokeStyle = 'rgba(43, 33, 24, 0.45)';
   ctx.lineWidth = 18;
-  ctx.strokeRect(9, 9, WORLD_WIDTH - 18, WORLD_HEIGHT - 18);
+  ctx.strokeRect(9, 9, w - 18, h - 18);
   ctx.restore();
 
   return canvas;
@@ -3963,7 +5282,140 @@ export function getAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement | null {
   return baked;
 }
 
-function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
+function renderArea4CorridorAsphaltRoad(ctx: CanvasRenderingContext2D): void {
+  const roadX = 48;
+  const roadW = 2304;
+  const roadY = 497;
+  const roadH = 164;
+  const sw = 36;
+  const asphaltY = roadY + sw; // 533
+  const asphaltH = roadH - sw * 2; // 92
+  const centerY = asphaltY + asphaltH / 2; // 579
+
+  // Cabang T-junction ke Selatan menuju Portal Area 4D (1200, 1279)
+  const vRoadX = 1118;
+  const vRoadW = 164;
+  const vRoadY = roadY; // 497
+  const vRoadBottom = 1314;
+  const vRoadH = vRoadBottom - vRoadY; // 817
+  const vAsphaltX = vRoadX + sw; // 1154
+  const vAsphaltW = vRoadW - sw * 2; // 92
+  const vCenterX = vAsphaltX + vAsphaltW / 2; // 1200
+
+  const roadRects = [
+    { x: roadX, y: roadY, w: roadW, h: roadH },
+    { x: vRoadX, y: vRoadY, w: vRoadW, h: vRoadH },
+  ];
+
+  ctx.save();
+  // 1. Kanstin luar trotoar paving menyatu di persimpangan
+  ctx.fillStyle = '#64748B';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+  }
+
+  // 2. Paving trotoar di kanan-kiri jalan aspal (horizontal & cabang selatan) dengan pola ubin 32x32
+  ctx.save();
+  ctx.beginPath();
+  for (const r of roadRects) {
+    ctx.rect(r.x, r.y, r.w, r.h);
+  }
+  ctx.clip();
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillRect(roadX, roadY, roadW, vRoadBottom - roadY);
+
+  const tileSize = 32;
+  ctx.fillStyle = '#E2E8F0';
+  for (let gy = roadY; gy < vRoadBottom; gy += tileSize) {
+    for (let gx = roadX; gx < roadX + roadW; gx += tileSize) {
+      const ix = Math.floor((gx - roadX) / tileSize);
+      const iy = Math.floor((gy - roadY) / tileSize);
+      if ((ix + iy) % 2 === 0) {
+        ctx.fillRect(gx + 1, gy + 1, tileSize - 2, tileSize - 2);
+      }
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.30)';
+  ctx.lineWidth = 1;
+  for (let gx = roadX; gx <= roadX + roadW; gx += tileSize) {
+    ctx.beginPath();
+    ctx.moveTo(gx, roadY);
+    ctx.lineTo(gx, vRoadBottom);
+    ctx.stroke();
+  }
+  for (let gy = roadY; gy <= vRoadBottom; gy += tileSize) {
+    ctx.beginPath();
+    ctx.moveTo(roadX, gy);
+    ctx.lineTo(roadX + roadW, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Kanstin dalam tepian aspal
+  ctx.fillStyle = '#64748B';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x + sw - 3, r.y + sw - 3, r.w - (sw - 3) * 2, r.h - (sw - 3) * 2);
+  }
+
+  // 4. Badan jalan aspal bersih menyatu di persimpangan T
+  ctx.fillStyle = '#374151';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x + sw, r.y + sw, r.w - sw * 2, r.h - sw * 2);
+  }
+  // Pastikan sambungan mulut persimpangan selatan terbuka mulus tanpa sisa kanstin
+  ctx.fillRect(vAsphaltX, asphaltY + asphaltH - 6, vAsphaltW, 12);
+
+  // 5. Garis tepi putih jalan raya (putus bersih di simpang T selatan)
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  // Tepi atas jalan horizontal
+  ctx.moveTo(roadX + 8, asphaltY + 6);
+  ctx.lineTo(roadX + roadW - 8, asphaltY + 6);
+  // Tepi bawah jalan horizontal kiri & kanan simpang
+  ctx.moveTo(roadX + 8, asphaltY + asphaltH - 6);
+  ctx.lineTo(vAsphaltX + 6, asphaltY + asphaltH - 6);
+  ctx.moveTo(vAsphaltX + vAsphaltW - 6, asphaltY + asphaltH - 6);
+  ctx.lineTo(roadX + roadW - 8, asphaltY + asphaltH - 6);
+  // Tepi kiri & kanan cabang selatan menuju portal 4D
+  ctx.moveTo(vAsphaltX + 6, asphaltY + asphaltH - 6);
+  ctx.lineTo(vAsphaltX + 6, vRoadBottom - 10);
+  ctx.moveTo(vAsphaltX + vAsphaltW - 6, asphaltY + asphaltH - 6);
+  ctx.lineTo(vAsphaltX + vAsphaltW - 6, vRoadBottom - 10);
+  ctx.stroke();
+
+  // 6. Garis marka tengah putus-putus putih
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([18, 14]);
+  ctx.beginPath();
+  ctx.moveTo(roadX + 20, centerY);
+  ctx.lineTo(vAsphaltX - 10, centerY);
+  ctx.moveTo(vAsphaltX + vAsphaltW + 10, centerY);
+  ctx.lineTo(roadX + roadW - 20, centerY);
+  ctx.moveTo(vCenterX, asphaltY + asphaltH + 12);
+  ctx.lineTo(vCenterX, vRoadBottom - 18);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 7. Zebra cross dekat portal Barat, Timur & Selatan
+  drawCleanCrosswalkBars(ctx, 180, asphaltY + 8, asphaltY + asphaltH - 8, 6);
+  drawCleanCrosswalkBars(ctx, 2190, asphaltY + 8, asphaltY + asphaltH - 8, 6);
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+  const sBarCount = 6;
+  const sStep = (vAsphaltW - 14) / sBarCount;
+  const sBarW = sStep * 0.55;
+  for (let i = 0; i < sBarCount; i++) {
+    const bx = vAsphaltX + 7 + i * sStep + (sStep - sBarW) / 2;
+    ctx.fillRect(bx, 1170 - 15, sBarW, 30);
+  }
+  ctx.restore();
+}
+
+function renderArea4CRocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   // 1. Hamparan Paving Luas Warna Abu-abu Muda & Abu-abu Solid (tanpa rumput/hutan)
   ctx.save();
   ctx.fillStyle = '#D1D5DB'; // Abu-abu muda dasar seluruh alun-alun
@@ -4041,7 +5493,7 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 
   // 2. Jalan Raya Aspal (sama seperti Area 1A: trotoar 18px + aspal gelap + marka putih)
-  // Terdiri dari Jalan Masuk Timur (x=1832..2362, y=515..643) & Lingkar Persegi mengelilingi Stadion
+  // Terdiri dari Jalan Masuk Timur (x=1832..2362, y=515..643), Lingkar Persegi Stadion & Jalur Selatan ke Area 4D
   const loopLeft = 420;
   const loopRight = 1832;
   const loopW = 148; // lebar jalan vertikal (trotoar 20 + aspal 108 + trotoar 20)
@@ -4052,6 +5504,10 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   const eastEndX = 2362;
   const eastY = 515;
   const eastH = 128;
+  const southX = 1126; // center 1200 menuju Portal Area 4D
+  const southW = 148;
+  const southStartY = loopBottom;
+  const southEndY = 1314;
   const swH = 18;
   const swV = 20;
 
@@ -4063,12 +5519,19 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(loopLeft, loopTop, loopW, loopBottom + loopH - loopTop); // Barat
   ctx.fillRect(loopRight, loopTop, loopW, loopBottom + loopH - loopTop); // Timur
   ctx.fillRect(eastStartX, eastY, eastEndX - eastStartX, eastH); // Jalur masuk Timur
+  ctx.fillRect(southX, southStartY, southW, southEndY - southStartY); // Jalur keluar Selatan
 
   // Kanstin pinggir trotoar
   ctx.strokeStyle = '#475569';
   ctx.lineWidth = 2.5;
   ctx.strokeRect(loopLeft, loopTop, loopRight + loopW - loopLeft, loopBottom + loopH - loopTop);
   ctx.strokeRect(loopLeft + loopW, loopTop + loopH, loopRight - (loopLeft + loopW), loopBottom - (loopTop + loopH));
+  ctx.beginPath();
+  ctx.moveTo(southX, loopBottom + loopH);
+  ctx.lineTo(southX, southEndY);
+  ctx.moveTo(southX + southW, loopBottom + loopH);
+  ctx.lineTo(southX + southW, southEndY);
+  ctx.stroke();
 
   // Badan aspal bersih (#374151)
   ctx.fillStyle = '#374151';
@@ -4077,6 +5540,7 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(loopLeft + swV, loopTop + swH, loopW - swV * 2, loopBottom + loopH - loopTop - swH * 2); // Aspal Barat
   ctx.fillRect(loopRight + swV, loopTop + swH, loopW - swV * 2, loopBottom + loopH - loopTop - swH * 2); // Aspal Timur
   ctx.fillRect(eastStartX + swV, eastY + swH, eastEndX - eastStartX - swV, eastH - swH * 2); // Aspal Jalur Timur
+  ctx.fillRect(southX + swV, southStartY + swH, southW - swV * 2, southEndY - southStartY - swH); // Aspal Jalur Selatan
 
   // Garis tepi putih jalan aspal
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
@@ -4096,18 +5560,23 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
     loopRight - loopLeft - loopW + (swV + 6) * 2,
     loopBottom - loopTop - loopH + (swH + 6) * 2
   );
-  // Bersihkan garis tepi di mulut simpang Timur (x = loopRight + loopW - swV - 6, y = 539..619)
+  // Bersihkan garis tepi di mulut simpang Timur (x = loopRight + loopW - swV - 6, y = 539..619) & simpang Selatan (x = 1152..1248)
   ctx.fillStyle = '#374151';
   ctx.fillRect(loopRight + loopW - swV - 10, eastY + swH + 6, 16, eastH - swH * 2 - 12);
-  // Garis tepi jalan masuk Timur
+  ctx.fillRect(southX + swV + 6, loopBottom + loopH - swH - 10, southW - (swV + 6) * 2, 16);
+  // Garis tepi jalan masuk Timur & jalan keluar Selatan
   ctx.beginPath();
   ctx.moveTo(loopRight + loopW - swV - 6, eastY + swH + 6);
   ctx.lineTo(eastEndX - 10, eastY + swH + 6);
   ctx.moveTo(loopRight + loopW - swV - 6, eastY + eastH - swH - 6);
   ctx.lineTo(eastEndX - 10, eastY + eastH - swH - 6);
+  ctx.moveTo(southX + swV + 6, loopBottom + loopH - swH - 6);
+  ctx.lineTo(southX + swV + 6, southEndY - 10);
+  ctx.moveTo(southX + southW - swV - 6, loopBottom + loopH - swH - 6);
+  ctx.lineTo(southX + southW - swV - 6, southEndY - 10);
   ctx.stroke();
 
-  // Garis marka tengah putus-putus putih di jalan lingkar & jalan Timur
+  // Garis marka tengah putus-putus putih di jalan lingkar, jalur Timur & jalur Selatan
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.84)';
   ctx.lineWidth = 2.5;
   ctx.setLineDash([18, 14]);
@@ -4116,10 +5585,13 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   const midW = loopLeft + loopW / 2;
   const midE = loopRight + loopW / 2;
   const midEastY = eastY + eastH / 2;
+  const midSouthX = southX + southW / 2;
   ctx.beginPath();
   ctx.moveTo(midW + 46, midN);
   ctx.lineTo(midE - 46, midN);
   ctx.moveTo(midW + 46, midS);
+  ctx.lineTo(midSouthX - 48, midS);
+  ctx.moveTo(midSouthX + 48, midS);
   ctx.lineTo(midE - 46, midS);
   ctx.moveTo(midW, midN + 46);
   ctx.lineTo(midW, midS - 46);
@@ -4127,14 +5599,297 @@ function renderArea4ARocketBaseTerrain(ctx: CanvasRenderingContext2D): void {
   ctx.lineTo(midE, midS - 46);
   ctx.moveTo(midE + 52, midEastY);
   ctx.lineTo(eastEndX - 16, midEastY);
+  ctx.moveTo(midSouthX, midS + 46);
+  ctx.lineTo(midSouthX, southEndY - 16);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Zebra Cross di gerbang Timur & akses penyeberangan Stadion Utara/Selatan
+  // Zebra Cross di gerbang Timur, gerbang Selatan & akses penyeberangan Stadion Utara
   drawCleanCrosswalkBars(ctx, 2245, eastY + swH + 8, eastY + eastH - swH - 8, 6);
   drawCleanCrosswalkBars(ctx, 2035, eastY + swH + 8, eastY + eastH - swH - 8, 6);
   drawCleanCrosswalkBars(ctx, 1200, loopTop + swH + 8, loopTop + loopH - swH - 8, 6);
-  drawCleanCrosswalkBars(ctx, 1200, loopBottom + swH + 8, loopBottom + loopH - swH - 8, 6);
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+  const southAsphaltW = southW - swV * 2;
+  const southBarCount = 6;
+  const southStep = (southAsphaltW - 14) / southBarCount;
+  const southBarW = southStep * 0.55;
+  for (let i = 0; i < southBarCount; i++) {
+    const bx = southX + swV + 7 + i * southStep + (southStep - southBarW) / 2;
+    ctx.fillRect(bx, 1205 - 15, southBarW, 30);
+  }
+  ctx.restore();
+}
+
+function getArea4DTallGrassTile(tallGrass: HTMLCanvasElement): HTMLCanvasElement {
+  if (area4DTallGrassTileCanvas) return area4DTallGrassTileCanvas;
+  const tile = document.createElement('canvas');
+  tile.width = 150;
+  tile.height = 124;
+  const tctx = tile.getContext('2d');
+  if (tctx) {
+    tctx.imageSmoothingEnabled = false;
+    tctx.drawImage(tallGrass, 0, 0, 150, 124);
+  }
+  area4DTallGrassTileCanvas = tile;
+  return tile;
+}
+
+function getArea4DPavingTile(): HTMLCanvasElement {
+  if (area4DPavingTileCanvas) return area4DPavingTileCanvas;
+  const tileSize = 32;
+  const tile = document.createElement('canvas');
+  tile.width = tileSize * 2;
+  tile.height = tileSize * 2;
+  const tctx = tile.getContext('2d');
+  if (tctx) {
+    tctx.fillStyle = '#CBD5E1';
+    tctx.fillRect(0, 0, tile.width, tile.height);
+    tctx.fillStyle = '#E2E8F0';
+    tctx.fillRect(1, 1, tileSize - 2, tileSize - 2);
+    tctx.fillRect(tileSize + 1, tileSize + 1, tileSize - 2, tileSize - 2);
+    tctx.strokeStyle = 'rgba(100, 116, 139, 0.28)';
+    tctx.lineWidth = 1;
+    tctx.beginPath();
+    tctx.moveTo(0.5, 0);
+    tctx.lineTo(0.5, tile.height);
+    tctx.moveTo(tileSize + 0.5, 0);
+    tctx.lineTo(tileSize + 0.5, tile.height);
+    tctx.moveTo(0, 0.5);
+    tctx.lineTo(tile.width, 0.5);
+    tctx.moveTo(0, tileSize + 0.5);
+    tctx.lineTo(tile.width, tileSize + 0.5);
+    tctx.stroke();
+  }
+  area4DPavingTileCanvas = tile;
+  return tile;
+}
+
+function renderArea4DAsphaltGrid(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const tallGrass = getTilesetSprite('f4_tall_grass');
+  const flowerMeadow = getTilesetSprite('f4_flower_meadow');
+  const grassFlowerTile = getTilesetSprite('tile_grass_flower');
+
+  // 1. Hamparan rumput liar alami dari tileset-4 & tileset-1 dengan CanvasPattern cepat
+  ctx.save();
+  ctx.fillStyle = '#539940';
+  ctx.fillRect(0, 0, w, h);
+
+  if (tallGrass) {
+    const grassTile = getArea4DTallGrassTile(tallGrass);
+    const grassPattern = ctx.createPattern(grassTile, 'repeat');
+    if (grassPattern) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = 0.34;
+      ctx.fillStyle = grassPattern;
+      const meadowBays = [
+        // 2 Kuadran tengah di antara ruas aspal
+        { x: 340, y: 540, w: 1940, h: 344 },
+        { x: 2520, y: 540, w: 1640, h: 344 },
+        // Jalur padang rumput atas (antara 3 portal utara)
+        { x: 340, y: 40, w: 1940, h: 270 },
+        { x: 2520, y: 40, w: 1640, h: 270 },
+        // Jalur padang rumput bawah (antara ruas selatan dan batas bawah)
+        { x: 340, y: 1120, w: 1940, h: 190 },
+        { x: 2520, y: 1120, w: 1640, h: 190 },
+        // Tepi luar Timur & pinggiran Barat ramping
+        { x: w - 400, y: 40, w: 360, h: h - 80 },
+        { x: 36, y: 40, w: 80, h: h - 80 },
+      ];
+      for (const bay of meadowBays) {
+        ctx.beginPath();
+        drawRoundRect(ctx, bay.x, bay.y, bay.w, bay.h, 28);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  if (flowerMeadow || grassFlowerTile) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.78;
+    let seed = 918273;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let px = 360; px < w - 120; px += 320) {
+      for (let py = 100; py < h - 100; py += 280) {
+        if (nextRand() < 0.35) continue;
+        const mx = Math.round(px + (nextRand() - 0.5) * 90);
+        const my = Math.round(py + (nextRand() - 0.5) * 70);
+        if (flowerMeadow && nextRand() < 0.55) {
+          ctx.drawImage(flowerMeadow, mx, my, 96, 108);
+        } else if (grassFlowerTile) {
+          ctx.drawImage(grassFlowerTile, mx, my, 36, 36);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 2. Jaringan Jalan Aspal Lurus + Paving Kanan-Kiri (4800 x 1350)
+  const roadW = 164; // paving 36px + aspal 92px + paving 36px
+  const sw = 36;
+  const asphaltW = roadW - sw * 2; // 92
+
+  const xWest = 140; // center 222 (terhubung ke Portal Area 4C, sisi kiri dirampingkan)
+  const xMid = 2318; // center 2400 (terhubung ke Portal Area 4B)
+  const xEast = 4196; // center 4278 (terhubung ke Portal Area 4A)
+  const yNorth = 340; // center 422
+  const ySouth = 920; // center 1002
+  const yPortalStart = 48;
+  const yBottomLimit = h - 48; // 1302 mentok batas bawah
+
+  const roadRects = [
+    { x: xWest, y: yNorth, w: xEast + roadW - xWest, h: roadW }, // Horizontal Utara
+    { x: xWest, y: ySouth, w: xEast + roadW - xWest, h: roadW }, // Horizontal Selatan
+    { x: xWest, y: yPortalStart, w: roadW, h: yBottomLimit - yPortalStart }, // Barat Vertikal
+    { x: xMid, y: yPortalStart, w: roadW, h: yBottomLimit - yPortalStart }, // Tengah Vertikal
+    { x: xEast, y: yPortalStart, w: roadW, h: yBottomLimit - yPortalStart }, // Timur Vertikal
+  ];
+
+  ctx.save();
+  // 2a. Kanstin luar trotoar paving
+  ctx.fillStyle = '#64748B';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+  }
+
+  // 2b. Lapisan Paving Kanan-Kiri via CanvasPattern
+  const pavingPattern = ctx.createPattern(getArea4DPavingTile(), 'repeat');
+  ctx.fillStyle = pavingPattern || '#CBD5E1';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+
+  // 2c. Kanstin dalam tepian aspal (#64748B)
+  ctx.fillStyle = '#64748B';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x + sw - 3, r.y + sw - 3, r.w - (sw - 3) * 2, r.h - (sw - 3) * 2);
+  }
+
+  // 2d. Badan Jalan Aspal Bersih (#374151)
+  ctx.fillStyle = '#374151';
+  for (const r of roadRects) {
+    ctx.fillRect(r.x + sw, r.y + sw, r.w - sw * 2, r.h - sw * 2);
+  }
+
+  // 2e. Garis marka putih tepi jalan
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([]);
+  const hEdgeSpans = [
+    [xWest + roadW - sw, xMid + sw],
+    [xMid + roadW - sw, xEast + sw],
+  ];
+  for (const hy of [yNorth, ySouth]) {
+    const aTop = hy + sw + 6;
+    const aBot = hy + roadW - sw - 6;
+    for (const [sx1, sx2] of hEdgeSpans) {
+      ctx.beginPath();
+      ctx.moveTo(sx1, aTop);
+      ctx.lineTo(sx2, aTop);
+      ctx.moveTo(sx1, aBot);
+      ctx.lineTo(sx2, aBot);
+      ctx.stroke();
+    }
+  }
+
+  const vEdgeSpans = [
+    [yNorth + roadW - sw, ySouth + sw],
+    [ySouth + roadW - sw, yBottomLimit - sw],
+  ];
+  for (const vx of [xWest, xMid, xEast]) {
+    const aLeft = vx + sw + 6;
+    const aRight = vx + roadW - sw - 6;
+    for (const [sy1, sy2] of vEdgeSpans) {
+      ctx.beginPath();
+      ctx.moveTo(aLeft, sy1);
+      ctx.lineTo(aLeft, sy2);
+      ctx.moveTo(aRight, sy1);
+      ctx.lineTo(aRight, sy2);
+      ctx.stroke();
+    }
+  }
+  // Garis tepi terluar Barat & Timur menerus hingga batas bawah
+  ctx.beginPath();
+  ctx.moveTo(xWest + sw + 6, yPortalStart + sw + 6);
+  ctx.lineTo(xWest + sw + 6, yBottomLimit - sw - 6);
+  ctx.moveTo(xEast + roadW - sw - 6, yPortalStart + sw + 6);
+  ctx.lineTo(xEast + roadW - sw - 6, yBottomLimit - sw - 6);
+  ctx.stroke();
+
+  // Garis tepi segmen 3 pintu masuk Utara (yPortalStart .. yNorth + sw)
+  for (const vx of [xWest, xMid, xEast]) {
+    ctx.beginPath();
+    ctx.moveTo(vx + sw + 6, yPortalStart + sw + 6);
+    ctx.lineTo(vx + sw + 6, yNorth + sw);
+    ctx.moveTo(vx + roadW - sw - 6, yPortalStart + sw + 6);
+    ctx.lineTo(vx + roadW - sw - 6, yNorth + sw);
+    ctx.moveTo(vx + sw + 6, yPortalStart + sw + 6);
+    ctx.lineTo(vx + roadW - sw - 6, yPortalStart + sw + 6);
+    ctx.stroke();
+  }
+
+  // Garis tepi penutup ujung 3 jalan aspal di batas Selatan
+  for (const vx of [xWest, xMid, xEast]) {
+    ctx.beginPath();
+    ctx.moveTo(vx + sw + 6, yBottomLimit - sw - 6);
+    ctx.lineTo(vx + roadW - sw - 6, yBottomLimit - sw - 6);
+    ctx.stroke();
+  }
+
+  // 2f. Garis marka tengah putus-putus putih
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([20, 16]);
+  for (const hy of [yNorth, ySouth]) {
+    const cy = hy + roadW / 2;
+    for (const [sx1, sx2] of hEdgeSpans) {
+      ctx.beginPath();
+      ctx.moveTo(sx1 + 12, cy);
+      ctx.lineTo(sx2 - 12, cy);
+      ctx.stroke();
+    }
+  }
+  for (const vx of [xWest, xMid, xEast]) {
+    const cx = vx + roadW / 2;
+    for (const [sy1, sy2] of vEdgeSpans) {
+      ctx.beginPath();
+      ctx.moveTo(cx, sy1 + 12);
+      ctx.lineTo(cx, sy2 - 12);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, yPortalStart + sw + 18);
+    ctx.lineTo(cx, yNorth + sw - 8);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // 2g. Zebra cross di 3 gerbang portal Utara, persimpangan Tengah, dan 3 ujung Selatan
+  const drawVertRoadCrosswalk = (xStart: number, yCenter: number) => {
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+    const barCount = 6;
+    const step = (asphaltW - 14) / barCount;
+    const barW = step * 0.55;
+    for (let i = 0; i < barCount; i++) {
+      const bx = xStart + 7 + i * step + (step - barW) / 2;
+      ctx.fillRect(bx, yCenter - 15, barW, 30);
+    }
+  };
+  drawVertRoadCrosswalk(xWest + sw, 240);
+  drawVertRoadCrosswalk(xMid + sw, 240);
+  drawVertRoadCrosswalk(xEast + sw, 240);
+  drawCleanCrosswalkBars(ctx, xMid - 42, yNorth + sw + 8, yNorth + roadW - sw - 8, 6);
+  drawCleanCrosswalkBars(ctx, xMid + roadW + 12, yNorth + sw + 8, yNorth + roadW - sw - 8, 6);
+  drawVertRoadCrosswalk(xWest + sw, yBottomLimit - 50);
+  drawVertRoadCrosswalk(xMid + sw, yBottomLimit - 50);
+  drawVertRoadCrosswalk(xEast + sw, yBottomLimit - 50);
+
   ctx.restore();
 }
 

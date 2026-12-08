@@ -2,7 +2,7 @@ import {
   BERRY_MAP,
   FUSION_FORMS,
   FUSION_MIN_LEVEL,
-  MAX_WILD_POKEMON_LEVEL,
+  MAX_MEGA_FUSION_LEVEL,
   MEGA_MIN_LEVEL,
   POKEMON_LEVEL_STEP,
   canMegaEvolve,
@@ -219,7 +219,7 @@ export function sanitizeAndApplyRemoteImprove(
     const clampedLevel = Math.max(
       FUSION_MIN_LEVEL + POKEMON_LEVEL_STEP,
       Math.min(
-        MAX_WILD_POKEMON_LEVEL,
+        MAX_MEGA_FUSION_LEVEL,
         Math.round(Number(raw?.level) || FUSION_MIN_LEVEL + POKEMON_LEVEL_STEP)
       )
     );

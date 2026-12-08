@@ -1,6 +1,8 @@
 import {
   FUSION_FORMS,
+  MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
+  MIN_POKEMON_LEVEL,
   POKEMON_LEVEL_STEP,
   POKEMON_SPECIES,
   POKE_BALLS,
@@ -132,14 +134,18 @@ export function grantPokemonExp(
   pokemon: PokemonInstance,
   gainedExp: number
 ): { updated: PokemonInstance; leveledUp: boolean; levelsGained: number } {
-  let level = clampPokemonLevel(pokemon.level);
-  if (level >= MAX_POKEMON_LEVEL) {
+  const isFusion = Boolean(FUSION_FORMS[pokemon.speciesId as FusionFormId]);
+  const maxLevel = isFusion ? MAX_MEGA_FUSION_LEVEL : MAX_POKEMON_LEVEL;
+  let level = isFusion
+    ? Math.max(MIN_POKEMON_LEVEL, Math.min(maxLevel, Math.round(pokemon.level / 5) * 5))
+    : clampPokemonLevel(pokemon.level);
+  if (level >= maxLevel) {
     return {
       updated: {
         ...pokemon,
-        level: MAX_POKEMON_LEVEL,
+        level: maxLevel,
         exp: 0,
-        nextExp: nextExpForLevel(MAX_POKEMON_LEVEL),
+        nextExp: nextExpForLevel(maxLevel),
       },
       leveledUp: false,
       levelsGained: 0,
@@ -155,10 +161,13 @@ export function grantPokemonExp(
   let spd = pokemon.spd;
   let levelsGained = 0;
 
-  while (exp >= nextExp && level < MAX_POKEMON_LEVEL) {
+  while (exp >= nextExp && level < maxLevel) {
     exp -= nextExp;
     const prevLevel = level;
-    level = clampPokemonLevel(level + POKEMON_LEVEL_STEP);
+    const rawNext = level + POKEMON_LEVEL_STEP;
+    level = isFusion
+      ? Math.max(MIN_POKEMON_LEVEL, Math.min(maxLevel, Math.round(rawNext / 5) * 5))
+      : clampPokemonLevel(rawNext);
     levelsGained += Math.max(0, level - prevLevel);
     nextExp = nextExpForLevel(level);
 
@@ -171,7 +180,7 @@ export function grantPokemonExp(
     hp = Math.min(maxHp, hp + Math.max(1, maxHp - prevMaxHp));
   }
 
-  if (level >= MAX_POKEMON_LEVEL) {
+  if (level >= maxLevel) {
     exp = 0;
   }
 

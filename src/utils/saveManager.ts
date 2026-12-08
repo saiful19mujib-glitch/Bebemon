@@ -1,4 +1,5 @@
 import {
+  AREAS,
   CURRENT_SAVE_VERSION,
   GARDEN_PLOT_COUNT,
   WORLD_HEIGHT,
@@ -37,6 +38,8 @@ function normalizeGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
   });
 }
 
+const REMOVED_SPECIES_IDS = new Set(['arbzeewing', 'blachasaur']);
+
 export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const prevVersion = parsed.version ?? 1;
   const needsWorldScaleMigration = prevVersion < CURRENT_SAVE_VERSION;
@@ -44,15 +47,26 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const rawY = typeof parsed.playerY === 'number' ? parsed.playerY : 390;
   const scaledX = needsWorldScaleMigration ? rawX * 2 : rawX;
   const scaledY = needsWorldScaleMigration ? rawY * 2 : rawY;
+  const areaDef = AREAS[parsed.areaId];
+  const areaWidth = areaDef?.width ?? WORLD_WIDTH;
+  const areaHeight = areaDef?.height ?? WORLD_HEIGHT;
+
+  const cleanedStorage = (parsed.storage || [])
+    .filter((p) => p && !REMOVED_SPECIES_IDS.has(p.speciesId))
+    .map(normalizePokemonInstance);
+  const cleanedCaught = Array.isArray(parsed.caughtSpeciesIds)
+    ? parsed.caughtSpeciesIds.filter((id) => !REMOVED_SPECIES_IDS.has(id))
+    : [];
 
   return {
     ...parsed,
     version: CURRENT_SAVE_VERSION,
     characterId: normalizeCharacterId(parsed.characterId),
-    playerX: Math.max(30, Math.min(WORLD_WIDTH - 30, scaledX)),
-    playerY: Math.max(30, Math.min(WORLD_HEIGHT - 30, scaledY)),
+    playerX: Math.max(30, Math.min(areaWidth - 30, scaledX)),
+    playerY: Math.max(30, Math.min(areaHeight - 30, scaledY)),
     team: parsed.team.map(normalizePokemonInstance),
-    storage: (parsed.storage || []).map(normalizePokemonInstance),
+    storage: cleanedStorage,
+    caughtSpeciesIds: cleanedCaught,
     gardenPlots: normalizeGardenPlots(parsed.gardenPlots),
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
@@ -67,11 +81,17 @@ export const AREA_LABELS: Record<AreaId, string> = {
   area_0: 'Area 00 · Desa Permulaan',
   area_1: 'Area 1A · Kota Pasar',
   area_1b: 'Area 1B · Kota Metropolitan',
-  area_2a: 'Area 2A · Lembah Air Terjun',
-  area_2b: 'Area 2B · Desa Dataran Tinggi',
+  area_1c: 'Area 1C · Kota & Perbukitan Batu',
+  area_2a: 'Area 2A · Hutan Lebat',
+  area_2b: 'Area 2B · Rimba Timur',
+  area_2c: 'Area 2C · Lereng Volkanik',
+  area_2d: 'Area 2D · Dataran Tinggi Volkanik',
   area_3: 'Area 3A · Pantai & Pelabuhan',
   area_3b: 'Area 3B · Pesisir Palung Dimensi',
-  area_4a: 'Area 4A · Markas Tim Rocket',
+  area_4a: 'Area 4A · Jalan Raya Barat I',
+  area_4b: 'Area 4B · Jalan Raya Barat II',
+  area_4c: 'Area 4C · Markas Tim Rocket',
+  area_4d: 'Area 4D · Kawasan Aspal Luas',
 };
 
 export const SEASON_NAMES = ['Semi', 'Panas', 'Gugur', 'Salju'] as const;
