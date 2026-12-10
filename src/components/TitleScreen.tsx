@@ -55,28 +55,36 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Kartu Menu Awal Bebemon: Posisi pas (turun 10% dari sebelumnya) */}
       <div className="flex items-start justify-center mt-2.5 sm:mt-4 -translate-y-3 sm:-translate-y-6 mb-auto pointer-events-auto transition-transform">
         <div className="w-full max-w-3xl max-h-[82vh] overflow-y-auto parchment-scroll bg-[#F7F1E3]/96 border border-[#D9CCB4] rounded-2xl shadow-xl p-5 sm:p-7">
-          {/* Lockup Judul SVG + Nama Game */}
+          {/* Lockup 3 Poké Ball Bertumpuk 3D + Nama Game & Subtitle */}
           <div className="flex flex-col items-center text-center mb-5">
-            <svg
-              width="48"
-              height="48"
-              viewBox="0 0 48 48"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="mb-3"
-              aria-hidden="true"
-            >
-              <circle cx="24" cy="24" r="21" fill="#F7F1E3" stroke="#4A3728" strokeWidth="2.5" />
-              <path d="M3 24C3 12.402 12.402 3 24 3C35.598 3 45 12.402 45 24H3Z" fill="#D94E41" stroke="#4A3728" strokeWidth="2.5" />
-              <line x1="3" y1="24" x2="45" y2="24" stroke="#4A3728" strokeWidth="3" />
-              <circle cx="24" cy="24" r="6.5" fill="#F7F1E3" stroke="#4A3728" strokeWidth="2.5" />
-              <circle cx="24" cy="24" r="2.5" fill="#D97706" />
-            </svg>
+            <div className="flex items-end justify-center -space-x-3.5 sm:-space-x-4 mb-3 transition-transform duration-200 hover:scale-105 select-none" aria-label="Koleksi 3 Poké Ball: Poké Ball, Master Ball, Ultra Ball">
+              {/* Poké Ball (Kiri) */}
+              <img
+                src="/assets/aistudio/pokeball_91d6e21f.png"
+                alt="Poké Ball"
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 sm:w-14 sm:h-14 object-contain -rotate-6 z-10 drop-shadow-md shrink-0 pointer-events-none"
+              />
+              {/* Master Ball (Tengah Utama - sedikit lebih besar dan di atas) */}
+              <img
+                src="/assets/aistudio/masterball_1c700155.png"
+                alt="Master Ball"
+                referrerPolicy="no-referrer"
+                className="w-14 h-14 sm:w-16 sm:h-16 object-contain z-30 drop-shadow-xl -translate-y-1 shrink-0 pointer-events-none"
+              />
+              {/* Ultra Ball (Kanan) */}
+              <img
+                src="/assets/aistudio/ultraball_97aef294.png"
+                alt="Ultra Ball"
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 sm:w-14 sm:h-14 object-contain rotate-6 z-20 drop-shadow-md shrink-0 pointer-events-none"
+              />
+            </div>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#4A3728]">
               Bebemon
             </h1>
             <p className="mt-1.5 text-sm sm:text-base font-medium text-[#7A6652] max-w-md">
-              Bermain bersama Pokemon !
+              Bertani bersama Pokemon !
             </p>
           </div>
 

@@ -54,7 +54,9 @@ import {
   BERRY_MAP,
   BUILDINGS,
   DAYS_PER_SEASON,
+  FUSION_FORMS,
   GIFT_CODES,
+  MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
   POKE_BALLS,
   POKEMON_SPECIES,
@@ -74,6 +76,7 @@ import {
   CoopBattleState,
   CoopPartyState,
   DuelInvite,
+  FusionFormId,
   GameStateData,
   OnlinePlayerPresence,
   PortalDef,
@@ -1408,9 +1411,8 @@ export default function App() {
       const sp = POKEMON_SPECIES[spawn.speciesId];
       const isUncatchable =
         Boolean(spawn.uncatchable) ||
-        prev.areaId === 'area_4c' ||
         Boolean(sp?.uncatchable);
-      const allowOverCap = spawn.level > MAX_POKEMON_LEVEL || prev.areaId === 'area_4c';
+      const allowOverCap = spawn.level > MAX_POKEMON_LEVEL;
       const enemy = createPokemonInstance(
         spawn.speciesId,
         spawn.level,
@@ -1752,8 +1754,12 @@ export default function App() {
       setGameState((prev) => {
         if (prev.coins < costCoins) return prev;
         const targetPoke = prev.team.find((p) => p.uid === uid);
-        if (!targetPoke || targetPoke.level >= MAX_POKEMON_LEVEL) {
-          showToast(`Pokémon sudah mencapai level maksimal (Lv.${MAX_POKEMON_LEVEL}).`);
+        const targetMaxLv =
+          targetPoke && FUSION_FORMS[targetPoke.speciesId as FusionFormId]
+            ? MAX_MEGA_FUSION_LEVEL
+            : MAX_POKEMON_LEVEL;
+        if (!targetPoke || targetPoke.level >= targetMaxLv) {
+          showToast(`Pokémon sudah mencapai level maksimal (Lv.${targetMaxLv}).`);
           return prev;
         }
         let leveled = false;
@@ -1764,7 +1770,10 @@ export default function App() {
           const res = grantPokemonExp(p, expGain);
           leveled = res.leveledUp;
           newLv = res.updated.level;
-          pokeName = POKEMON_SPECIES[p.speciesId].name;
+          pokeName =
+            POKEMON_SPECIES[p.speciesId]?.name ??
+            FUSION_FORMS[p.speciesId as FusionFormId]?.name ??
+            'Pokémon';
           return res.updated;
         });
 
@@ -2234,6 +2243,8 @@ export default function App() {
           onBuyBerry={handleBuyBerry}
           onSellBerry={handleSellBerry}
           onTrainPokemonExp={handleTrainPokemonExp}
+          onSetActivePokemon={handleSetActivePokemon}
+          onSwapTeamStorage={handleSwapTeamStorage}
         />
       )}
 

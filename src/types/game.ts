@@ -125,18 +125,6 @@ export interface BerryDef {
   description: string;
 }
 
-export interface BallDef {
-  id: BallId;
-  name: string;
-  buyPrice: number;
-  sellPrice: number;
-  multiplier: number;
-  catchThreshold: number;
-  color: string;
-  trimColor: string;
-  description: string;
-}
-
 export interface GardenPlot {
   index: number;
   berryId: string | null;
@@ -594,7 +582,7 @@ export interface PvpTurnEvent {
   improveLabel?: string;
 }
 
-export interface PvpPlayerSideState {
+interface PvpPlayerSideState {
   uid: string;
   displayName: string;
   pvpRating: number;
@@ -624,7 +612,7 @@ export interface PvpBattleState {
   tournamentPointsEarned?: number;
 }
 
-export type TournamentSessionStatus = 'ACTIVE' | 'BREAK';
+type TournamentSessionStatus = 'ACTIVE' | 'BREAK';
 
 export interface TournamentWindowInfo {
   sessionId: string;

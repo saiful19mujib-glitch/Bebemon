@@ -33,9 +33,8 @@ export const GAME_MINUTES_PER_REAL_SEC = 10;
 
 export const MIN_POKEMON_LEVEL = 10;
 export const STARTER_LEVEL = 10;
-export const MIN_WILD_POKEMON_LEVEL = 30;
 export const MAX_POKEMON_LEVEL = 80;
-export const MAX_WILD_POKEMON_LEVEL = 80;
+const MAX_WILD_POKEMON_LEVEL = 70;
 export const MAX_MEGA_FUSION_LEVEL = 85;
 export const MAX_HYPER_LEVEL = 90;
 export const POKEMON_LEVEL_STEP = 5;
@@ -60,14 +59,41 @@ export function clampPokemonLevel(lvl: number): number {
   return Math.max(10, Math.min(MAX_POKEMON_LEVEL, rounded));
 }
 
-export function clampWildPokemonLevel(lvl: number): number {
+function clampWildPokemonLevel(lvl: number): number {
   const rounded = Math.round(lvl / 5) * 5;
   return Math.max(30, Math.min(MAX_WILD_POKEMON_LEVEL, rounded));
 }
 
+const EXP_TABLE_BY_LEVEL: Record<number, number> = {
+  10: 1000,
+  15: 1250,
+  20: 1570,
+  25: 1970,
+  30: 2440,
+  35: 2990,
+  40: 3600,
+  45: 4300,
+  50: 5060,
+  55: 5900,
+  60: 6810,
+  65: 7800,
+  70: 8860,
+  75: 9990,
+  80: 11200,
+  85: 12480,
+  90: 13830,
+};
+
 export function nextExpForLevel(level: number): number {
-  const l = Math.max(10, Math.min(MAX_POKEMON_LEVEL, level));
-  return Math.round(60 * Math.pow(l / 10, 1.5));
+  const snapped = Math.max(10, Math.min(MAX_HYPER_LEVEL, Math.round(level / 5) * 5));
+  if (EXP_TABLE_BY_LEVEL[snapped] !== undefined) {
+    return EXP_TABLE_BY_LEVEL[snapped];
+  }
+  const raw =
+    (5740 / 3900) * snapped * snapped +
+    (50 - 25 * (5740 / 3900)) * snapped +
+    (1000 - 100 * (5740 / 3900) - 10 * (50 - 25 * (5740 / 3900)));
+  return Math.round(raw / 10) * 10;
 }
 
 export const TYPE_CHART: Record<PokemonType, Partial<Record<PokemonType, number>>> = {
@@ -246,11 +272,88 @@ export const BERRY_MAP: Record<string, BerryDef> = BERRIES.reduce((acc, b) => {
   return acc;
 }, {} as Record<string, BerryDef>);
 
-export const POKE_BALLS: Record<BallId, { id: BallId; name: string; buyPrice: number; sellPrice: number; multiplier: number; catchThreshold: number; color: string; trimColor: string; description: string }> = {
-  poke_ball: { id: 'poke_ball', name: 'Poké Ball', buyPrice: 200, sellPrice: 100, multiplier: 1, catchThreshold: 0.25, color: '#EF4444', trimColor: '#FFFFFF', description: 'Bola standar untuk menangkap Pokémon.' },
-  ultra_ball: { id: 'ultra_ball', name: 'Ultra Ball', buyPrice: 800, sellPrice: 400, multiplier: 2, catchThreshold: 0.45, color: '#2563EB', trimColor: '#EF4444', description: 'Bola lanjutan dengan peluang tangkap tinggi.' },
-  master_ball: { id: 'master_ball', name: 'Master Ball', buyPrice: 5000, sellPrice: 2500, multiplier: 255, catchThreshold: 0.99, color: '#EAB308', trimColor: '#1F2937', description: 'Bola legendaris yang pasti berhasil menangkap Pokémon.' },
+export const POKE_BALLS: Record<
+  BallId,
+  {
+    id: BallId;
+    name: string;
+    buyPrice: number;
+    sellPrice: number;
+    multiplier: number;
+    catchThreshold: number;
+    color: string;
+    trimColor: string;
+    spritePath: string;
+    description: string;
+  }
+> = {
+  poke_ball: {
+    id: 'poke_ball',
+    name: 'Poké Ball',
+    buyPrice: 200,
+    sellPrice: 100,
+    multiplier: 1,
+    catchThreshold: 0.25,
+    color: '#EF4444',
+    trimColor: '#FFFFFF',
+    spritePath: '/assets/aistudio/pokeball_91d6e21f.png',
+    description: 'Bola standar untuk menangkap Pokémon.',
+  },
+  ultra_ball: {
+    id: 'ultra_ball',
+    name: 'Ultra Ball',
+    buyPrice: 800,
+    sellPrice: 400,
+    multiplier: 2,
+    catchThreshold: 0.45,
+    color: '#2563EB',
+    trimColor: '#EF4444',
+    spritePath: '/assets/aistudio/ultraball_97aef294.png',
+    description: 'Bola lanjutan dengan peluang tangkap tinggi.',
+  },
+  master_ball: {
+    id: 'master_ball',
+    name: 'Master Ball',
+    buyPrice: 5000,
+    sellPrice: 2500,
+    multiplier: 255,
+    catchThreshold: 0.99,
+    color: '#EAB308',
+    trimColor: '#1F2937',
+    spritePath: '/assets/aistudio/masterball_1c700155.png',
+    description: 'Bola legendaris yang pasti berhasil menangkap Pokémon.',
+  },
 };
+
+export const TRAINING_PACKAGES: Array<{
+  id: string;
+  name: string;
+  exp: number;
+  cost: number;
+  note: string;
+}> = [
+  {
+    id: 'train_basic',
+    name: 'Latihan Dasar',
+    exp: 500,
+    cost: 1000,
+    note: `Menambah +500 EXP instan untuk menaikkan level & statistik Pokémon tim (maksimal Lv. ${MAX_POKEMON_LEVEL}).`,
+  },
+  {
+    id: 'train_mid',
+    name: 'Latihan Menengah',
+    exp: 2000,
+    cost: 1900,
+    note: 'Paket +2.000 EXP dengan efisiensi biaya lebih tinggi dibanding 4× Latihan Dasar (0,95 Koin/EXP).',
+  },
+  {
+    id: 'train_hard',
+    name: 'Latihan Super',
+    exp: 3000,
+    cost: 2700,
+    note: `Paket terbaik +3.000 EXP (0,90 Koin/EXP) untuk cepat mencapai Lv. ${MAX_POKEMON_LEVEL} menghadapi bos tangguh.`,
+  },
+];
 
 export const BUILDINGS: Record<BuildingId, BuildingPlacement> = {
   rumah_player: {
@@ -308,7 +411,7 @@ export const BUILDINGS: Record<BuildingId, BuildingPlacement> = {
   poke_training_center: {
     id: 'poke_training_center',
     name: 'Poke Training Center',
-    subtitle: 'Pusat Latihan',
+    subtitle: 'Pusat Latihan, Tim & Daftar Jurus',
     areaId: 'area_3',
     x: 560,
     y: 372,
@@ -321,7 +424,7 @@ export const BUILDINGS: Record<BuildingId, BuildingPlacement> = {
   poke_training_center_2b: {
     id: 'poke_training_center_2b',
     name: 'Poke Training Center',
-    subtitle: 'Pusat Latihan',
+    subtitle: 'Pusat Latihan, Tim & Daftar Jurus',
     areaId: 'area_2b',
     x: 1965,
     y: 416,
@@ -352,16 +455,13 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_0_pika', speciesId: 'pikachu', level: 30, patrolSpeed: 45, waypoints: [{ x: 650, y: 700 }, { x: 850, y: 700 }, { x: 850, y: 820 }, { x: 650, y: 820 }] },
-      { spawnId: 'sp_0_meow', speciesId: 'meowth', level: 30, patrolSpeed: 48, waypoints: [{ x: 1400, y: 650 }, { x: 1650, y: 650 }, { x: 1650, y: 780 }, { x: 1400, y: 780 }] },
-      { spawnId: 'sp_0_mew', speciesId: 'mew', level: 30, patrolSpeed: 48, waypoints: [{ x: 300, y: 750 }, { x: 490, y: 750 }, { x: 490, y: 940 }, { x: 300, y: 940 }] },
-      { spawnId: 'sp_0_tera', speciesId: 'terapagos', level: 30, patrolSpeed: 42, waypoints: [{ x: 840, y: 890 }, { x: 1050, y: 890 }, { x: 1050, y: 1060 }, { x: 840, y: 1060 }] },
-      { spawnId: 'sp_0_eevee', speciesId: 'eevee', level: 30, patrolSpeed: 45, waypoints: [{ x: 500, y: 500 }, { x: 700, y: 500 }, { x: 700, y: 620 }, { x: 500, y: 620 }] },
-      { spawnId: 'sp_0_jiggly', speciesId: 'jigglypuff', level: 30, patrolSpeed: 44, waypoints: [{ x: 1000, y: 500 }, { x: 1200, y: 500 }, { x: 1200, y: 620 }, { x: 1000, y: 620 }] },
-      { spawnId: 'sp_0_ditto', speciesId: 'ditto', level: 30, patrolSpeed: 46, waypoints: [{ x: 1700, y: 500 }, { x: 1900, y: 500 }, { x: 1900, y: 620 }, { x: 1700, y: 620 }] },
-      { spawnId: 'sp_0_psyduck', speciesId: 'psyduck', level: 30, patrolSpeed: 45, waypoints: [{ x: 300, y: 500 }, { x: 450, y: 500 }, { x: 450, y: 620 }, { x: 300, y: 620 }] },
-      { spawnId: 'sp_0_umbreon', speciesId: 'umbreon', level: 30, patrolSpeed: 48, waypoints: [{ x: 1350, y: 880 }, { x: 1580, y: 880 }, { x: 1580, y: 1020 }, { x: 1350, y: 1020 }] },
-      { spawnId: 'sp_0_mimikyu', speciesId: 'mimikyu', level: 30, patrolSpeed: 50, waypoints: [{ x: 1750, y: 800 }, { x: 1980, y: 800 }, { x: 1980, y: 940 }, { x: 1750, y: 940 }] },
+      { spawnId: 'sp_0_pika', speciesId: 'pikachu', level: 30, patrolSpeed: 45, waypoints: [{ x: 500, y: 550 }, { x: 700, y: 550 }, { x: 700, y: 680 }, { x: 500, y: 680 }] },
+      { spawnId: 'sp_0_mew', speciesId: 'mew', level: 30, patrolSpeed: 48, waypoints: [{ x: 1000, y: 550 }, { x: 1250, y: 550 }, { x: 1250, y: 680 }, { x: 1000, y: 680 }] },
+      { spawnId: 'sp_0_celebi', speciesId: 'celebi', level: 40, patrolSpeed: 48, waypoints: [{ x: 1550, y: 550 }, { x: 1800, y: 550 }, { x: 1800, y: 680 }, { x: 1550, y: 680 }] },
+      { spawnId: 'sp_0_latias', speciesId: 'latias', level: 50, patrolSpeed: 52, waypoints: [{ x: 400, y: 920 }, { x: 650, y: 920 }, { x: 650, y: 1060 }, { x: 400, y: 1060 }] },
+      { spawnId: 'sp_0_latios', speciesId: 'latios', level: 50, patrolSpeed: 52, waypoints: [{ x: 900, y: 920 }, { x: 1150, y: 920 }, { x: 1150, y: 1060 }, { x: 900, y: 1060 }] },
+      { spawnId: 'sp_0_greninja', speciesId: 'greninja', level: 60, patrolSpeed: 54, waypoints: [{ x: 1400, y: 920 }, { x: 1650, y: 920 }, { x: 1650, y: 1060 }, { x: 1400, y: 1060 }] },
+      { spawnId: 'sp_0_hooh', speciesId: 'ho_oh', level: 70, patrolSpeed: 50, waypoints: [{ x: 1000, y: 250 }, { x: 1300, y: 250 }, { x: 1300, y: 400 }, { x: 1000, y: 400 }] },
     ],
     forageNodes: [
       { id: 'fn_0_1', areaId: 'area_0', x: 2212, y: 315, berryId: 'sitrus', respawnMinutes: 10 },
@@ -386,11 +486,10 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_1_celebi', speciesId: 'celebi', level: 30, patrolSpeed: 48, waypoints: [{ x: 500, y: 750 }, { x: 720, y: 750 }, { x: 720, y: 880 }, { x: 500, y: 880 }] },
-      { spawnId: 'sp_1_victini', speciesId: 'victini', level: 40, patrolSpeed: 48, waypoints: [{ x: 1400, y: 750 }, { x: 1620, y: 750 }, { x: 1620, y: 880 }, { x: 1400, y: 880 }] },
-      { spawnId: 'sp_1_manaphy', speciesId: 'manaphy', level: 40, patrolSpeed: 46, waypoints: [{ x: 600, y: 950 }, { x: 820, y: 950 }, { x: 820, y: 1080 }, { x: 600, y: 1080 }] },
+      { spawnId: 'sp_1_ditto', speciesId: 'ditto', level: 30, patrolSpeed: 44, waypoints: [{ x: 600, y: 350 }, { x: 820, y: 350 }, { x: 820, y: 460 }, { x: 600, y: 460 }] },
+      { spawnId: 'sp_1_jiggly', speciesId: 'jigglypuff', level: 30, patrolSpeed: 42, waypoints: [{ x: 1000, y: 350 }, { x: 1220, y: 350 }, { x: 1220, y: 460 }, { x: 1000, y: 460 }] },
       { spawnId: 'sp_1_venu', speciesId: 'venusaur', level: 40, patrolSpeed: 40, waypoints: [{ x: 1500, y: 950 }, { x: 1720, y: 950 }, { x: 1720, y: 1080 }, { x: 1500, y: 1080 }] },
-      { spawnId: 'sp_1_chari', speciesId: 'charizard', level: 40, patrolSpeed: 52, waypoints: [{ x: 700, y: 350 }, { x: 920, y: 350 }, { x: 920, y: 460 }, { x: 700, y: 460 }] },
+      { spawnId: 'sp_1_chari', speciesId: 'charizard', level: 40, patrolSpeed: 52, waypoints: [{ x: 700, y: 750 }, { x: 920, y: 750 }, { x: 920, y: 880 }, { x: 700, y: 880 }] },
       { spawnId: 'sp_1_blast', speciesId: 'blastoise', level: 40, patrolSpeed: 44, waypoints: [{ x: 1350, y: 115 }, { x: 1580, y: 115 }, { x: 1580, y: 195 }, { x: 1350, y: 195 }] },
     ],
     forageNodes: [
@@ -402,7 +501,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_1b',
     code: '1B',
     name: 'Area 1B · Jalur Perbukitan',
-    subtitle: 'Jalur Pendakian (Rekomendasi Lv. 40)',
+    subtitle: 'Jalur Pendakian (Rekomendasi Lv. 50–70)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -415,11 +514,13 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_1b_garde', speciesId: 'gardevoir', level: 40, patrolSpeed: 48, waypoints: [{ x: 550, y: 700 }, { x: 800, y: 700 }, { x: 800, y: 850 }, { x: 550, y: 850 }] },
-      { spawnId: 'sp_1b_gall', speciesId: 'gallade', level: 40, patrolSpeed: 50, waypoints: [{ x: 1450, y: 700 }, { x: 1700, y: 700 }, { x: 1700, y: 850 }, { x: 1450, y: 850 }] },
-      { spawnId: 'sp_1b_silv', speciesId: 'silvally', level: 50, patrolSpeed: 46, waypoints: [{ x: 600, y: 900 }, { x: 850, y: 900 }, { x: 850, y: 1050 }, { x: 600, y: 1050 }] },
-      { spawnId: 'sp_1b_steel', speciesId: 'steelix', level: 40, patrolSpeed: 38, waypoints: [{ x: 1400, y: 900 }, { x: 1650, y: 900 }, { x: 1650, y: 1050 }, { x: 1400, y: 1050 }] },
-      { spawnId: 'sp_1b_star', speciesId: 'starmie', level: 40, patrolSpeed: 52, waypoints: [{ x: 950, y: 400 }, { x: 1200, y: 400 }, { x: 1200, y: 520 }, { x: 950, y: 520 }] },
+      { spawnId: 'sp_1b_snorlax', speciesId: 'snorlax', level: 50, patrolSpeed: 40, waypoints: [{ x: 500, y: 400 }, { x: 720, y: 400 }, { x: 720, y: 520 }, { x: 500, y: 520 }] },
+      { spawnId: 'sp_1b_garde', speciesId: 'gardevoir', level: 50, patrolSpeed: 48, waypoints: [{ x: 550, y: 700 }, { x: 800, y: 700 }, { x: 800, y: 850 }, { x: 550, y: 850 }] },
+      { spawnId: 'sp_1b_gall', speciesId: 'gallade', level: 50, patrolSpeed: 50, waypoints: [{ x: 1450, y: 700 }, { x: 1700, y: 700 }, { x: 1700, y: 850 }, { x: 1450, y: 850 }] },
+      { spawnId: 'sp_1b_raikou', speciesId: 'raikou', level: 60, patrolSpeed: 52, waypoints: [{ x: 900, y: 350 }, { x: 1120, y: 350 }, { x: 1120, y: 480 }, { x: 900, y: 480 }] },
+      { spawnId: 'sp_1b_entei', speciesId: 'entei', level: 60, patrolSpeed: 50, waypoints: [{ x: 1400, y: 350 }, { x: 1620, y: 350 }, { x: 1620, y: 480 }, { x: 1400, y: 480 }] },
+      { spawnId: 'sp_1b_suicune', speciesId: 'suicune', level: 60, patrolSpeed: 48, waypoints: [{ x: 600, y: 950 }, { x: 820, y: 950 }, { x: 820, y: 1080 }, { x: 600, y: 1080 }] },
+      { spawnId: 'sp_1b_miraidon', speciesId: 'miraidon', level: 70, patrolSpeed: 54, waypoints: [{ x: 1000, y: 750 }, { x: 1250, y: 750 }, { x: 1250, y: 900 }, { x: 1000, y: 900 }] },
     ],
     forageNodes: [
       { id: 'fn_1b_1', areaId: 'area_1b', x: 642, y: 516, berryId: 'rawst', respawnMinutes: 10 },
@@ -449,7 +550,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_2a',
     code: '2A',
     name: 'Area 2A · Hutan Lebat',
-    subtitle: 'Habitat Hijau (Rekomendasi Lv. 50)',
+    subtitle: 'Habitat Hijau (Rekomendasi Lv. 30–60)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -460,12 +561,9 @@ const areasRecord: Record<AreaId, AreaDef> = {
     signposts: [],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_2a_raikou', speciesId: 'raikou', level: 50, patrolSpeed: 52, waypoints: [{ x: 500, y: 650 }, { x: 750, y: 650 }, { x: 750, y: 800 }, { x: 500, y: 800 }] },
-      { spawnId: 'sp_2a_entei', speciesId: 'entei', level: 50, patrolSpeed: 50, waypoints: [{ x: 1500, y: 650 }, { x: 1750, y: 650 }, { x: 1750, y: 800 }, { x: 1500, y: 800 }] },
-      { spawnId: 'sp_2a_suicune', speciesId: 'suicune', level: 50, patrolSpeed: 48, waypoints: [{ x: 600, y: 880 }, { x: 850, y: 880 }, { x: 850, y: 1020 }, { x: 600, y: 1020 }] },
-      { spawnId: 'sp_2a_latias', speciesId: 'latias', level: 50, patrolSpeed: 54, waypoints: [{ x: 1400, y: 880 }, { x: 1650, y: 880 }, { x: 1650, y: 1020 }, { x: 1400, y: 1020 }] },
-      { spawnId: 'sp_2a_latios', speciesId: 'latios', level: 50, patrolSpeed: 54, waypoints: [{ x: 850, y: 380 }, { x: 1100, y: 380 }, { x: 1100, y: 500 }, { x: 850, y: 500 }] },
-      { spawnId: 'sp_2a_zygarde', speciesId: 'zygarde', level: 50, patrolSpeed: 48, waypoints: [{ x: 1250, y: 380 }, { x: 1500, y: 380 }, { x: 1500, y: 500 }, { x: 1250, y: 500 }] },
+      { spawnId: 'sp_2a_eevee', speciesId: 'eevee', level: 30, patrolSpeed: 46, waypoints: [{ x: 550, y: 400 }, { x: 800, y: 400 }, { x: 800, y: 540 }, { x: 550, y: 540 }] },
+      { spawnId: 'sp_2a_zygarde', speciesId: 'zygarde', level: 50, patrolSpeed: 48, waypoints: [{ x: 1200, y: 380 }, { x: 1450, y: 380 }, { x: 1450, y: 520 }, { x: 1200, y: 520 }] },
+      { spawnId: 'sp_2a_dragonite', speciesId: 'dragonite', level: 60, patrolSpeed: 50, waypoints: [{ x: 1050, y: 840 }, { x: 1350, y: 840 }, { x: 1350, y: 980 }, { x: 1050, y: 980 }] },
     ],
     forageNodes: [
       { id: 'fn_2a_1', areaId: 'area_2a', x: 700, y: 400, berryId: 'sitrus', respawnMinutes: 10 },
@@ -476,7 +574,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_2b',
     code: '2B',
     name: 'Area 2B · Rimba Timur',
-    subtitle: 'Rimba Timur (Rekomendasi Lv. 50–60)',
+    subtitle: 'Rimba Timur (Rekomendasi Lv. 40–70)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -489,11 +587,9 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_2b_suic', speciesId: 'suicune', level: 50, patrolSpeed: 48, waypoints: [{ x: 600, y: 880 }, { x: 850, y: 880 }, { x: 850, y: 1020 }, { x: 600, y: 1020 }] },
-      { spawnId: 'sp_2b_raik', speciesId: 'raikou', level: 50, patrolSpeed: 52, waypoints: [{ x: 500, y: 650 }, { x: 750, y: 650 }, { x: 750, y: 800 }, { x: 500, y: 800 }] },
-      { spawnId: 'sp_2b_latias', speciesId: 'latias', level: 50, patrolSpeed: 54, waypoints: [{ x: 1400, y: 880 }, { x: 1650, y: 880 }, { x: 1650, y: 1020 }, { x: 1400, y: 1020 }] },
-      { spawnId: 'sp_2b_latios', speciesId: 'latios', level: 50, patrolSpeed: 54, waypoints: [{ x: 850, y: 380 }, { x: 1100, y: 380 }, { x: 1100, y: 500 }, { x: 850, y: 500 }] },
-      { spawnId: 'sp_2b_zygarde', speciesId: 'zygarde', level: 60, patrolSpeed: 48, waypoints: [{ x: 1250, y: 380 }, { x: 1500, y: 380 }, { x: 1500, y: 500 }, { x: 1250, y: 500 }] },
+      { spawnId: 'sp_2b_victini', speciesId: 'victini', level: 40, patrolSpeed: 50, waypoints: [{ x: 520, y: 400 }, { x: 780, y: 400 }, { x: 780, y: 540 }, { x: 520, y: 540 }] },
+      { spawnId: 'sp_2b_terapagos', speciesId: 'terapagos', level: 50, patrolSpeed: 46, waypoints: [{ x: 1150, y: 400 }, { x: 1450, y: 400 }, { x: 1450, y: 550 }, { x: 1150, y: 550 }] },
+      { spawnId: 'sp_2b_rayquaza', speciesId: 'rayquaza', level: 70, patrolSpeed: 54, waypoints: [{ x: 950, y: 840 }, { x: 1250, y: 840 }, { x: 1250, y: 980 }, { x: 950, y: 980 }] },
     ],
     forageNodes: [
       { id: 'fn_2b_1', areaId: 'area_2b', x: 700, y: 400, berryId: 'rawst', respawnMinutes: 10 },
@@ -504,7 +600,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_2c',
     code: '2C',
     name: 'Area 2C · Lereng Volkanik',
-    subtitle: 'Kaki Gunung Api (Rekomendasi Lv. 50–60)',
+    subtitle: 'Kaki Gunung Api (Rekomendasi Lv. 30–60)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -515,10 +611,8 @@ const areasRecord: Record<AreaId, AreaDef> = {
     signposts: [],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_2c_entei', speciesId: 'entei', level: 50, patrolSpeed: 50, waypoints: [{ x: 500, y: 650 }, { x: 750, y: 650 }, { x: 750, y: 800 }, { x: 500, y: 800 }] },
-      { spawnId: 'sp_2c_zap', speciesId: 'zapdos', level: 60, patrolSpeed: 52, waypoints: [{ x: 1500, y: 650 }, { x: 1750, y: 650 }, { x: 1750, y: 800 }, { x: 1500, y: 800 }] },
-      { spawnId: 'sp_2c_molt', speciesId: 'moltres', level: 60, patrolSpeed: 50, waypoints: [{ x: 650, y: 880 }, { x: 900, y: 880 }, { x: 900, y: 1020 }, { x: 650, y: 1020 }] },
-      { spawnId: 'sp_2c_zyg', speciesId: 'zygarde', level: 60, patrolSpeed: 48, waypoints: [{ x: 1400, y: 880 }, { x: 1650, y: 880 }, { x: 1650, y: 1020 }, { x: 1400, y: 1020 }] },
+      { spawnId: 'sp_2c_steelix', speciesId: 'steelix', level: 30, patrolSpeed: 38, waypoints: [{ x: 600, y: 420 }, { x: 880, y: 420 }, { x: 880, y: 560 }, { x: 600, y: 560 }] },
+      { spawnId: 'sp_2c_molt', speciesId: 'moltres', level: 60, patrolSpeed: 50, waypoints: [{ x: 1350, y: 680 }, { x: 1650, y: 680 }, { x: 1650, y: 840 }, { x: 1350, y: 840 }] },
     ],
     forageNodes: [
       { id: 'fn_2c_1', areaId: 'area_2c', x: 800, y: 500, berryId: 'leppa', respawnMinutes: 12 },
@@ -529,7 +623,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_2d',
     code: '2D',
     name: 'Area 2D · Dataran Tinggi Volkanik',
-    subtitle: 'Kawasan Magma (Rekomendasi Lv. 60)',
+    subtitle: 'Kawasan Magma (Rekomendasi Lv. 40–70)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -541,9 +635,9 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_2d_arti', speciesId: 'articuno', level: 60, patrolSpeed: 50, waypoints: [{ x: 500, y: 650 }, { x: 750, y: 650 }, { x: 750, y: 800 }, { x: 500, y: 800 }] },
-      { spawnId: 'sp_2d_zap', speciesId: 'zapdos', level: 60, patrolSpeed: 52, waypoints: [{ x: 1500, y: 650 }, { x: 1750, y: 650 }, { x: 1750, y: 800 }, { x: 1500, y: 800 }] },
-      { spawnId: 'sp_2d_molt', speciesId: 'moltres', level: 60, patrolSpeed: 50, waypoints: [{ x: 650, y: 880 }, { x: 900, y: 880 }, { x: 900, y: 1020 }, { x: 650, y: 1020 }] },
+      { spawnId: 'sp_2d_lucario', speciesId: 'lucario', level: 40, patrolSpeed: 52, waypoints: [{ x: 480, y: 400 }, { x: 740, y: 400 }, { x: 740, y: 540 }, { x: 480, y: 540 }] },
+      { spawnId: 'sp_2d_zap', speciesId: 'zapdos', level: 50, patrolSpeed: 52, waypoints: [{ x: 1200, y: 400 }, { x: 1480, y: 400 }, { x: 1480, y: 540 }, { x: 1200, y: 540 }] },
+      { spawnId: 'sp_2d_groudon', speciesId: 'groudon', level: 70, patrolSpeed: 46, waypoints: [{ x: 650, y: 780 }, { x: 950, y: 780 }, { x: 950, y: 940 }, { x: 650, y: 940 }] },
     ],
     forageNodes: [
       { id: 'fn_2d_1', areaId: 'area_2d', x: 800, y: 500, berryId: 'leppa', respawnMinutes: 12 },
@@ -554,7 +648,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_3',
     code: '3',
     name: 'Area 3 · Pantai Tropis',
-    subtitle: 'Pesisir Samudera (Rekomendasi Lv. 60–80)',
+    subtitle: 'Pesisir Samudera (Rekomendasi Lv. 30–60)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -567,12 +661,9 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_3_kyogre', speciesId: 'kyogre', level: 60, patrolSpeed: 46, waypoints: [{ x: 500, y: 650 }, { x: 750, y: 650 }, { x: 750, y: 800 }, { x: 500, y: 800 }] },
-      { spawnId: 'sp_3_groudon', speciesId: 'groudon', level: 60, patrolSpeed: 44, waypoints: [{ x: 1500, y: 650 }, { x: 1750, y: 650 }, { x: 1750, y: 800 }, { x: 1500, y: 800 }] },
-      { spawnId: 'sp_3_goli', speciesId: 'golisopod', level: 50, patrolSpeed: 46, waypoints: [{ x: 800, y: 400 }, { x: 1050, y: 400 }, { x: 1050, y: 520 }, { x: 800, y: 520 }] },
-      { spawnId: 'sp_3_ray', speciesId: 'rayquaza', level: 70, patrolSpeed: 54, waypoints: [{ x: 1300, y: 400 }, { x: 1550, y: 400 }, { x: 1550, y: 520 }, { x: 1300, y: 520 }] },
-      { spawnId: 'sp_3_lugia', speciesId: 'lugia', level: 80, patrolSpeed: 50, waypoints: [{ x: 600, y: 900 }, { x: 850, y: 900 }, { x: 850, y: 1050 }, { x: 600, y: 1050 }] },
-      { spawnId: 'sp_3_hooh', speciesId: 'ho_oh', level: 80, patrolSpeed: 50, waypoints: [{ x: 1450, y: 900 }, { x: 1700, y: 900 }, { x: 1700, y: 1050 }, { x: 1450, y: 1050 }] },
+      { spawnId: 'sp_3_psyduck', speciesId: 'psyduck', level: 30, patrolSpeed: 42, waypoints: [{ x: 1100, y: 380 }, { x: 1350, y: 380 }, { x: 1350, y: 520 }, { x: 1100, y: 520 }] },
+      { spawnId: 'sp_3_starmie', speciesId: 'starmie', level: 40, patrolSpeed: 52, waypoints: [{ x: 500, y: 760 }, { x: 760, y: 760 }, { x: 760, y: 920 }, { x: 500, y: 920 }] },
+      { spawnId: 'sp_3_kyogre', speciesId: 'kyogre', level: 60, patrolSpeed: 46, waypoints: [{ x: 1450, y: 740 }, { x: 1750, y: 740 }, { x: 1750, y: 900 }, { x: 1450, y: 900 }] },
     ],
     forageNodes: [
       { id: 'fn_3_1', areaId: 'area_3', x: 750, y: 600, berryId: 'oran', respawnMinutes: 8 },
@@ -583,7 +674,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_3b',
     code: '3B',
     name: 'Area 3B · Pesisir Palung Dimensi',
-    subtitle: 'Samudera Biru Tua & Lubang Dimensi (Rekomendasi Lv. 70)',
+    subtitle: 'Samudera Biru Tua & Lubang Dimensi (Rekomendasi Lv. 50–70)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -593,11 +684,8 @@ const areasRecord: Record<AreaId, AreaDef> = {
     signposts: [],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_3b_nihi', speciesId: 'nihilego', level: 50, patrolSpeed: 48, waypoints: [{ x: 520, y: 800 }, { x: 820, y: 800 }, { x: 820, y: 950 }, { x: 520, y: 950 }] },
-      { spawnId: 'sp_3b_dialga', speciesId: 'dialga', level: 70, patrolSpeed: 45, waypoints: [{ x: 260, y: 320 }, { x: 460, y: 320 }, { x: 460, y: 480 }, { x: 260, y: 480 }] },
-      { spawnId: 'sp_3b_palkia', speciesId: 'palkia', level: 70, patrolSpeed: 48, waypoints: [{ x: 260, y: 850 }, { x: 460, y: 850 }, { x: 460, y: 1000 }, { x: 260, y: 1000 }] },
-      { spawnId: 'sp_3b_gira', speciesId: 'giratina', level: 70, patrolSpeed: 46, waypoints: [{ x: 860, y: 860 }, { x: 1060, y: 860 }, { x: 1060, y: 1020 }, { x: 860, y: 1020 }] },
-      { spawnId: 'sp_3b_mirai', speciesId: 'miraidon', level: 60, patrolSpeed: 52, waypoints: [{ x: 1620, y: 560 }, { x: 1840, y: 560 }, { x: 1840, y: 760 }, { x: 1620, y: 760 }] },
+      { spawnId: 'sp_3b_manaphy', speciesId: 'manaphy', level: 50, patrolSpeed: 48, waypoints: [{ x: 260, y: 320 }, { x: 460, y: 320 }, { x: 460, y: 480 }, { x: 260, y: 480 }] },
+      { spawnId: 'sp_3b_palkia', speciesId: 'palkia', level: 70, patrolSpeed: 48, waypoints: [{ x: 520, y: 840 }, { x: 820, y: 840 }, { x: 820, y: 1000 }, { x: 520, y: 1000 }] },
     ],
     forageNodes: [
       { id: 'fn_3b_1', areaId: 'area_3b', x: 850, y: 550, berryId: 'kristal_salju', respawnMinutes: 15 },
@@ -608,7 +696,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_4a',
     code: '4A',
     name: 'Area 4A · Jalan Raya Barat I',
-    subtitle: 'Jalur Jalan Aspal Lurus Berpaving (Zona Aman)',
+    subtitle: 'Jalur Jalan Aspal Lurus Berpaving (Rekomendasi Lv. 30–40)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -619,14 +707,17 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     signposts: [],
     roadMarkings: [],
-    spawns: [],
+    spawns: [
+      { spawnId: 'sp_4a_gengar', speciesId: 'gengar', level: 30, patrolSpeed: 50, waypoints: [{ x: 600, y: 340 }, { x: 880, y: 340 }, { x: 880, y: 470 }, { x: 600, y: 470 }] },
+      { spawnId: 'sp_4a_lapras', speciesId: 'lapras', level: 40, patrolSpeed: 42, waypoints: [{ x: 1450, y: 800 }, { x: 1750, y: 800 }, { x: 1750, y: 940 }, { x: 1450, y: 940 }] },
+    ],
     forageNodes: [],
   },
   area_4b: {
     id: 'area_4b',
     code: '4B',
     name: 'Area 4B · Jalan Raya Barat II',
-    subtitle: 'Jalur Jalan Aspal Menuju Markas Tim Rocket (Zona Aman)',
+    subtitle: 'Jalur Jalan Aspal Menuju Markas Tim Rocket (Rekomendasi Lv. 50)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -637,14 +728,17 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     signposts: [],
     roadMarkings: [],
-    spawns: [],
+    spawns: [
+      { spawnId: 'sp_4b_articuno', speciesId: 'articuno', level: 50, patrolSpeed: 50, waypoints: [{ x: 550, y: 350 }, { x: 850, y: 350 }, { x: 850, y: 490 }, { x: 550, y: 490 }] },
+      { spawnId: 'sp_4b_metagross', speciesId: 'metagross', level: 50, patrolSpeed: 46, waypoints: [{ x: 1450, y: 800 }, { x: 1750, y: 800 }, { x: 1750, y: 950 }, { x: 1450, y: 950 }] },
+    ],
     forageNodes: [],
   },
   area_4c: {
     id: 'area_4c',
     code: '4C',
     name: 'Area 4C · Markas Tim Rocket',
-    subtitle: 'Stadion Besar Markas Tim Rocket (Rekomendasi Lv. 70–80)',
+    subtitle: 'Stadion Besar Markas Tim Rocket (Rekomendasi Lv. 60–70)',
     bgPath: '',
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
@@ -655,20 +749,9 @@ const areasRecord: Record<AreaId, AreaDef> = {
     signposts: [],
     roadMarkings: [],
     spawns: [
-      { spawnId: 'sp_4c_arbok', speciesId: 'arbok', level: 40, patrolSpeed: 46, waypoints: [{ x: 600, y: 650 }, { x: 800, y: 650 }, { x: 800, y: 780 }, { x: 600, y: 780 }] },
-      { spawnId: 'sp_4c_weez', speciesId: 'weezing', level: 40, patrolSpeed: 44, waypoints: [{ x: 1550, y: 650 }, { x: 1750, y: 650 }, { x: 1750, y: 780 }, { x: 1550, y: 780 }] },
-      { spawnId: 'sp_4c_gene', speciesId: 'genesect', level: 50, patrolSpeed: 54, uncatchable: true, waypoints: [{ x: 700, y: 890 }, { x: 950, y: 890 }, { x: 950, y: 1010 }, { x: 700, y: 1010 }] },
-      { spawnId: 'sp_4c_mewtwo', speciesId: 'mewtwo', level: 80, patrolSpeed: 52, uncatchable: true, waypoints: [{ x: 1400, y: 890 }, { x: 1650, y: 890 }, { x: 1650, y: 1010 }, { x: 1400, y: 1010 }] },
-      { spawnId: 'sp_4c_snorlax', speciesId: 'snorlax', level: 40, patrolSpeed: 40, waypoints: [{ x: 300, y: 380 }, { x: 500, y: 380 }, { x: 500, y: 500 }, { x: 300, y: 500 }] },
-      { spawnId: 'sp_4c_dragonite', speciesId: 'dragonite', level: 40, patrolSpeed: 50, waypoints: [{ x: 760, y: 380 }, { x: 980, y: 380 }, { x: 980, y: 500 }, { x: 760, y: 500 }] },
-      { spawnId: 'sp_4c_lapras', speciesId: 'lapras', level: 40, patrolSpeed: 42, waypoints: [{ x: 1250, y: 400 }, { x: 1450, y: 400 }, { x: 1450, y: 520 }, { x: 1250, y: 520 }] },
-      { spawnId: 'sp_4c_zoroark', speciesId: 'zoroark', level: 40, patrolSpeed: 52, waypoints: [{ x: 450, y: 190 }, { x: 670, y: 190 }, { x: 670, y: 310 }, { x: 450, y: 310 }] },
-      { spawnId: 'sp_4c_blaziken', speciesId: 'blaziken', level: 40, patrolSpeed: 50, waypoints: [{ x: 1050, y: 190 }, { x: 1270, y: 190 }, { x: 1270, y: 310 }, { x: 1050, y: 310 }] },
-      { spawnId: 'sp_4c_metagross', speciesId: 'metagross', level: 50, patrolSpeed: 46, waypoints: [{ x: 1620, y: 190 }, { x: 1860, y: 190 }, { x: 1860, y: 310 }, { x: 1620, y: 310 }] },
-      { spawnId: 'sp_4c_greninja', speciesId: 'greninja', level: 50, patrolSpeed: 54, waypoints: [{ x: 300, y: 1080 }, { x: 520, y: 1080 }, { x: 520, y: 1200 }, { x: 300, y: 1200 }] },
-      { spawnId: 'sp_4c_lucario', speciesId: 'lucario', level: 50, patrolSpeed: 52, waypoints: [{ x: 700, y: 1080 }, { x: 920, y: 1080 }, { x: 920, y: 1200 }, { x: 700, y: 1200 }] },
-      { spawnId: 'sp_4c_gengar', speciesId: 'gengar', level: 50, patrolSpeed: 50, waypoints: [{ x: 1420, y: 1080 }, { x: 1640, y: 1080 }, { x: 1640, y: 1200 }, { x: 1420, y: 1200 }] },
-      { spawnId: 'sp_4c_garchomp', speciesId: 'garchomp', level: 50, patrolSpeed: 52, waypoints: [{ x: 1800, y: 1080 }, { x: 2020, y: 1080 }, { x: 2020, y: 1200 }, { x: 1800, y: 1200 }] },
+      { spawnId: 'sp_4c_lugia', speciesId: 'lugia', level: 60, patrolSpeed: 50, waypoints: [{ x: 700, y: 500 }, { x: 950, y: 500 }, { x: 950, y: 640 }, { x: 700, y: 640 }] },
+      { spawnId: 'sp_4c_dialga', speciesId: 'dialga', level: 70, patrolSpeed: 46, waypoints: [{ x: 1450, y: 500 }, { x: 1700, y: 500 }, { x: 1700, y: 640 }, { x: 1450, y: 640 }] },
+      { spawnId: 'sp_4c_giratina', speciesId: 'giratina', level: 70, patrolSpeed: 48, waypoints: [{ x: 1050, y: 890 }, { x: 1350, y: 890 }, { x: 1350, y: 1010 }, { x: 1050, y: 1010 }] },
     ],
     forageNodes: [
       { id: 'fn_4c_1', areaId: 'area_4c', x: 650, y: 450, berryId: 'magenmax', respawnMinutes: 15 },
@@ -679,7 +762,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     id: 'area_4d',
     code: '4D',
     name: 'Area 4D · Kawasan Aspal Luas',
-    subtitle: 'Kawasan Terbuka Beraspal, Rumput Liar & Bebatuan Kota (Zona Aman)',
+    subtitle: 'Kawasan Terbuka Beraspal, Rumput Liar & Bebatuan Kota (Rekomendasi Lv. 30–70)',
     bgPath: '',
     width: WORLD_WIDTH * 2,
     height: WORLD_HEIGHT,
@@ -690,29 +773,26 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     signposts: [],
     roadMarkings: [],
-    spawns: [],
+    spawns: [
+      { spawnId: 'sp_4d_meowth', speciesId: 'meowth', level: 30, patrolSpeed: 46, waypoints: [{ x: 450, y: 350 }, { x: 700, y: 350 }, { x: 700, y: 480 }, { x: 450, y: 480 }] },
+      { spawnId: 'sp_4d_mimikyu', speciesId: 'mimikyu', level: 30, patrolSpeed: 48, waypoints: [{ x: 1100, y: 350 }, { x: 1350, y: 350 }, { x: 1350, y: 480 }, { x: 1100, y: 480 }] },
+      { spawnId: 'sp_4d_zoroark', speciesId: 'zoroark', level: 40, patrolSpeed: 52, waypoints: [{ x: 1750, y: 350 }, { x: 2000, y: 350 }, { x: 2000, y: 480 }, { x: 1750, y: 480 }] },
+      { spawnId: 'sp_4d_arbok', speciesId: 'arbok', level: 40, patrolSpeed: 46, waypoints: [{ x: 2450, y: 350 }, { x: 2700, y: 350 }, { x: 2700, y: 480 }, { x: 2450, y: 480 }] },
+      { spawnId: 'sp_4d_weezing', speciesId: 'weezing', level: 40, patrolSpeed: 44, waypoints: [{ x: 3150, y: 350 }, { x: 3400, y: 350 }, { x: 3400, y: 480 }, { x: 3150, y: 480 }] },
+      { spawnId: 'sp_4d_umbreon', speciesId: 'umbreon', level: 50, patrolSpeed: 50, waypoints: [{ x: 3850, y: 350 }, { x: 4100, y: 350 }, { x: 4100, y: 480 }, { x: 3850, y: 480 }] },
+      { spawnId: 'sp_4d_blaziken', speciesId: 'blaziken', level: 50, patrolSpeed: 50, waypoints: [{ x: 600, y: 660 }, { x: 880, y: 660 }, { x: 880, y: 800 }, { x: 600, y: 800 }] },
+      { spawnId: 'sp_4d_golisopod', speciesId: 'golisopod', level: 60, patrolSpeed: 46, waypoints: [{ x: 1450, y: 660 }, { x: 1730, y: 660 }, { x: 1730, y: 800 }, { x: 1450, y: 800 }] },
+      { spawnId: 'sp_4d_silvally', speciesId: 'silvally', level: 60, patrolSpeed: 50, waypoints: [{ x: 2300, y: 660 }, { x: 2580, y: 660 }, { x: 2580, y: 800 }, { x: 2300, y: 800 }] },
+      { spawnId: 'sp_4d_nihilego', speciesId: 'nihilego', level: 60, patrolSpeed: 48, waypoints: [{ x: 3150, y: 660 }, { x: 3430, y: 660 }, { x: 3430, y: 800 }, { x: 3150, y: 800 }] },
+      { spawnId: 'sp_4d_garchomp', speciesId: 'garchomp', level: 70, patrolSpeed: 52, waypoints: [{ x: 3850, y: 660 }, { x: 4150, y: 660 }, { x: 4150, y: 800 }, { x: 3850, y: 800 }] },
+      { spawnId: 'sp_4d_genesect', speciesId: 'genesect', level: 70, patrolSpeed: 54, waypoints: [{ x: 1200, y: 960 }, { x: 1550, y: 960 }, { x: 1550, y: 1120 }, { x: 1200, y: 1120 }] },
+      { spawnId: 'sp_4d_mewtwo', speciesId: 'mewtwo', level: 70, patrolSpeed: 52, waypoints: [{ x: 2950, y: 960 }, { x: 3300, y: 960 }, { x: 3300, y: 1120 }, { x: 2950, y: 1120 }] },
+    ],
     forageNodes: [],
   },
 };
 
 export const AREAS: Record<AreaId, AreaDef> & AreaDef[] = Object.assign(Object.values(areasRecord) as AreaDef[], areasRecord);
-
-export const AREA_CONFIGS: Record<AreaId, { id: AreaId; name: string; recommendedLevel: number; bg: string }> = {
-  area_0: { id: 'area_0', name: 'Area 0 · Rumah & Kebun', recommendedLevel: 30, bg: '#E2E8F0' },
-  area_1: { id: 'area_1', name: 'Area 1 · Kota Pallet', recommendedLevel: 40, bg: '#E2E8F0' },
-  area_1b: { id: 'area_1b', name: 'Area 1B · Jalur Perbukitan', recommendedLevel: 40, bg: '#E2E8F0' },
-  area_1c: { id: 'area_1c', name: 'Area 1C · Kota & Perbukitan Batu', recommendedLevel: 40, bg: '#E2E8F0' },
-  area_2a: { id: 'area_2a', name: 'Area 2A · Hutan Lebat', recommendedLevel: 50, bg: '#E2E8F0' },
-  area_2b: { id: 'area_2b', name: 'Area 2B · Rimba Timur', recommendedLevel: 50, bg: '#E2E8F0' },
-  area_2c: { id: 'area_2c', name: 'Area 2C · Lereng Volkanik', recommendedLevel: 60, bg: '#E2E8F0' },
-  area_2d: { id: 'area_2d', name: 'Area 2D · Dataran Tinggi Volkanik', recommendedLevel: 60, bg: '#E2E8F0' },
-  area_3: { id: 'area_3', name: 'Area 3 · Pantai Tropis', recommendedLevel: 70, bg: '#E2E8F0' },
-  area_3b: { id: 'area_3b', name: 'Area 3B · Pesisir Palung Dimensi', recommendedLevel: 70, bg: '#E2E8F0' },
-  area_4a: { id: 'area_4a', name: 'Area 4A · Jalan Raya Barat I', recommendedLevel: 40, bg: '#E2E8F0' },
-  area_4b: { id: 'area_4b', name: 'Area 4B · Jalan Raya Barat II', recommendedLevel: 40, bg: '#E2E8F0' },
-  area_4c: { id: 'area_4c', name: 'Area 4C · Markas Tim Rocket', recommendedLevel: 80, bg: '#E2E8F0' },
-  area_4d: { id: 'area_4d', name: 'Area 4D · Kawasan Aspal Luas', recommendedLevel: 40, bg: '#E2E8F0' },
-};
 
 export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
   pikachu: {
@@ -751,7 +831,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.50,
     baseExpYield: 98,
     coinReward: 120,
-    habitatArea: 'area_0',
+    habitatArea: 'area_4d',
     recommendedLevel: 30,
     moves: [
       { id: 'cakaran_kilat', name: 'Cakaran Cepat', type: 'Normal', power: 54, accuracy: 100, description: 'Sabetan cakar tajam berkecepatan tinggi.' },
@@ -773,8 +853,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.35,
     baseExpYield: 140,
     coinReward: 150,
-    habitatArea: 'area_1',
-    recommendedLevel: 30,
+    habitatArea: 'area_0',
+    recommendedLevel: 40,
     moves: [
       { id: 'daun_sihir', name: 'Daun Sihir', type: 'Rumput', power: 55, accuracy: 100, description: 'Serangan daun berkilau yang selalu akurat.' },
       { id: 'sinar_waktu', name: 'Sinar Waktu', type: 'Psikis', power: 92, accuracy: 90, description: 'Jurus pamungkas penjaga arus waktu.' },
@@ -795,7 +875,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.35,
     baseExpYield: 145,
     coinReward: 160,
-    habitatArea: 'area_1',
+    habitatArea: 'area_2b',
     recommendedLevel: 40,
     moves: [
       { id: 'bara_kemenangan', name: 'Bara Kemenangan', type: 'Api', power: 58, accuracy: 100, description: 'Percikan api cepat yang membakar lawan.' },
@@ -817,8 +897,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.35,
     baseExpYield: 140,
     coinReward: 150,
-    habitatArea: 'area_1',
-    recommendedLevel: 40,
+    habitatArea: 'area_3b',
+    recommendedLevel: 50,
     moves: [
       { id: 'pulsasi_air', name: 'Pulsasi Air', type: 'Air', power: 60, accuracy: 100, description: 'Cincin air bertekanan menuju target.' },
       { id: 'ombak_hati', name: 'Ombak Hati', type: 'Air', power: 84, accuracy: 92, description: 'Pasang surut samudra yang menyapu arena.' },
@@ -906,7 +986,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     baseExpYield: 233,
     coinReward: 240,
     habitatArea: 'area_1b',
-    recommendedLevel: 40,
+    recommendedLevel: 50,
     moves: [
       { id: 'psikokinesis_g', name: 'Psikokinesis', type: 'Psikis', power: 90, accuracy: 100, description: 'Gelombang kekuatan pikiran dahsyat yang menghantam lawan.' },
       { id: 'kilau_bulan', name: 'Kilau Bulan', type: 'Normal', power: 85, accuracy: 100, description: 'Pancaran cahaya magis yang mempesona.' },
@@ -928,7 +1008,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     baseExpYield: 233,
     coinReward: 240,
     habitatArea: 'area_1b',
-    recommendedLevel: 40,
+    recommendedLevel: 50,
     moves: [
       { id: 'tebasan_baja', name: 'Bilah Pedang Baja', type: 'Baja', power: 90, accuracy: 95, description: 'Tebasan siku berkilat baja yang membelah pertahanan musuh.' },
       { id: 'pisau_psikis', name: 'Pisau Psikis', type: 'Psikis', power: 85, accuracy: 100, description: 'Tebasan bilah energi pikiran yang menusuk telak.' },
@@ -949,8 +1029,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.25,
     baseExpYield: 240,
     coinReward: 250,
-    habitatArea: 'area_1b',
-    recommendedLevel: 40,
+    habitatArea: 'area_4d',
+    recommendedLevel: 60,
     moves: [
       { id: 'multi_serang', name: 'Multi Serang', type: 'Normal', power: 92, accuracy: 95, description: 'Jurus khas penyesuaian sistem RKS.' },
       { id: 'taring_logam', name: 'Taring Logam', type: 'Baja', power: 74, accuracy: 95, description: 'Gigitan penuh kekuatan baja.' },
@@ -971,8 +1051,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.30,
     baseExpYield: 185,
     coinReward: 190,
-    habitatArea: 'area_1b',
-    recommendedLevel: 40,
+    habitatArea: 'area_2c',
+    recommendedLevel: 30,
     moves: [
       { id: 'ekor_besi_s', name: 'Ekor Besi', type: 'Baja', power: 86, accuracy: 90, description: 'Hantaman ekor logam berat penuh tenaga.' },
       { id: 'guncangan_tanah', name: 'Gempa Bumi', type: 'Tanah', power: 92, accuracy: 95, description: 'Guncangan keras yang meretakkan tanah sekitar.' },
@@ -993,7 +1073,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.35,
     baseExpYield: 180,
     coinReward: 175,
-    habitatArea: 'area_1b',
+    habitatArea: 'area_3',
     recommendedLevel: 40,
     moves: [
       { id: 'selancar_air', name: 'Ombak Bintang', type: 'Air', power: 82, accuracy: 96, description: 'Terjangan gelombang air berkecepatan tinggi.' },
@@ -1015,8 +1095,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 260,
     coinReward: 280,
-    habitatArea: 'area_2a',
-    recommendedLevel: 50,
+    habitatArea: 'area_1b',
+    recommendedLevel: 60,
     moves: [
       { id: 'taring_guntur', name: 'Taring Guntur', type: 'Listrik', power: 78, accuracy: 95, description: 'Gigitan bermuatan listrik tinggi.' },
       { id: 'petir_badai', name: 'Petir Badai', type: 'Listrik', power: 98, accuracy: 88, description: 'Sambaran halilintar dari awan punggung.' },
@@ -1037,8 +1117,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 260,
     coinReward: 280,
-    habitatArea: 'area_2a',
-    recommendedLevel: 50,
+    habitatArea: 'area_1b',
+    recommendedLevel: 60,
     moves: [
       { id: 'taring_api', name: 'Taring Api', type: 'Api', power: 68, accuracy: 96, description: 'Gigitan panas membara.' },
       { id: 'erupsi_suci', name: 'Api Suci', type: 'Api', power: 94, accuracy: 92, description: 'Semburan api mistis berkekuatan besar.' },
@@ -1059,8 +1139,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 260,
     coinReward: 280,
-    habitatArea: 'area_2a',
-    recommendedLevel: 50,
+    habitatArea: 'area_1b',
+    recommendedLevel: 60,
     moves: [
       { id: 'pancaran_aurora', name: 'Pancaran Aurora', type: 'Es', power: 70, accuracy: 98, description: 'Sinar pelangi dingin kutub utara.' },
       { id: 'hidro_pompa', name: 'Hidro Pompa', type: 'Air', power: 100, accuracy: 86, description: 'Arus raksasa yang menerjang lawan.' },
@@ -1081,7 +1161,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.18,
     baseExpYield: 270,
     coinReward: 300,
-    habitatArea: 'area_2a',
+    habitatArea: 'area_0',
     recommendedLevel: 50,
     moves: [
       { id: 'bola_kabut', name: 'Bola Kabut', type: 'Psikis', power: 84, accuracy: 95, description: 'Jurus khas gelombang kabut psikis.' },
@@ -1103,7 +1183,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.18,
     baseExpYield: 270,
     coinReward: 300,
-    habitatArea: 'area_2a',
+    habitatArea: 'area_0',
     recommendedLevel: 50,
     moves: [
       { id: 'kilau_pembersih', name: 'Kilau Pembersih', type: 'Psikis', power: 86, accuracy: 95, description: 'Jurus khas pancaran cahaya fokus.' },
@@ -1147,8 +1227,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.16,
     baseExpYield: 275,
     coinReward: 320,
-    habitatArea: 'area_2d',
-    recommendedLevel: 60,
+    habitatArea: 'area_4b',
+    recommendedLevel: 50,
     moves: [
       { id: 'sinar_es', name: 'Sinar Es', type: 'Es', power: 88, accuracy: 95, description: 'Pancaran sinar pembeku.' },
       { id: 'badai_salju', name: 'Badai Salju', type: 'Es', power: 104, accuracy: 85, description: 'Pusaran salju membekukan seluruh arena.' },
@@ -1170,7 +1250,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     baseExpYield: 275,
     coinReward: 320,
     habitatArea: 'area_2d',
-    recommendedLevel: 60,
+    recommendedLevel: 50,
     moves: [
       { id: 'halilintar', name: 'Halilintar', type: 'Listrik', power: 88, accuracy: 95, description: 'Sengatan listrik kuat dari sayap runcing.' },
       { id: 'badai_guntur', name: 'Badai Guntur', type: 'Listrik', power: 106, accuracy: 86, description: 'Sambaran petir langit raksasa.' },
@@ -1191,7 +1271,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.16,
     baseExpYield: 275,
     coinReward: 320,
-    habitatArea: 'area_2d',
+    habitatArea: 'area_2c',
     recommendedLevel: 60,
     moves: [
       { id: 'sayap_api', name: 'Sayap Api', type: 'Api', power: 76, accuracy: 96, description: 'Kepakan sayap penuh nyala api.' },
@@ -1206,15 +1286,15 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     types: ['Normal', 'Psikis'],
     spritePath: '/assets/aistudio/terapagos_bb3c2dc3.png',
     spriteSize: 72,
-    baseHp: 251,
-    baseAtk: 105,
-    baseDef: 110,
-    baseSpd: 85,
-    catchRate: 0.35,
-    baseExpYield: 135,
-    coinReward: 150,
-    habitatArea: 'area_0',
-    recommendedLevel: 30,
+    baseHp: 200,
+    baseAtk: 125,
+    baseDef: 115,
+    baseSpd: 95,
+    catchRate: 0.15,
+    baseExpYield: 270,
+    coinReward: 300,
+    habitatArea: 'area_2b',
+    recommendedLevel: 50,
     moves: [
       { id: 'bintang_terastal', name: 'Bintang Terastal', type: 'Normal', power: 95, accuracy: 100, description: 'Tembakan pancaran kristal prisma murni berkilau intan.' },
       { id: 'prisma_psikis', name: 'Prisma Psikis', type: 'Psikis', power: 85, accuracy: 100, description: 'Cahaya pikiran yang dibiaskan oleh cangkang kristal permata.' },
@@ -1257,8 +1337,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.14,
     baseExpYield: 320,
     coinReward: 380,
-    habitatArea: 'area_3',
-    recommendedLevel: 60,
+    habitatArea: 'area_2d',
+    recommendedLevel: 70,
     moves: [
       { id: 'gempa_bumi', name: 'Gempa Bumi', type: 'Tanah', power: 92, accuracy: 96, description: 'Guncangan hebat yang meretakkan tanah.' },
       { id: 'pedang_jurang', name: 'Pedang Jurang', type: 'Tanah', power: 112, accuracy: 88, description: 'Jurus khas bilah batu raksasa dari bumi.' },
@@ -1279,7 +1359,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.25,
     baseExpYield: 240,
     coinReward: 260,
-    habitatArea: 'area_3',
+    habitatArea: 'area_4d',
     recommendedLevel: 60,
     moves: [
       { id: 'cakar_pertama', name: 'Sergapan Cakar Kilat', type: 'Serangga', power: 90, accuracy: 100, description: 'Serbuan cakar mendadak berdaya rusak tinggi.' },
@@ -1301,7 +1381,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.12,
     baseExpYield: 340,
     coinReward: 420,
-    habitatArea: 'area_3',
+    habitatArea: 'area_2b',
     recommendedLevel: 70,
     moves: [
       { id: 'naik_naga', name: 'Naik Naga', type: 'Terbang', power: 114, accuracy: 92, description: 'Jurus khas terjunan zamrud dari langit.' },
@@ -1323,8 +1403,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.12,
     baseExpYield: 330,
     coinReward: 400,
-    habitatArea: 'area_3',
-    recommendedLevel: 80,
+    habitatArea: 'area_4c',
+    recommendedLevel: 60,
     moves: [
       { id: 'ledakan_aero', name: 'Ledakan Aero', type: 'Terbang', power: 106, accuracy: 92, description: 'Jurus khas meriam pusaran angin perak.' },
       { id: 'gelombang_batin', name: 'Gelombang Batin', type: 'Psikis', power: 88, accuracy: 96, description: 'Tekanan psikis penjaga lautan.' },
@@ -1345,8 +1425,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.12,
     baseExpYield: 330,
     coinReward: 400,
-    habitatArea: 'area_3',
-    recommendedLevel: 80,
+    habitatArea: 'area_0',
+    recommendedLevel: 70,
     moves: [
       { id: 'api_sakral', name: 'Api Sakral', type: 'Api', power: 108, accuracy: 92, description: 'Jurus khas api pelangi pembawa harapan.' },
       { id: 'burung_berani', name: 'Terjangan Pelangi', type: 'Terbang', power: 98, accuracy: 92, description: 'Serbuan udara dengan sayap bercahaya.' },
@@ -1389,8 +1469,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.15,
     baseExpYield: 290,
     coinReward: 350,
-    habitatArea: 'area_3b',
-    recommendedLevel: 70,
+    habitatArea: 'area_4d',
+    recommendedLevel: 60,
     moves: [
       { id: 'bisa_parasit', name: 'Bisa Neurotoksin', type: 'Racun', power: 90, accuracy: 100, description: 'Semprotan racun parasit yang melumpuhkan syaraf musuh.' },
       { id: 'bom_lumpur_asam', name: 'Bom Lumpur Asam', type: 'Racun', power: 85, accuracy: 100, description: 'Gumpalan racun pekat berdaya larut tinggi.' },
@@ -1411,7 +1491,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.10,
     baseExpYield: 360,
     coinReward: 500,
-    habitatArea: 'area_3b',
+    habitatArea: 'area_4c',
     recommendedLevel: 70,
     isBoss: true,
     moves: [
@@ -1457,7 +1537,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.08,
     baseExpYield: 380,
     coinReward: 550,
-    habitatArea: 'area_3b',
+    habitatArea: 'area_4c',
     recommendedLevel: 70,
     isBoss: true,
     moves: [
@@ -1480,7 +1560,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.10,
     baseExpYield: 370,
     coinReward: 520,
-    habitatArea: 'area_3b',
+    habitatArea: 'area_1b',
     recommendedLevel: 70,
     isBoss: true,
     moves: [
@@ -1503,9 +1583,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 240,
     coinReward: 250,
-    habitatArea: 'area_4c',
-    recommendedLevel: 70,
-    isBoss: true,
+    habitatArea: 'area_4d',
+    recommendedLevel: 40,
     moves: [
       { id: 'taring_racun', name: 'Taring Racun', type: 'Racun', power: 62, accuracy: 98, description: 'Gigitan taring berbisa yang tajam.' },
       { id: 'tembakan_sampah', name: 'Serbuan Racun', type: 'Racun', power: 88, accuracy: 90, description: 'Semburan cairan racun bertekanan tinggi.' },
@@ -1526,9 +1605,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 245,
     coinReward: 260,
-    habitatArea: 'area_4c',
-    recommendedLevel: 70,
-    isBoss: true,
+    habitatArea: 'area_4d',
+    recommendedLevel: 40,
     moves: [
       { id: 'asap_racun', name: 'Kabut Asam', type: 'Racun', power: 60, accuracy: 100, description: 'Hembusan asap beracun yang menyelimuti target.' },
       { id: 'gelombang_lumpur', name: 'Gelombang Lumpur', type: 'Racun', power: 86, accuracy: 94, description: 'Ledakan gelombang lumpur beracun ke sekitar.' },
@@ -1546,13 +1624,12 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     baseAtk: 144,
     baseDef: 114,
     baseSpd: 119,
-    catchRate: 0.05,
+    catchRate: 0.10,
     baseExpYield: 400,
     coinReward: 600,
-    habitatArea: 'area_4c',
+    habitatArea: 'area_4d',
     recommendedLevel: 70,
     isBoss: true,
-    uncatchable: true,
     moves: [
       { id: 'dengung_serangga', name: 'Dengung Serangga', type: 'Serangga', power: 78, accuracy: 95, description: 'Gelombang sonik berfrekuensi tajam.' },
       { id: 'bom_tekno', name: 'Ledakan Tekno', type: 'Baja', power: 95, accuracy: 90, description: 'Tembakan energi dari meriam punggung.' },
@@ -1570,13 +1647,12 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     baseAtk: 159,
     baseDef: 100,
     baseSpd: 144,
-    catchRate: 0.05,
+    catchRate: 0.10,
     baseExpYield: 420,
     coinReward: 700,
-    habitatArea: 'area_4c',
-    recommendedLevel: 80,
+    habitatArea: 'area_4d',
+    recommendedLevel: 70,
     isBoss: true,
-    uncatchable: true,
     moves: [
       { id: 'psikostrike', name: 'Psikostrike', type: 'Psikis', power: 108, accuracy: 92, description: 'Jurus pamungkas gelombang kejut fisik-psikis.' },
       { id: 'bola_bayangan', name: 'Bola Bayangan', type: 'Hantu', power: 82, accuracy: 95, description: 'Gumpalan bayangan gelap yang meledak.' },
@@ -1597,7 +1673,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.45,
     baseExpYield: 92,
     coinReward: 70,
-    habitatArea: 'area_0',
+    habitatArea: 'area_2a',
     recommendedLevel: 30,
     moves: [
       { id: 'gigitan_eevee', name: 'Gigitan Cepat', type: 'Normal', power: 55, accuracy: 100, description: 'Sabetan cepat khas Eevee.' },
@@ -1619,7 +1695,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.50,
     baseExpYield: 85,
     coinReward: 60,
-    habitatArea: 'area_0',
+    habitatArea: 'area_1',
     recommendedLevel: 30,
     moves: [
       { id: 'nyanyian_tidur', name: 'Lagu Pengantar', type: 'Normal', power: 50, accuracy: 100, description: 'Melodi merdu yang menenangkan lawan.' },
@@ -1641,7 +1717,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.35,
     baseExpYield: 100,
     coinReward: 90,
-    habitatArea: 'area_0',
+    habitatArea: 'area_1',
     recommendedLevel: 30,
     moves: [
       { id: 'transformasi', name: 'Salinan Transformed', type: 'Normal', power: 60, accuracy: 100, description: 'Meniru wujud dan kekuatan lawan.' },
@@ -1663,8 +1739,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.25,
     baseExpYield: 180,
     coinReward: 190,
-    habitatArea: 'area_0',
-    recommendedLevel: 30,
+    habitatArea: 'area_4d',
+    recommendedLevel: 50,
     moves: [
       { id: 'gigitan_gelap', name: 'Gigitan Gelap', type: 'Hantu', power: 80, accuracy: 100, description: 'Gigitan berbalut bayangan malam.' },
       { id: 'pulsa_batin', name: 'Pulsa Gelap', type: 'Hantu', power: 90, accuracy: 95, description: 'Gelombang energi malam tak tembus pandang.' },
@@ -1685,7 +1761,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.25,
     baseExpYield: 175,
     coinReward: 180,
-    habitatArea: 'area_0',
+    habitatArea: 'area_4d',
     recommendedLevel: 30,
     moves: [
       { id: 'cakar_cakar', name: 'Cakar Bayangan', type: 'Hantu', power: 85, accuracy: 100, description: 'Sabetan cakar dari dalam kostum kain.' },
@@ -1707,7 +1783,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 210,
     coinReward: 230,
-    habitatArea: 'area_4c',
+    habitatArea: 'area_4a',
     recommendedLevel: 40,
     moves: [
       { id: 'sinar_es_l', name: 'Sinar Es Raksasa', type: 'Es', power: 90, accuracy: 98, description: 'Pancaran es dingin membeku.' },
@@ -1729,8 +1805,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.18,
     baseExpYield: 240,
     coinReward: 280,
-    habitatArea: 'area_4c',
-    recommendedLevel: 50,
+    habitatArea: 'area_0',
+    recommendedLevel: 60,
     moves: [
       { id: 'shuriken_air', name: 'Shuriken Air', type: 'Air', power: 88, accuracy: 100, description: 'Lemparan shuriken air berkecepatan tinggi.' },
       { id: 'tebasan_malam', name: 'Tebasan Bayangan Ninja', type: 'Hantu', power: 92, accuracy: 95, description: 'Sabetan pedang kilat dalam senyap.' },
@@ -1751,8 +1827,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.18,
     baseExpYield: 240,
     coinReward: 280,
-    habitatArea: 'area_4c',
-    recommendedLevel: 50,
+    habitatArea: 'area_2d',
+    recommendedLevel: 40,
     moves: [
       { id: 'aura_sphere', name: 'Bola Aura', type: 'Psikis', power: 92, accuracy: 100, description: 'Pancaran bola energi aura fokus.' },
       { id: 'tinju_baja_l', name: 'Tinju Meteor Baja', type: 'Baja', power: 96, accuracy: 95, description: 'Pukulan telak bermuatan baja keras.' },
@@ -1773,8 +1849,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 225,
     coinReward: 250,
-    habitatArea: 'area_4c',
-    recommendedLevel: 50,
+    habitatArea: 'area_4a',
+    recommendedLevel: 30,
     moves: [
       { id: 'bola_bayangan_geng', name: 'Bola Bayangan', type: 'Hantu', power: 90, accuracy: 100, description: 'Gumpalan bayangan menyeramkan.' },
       { id: 'sludge_bomb', name: 'Bom Lumpur Beracun', type: 'Racun', power: 88, accuracy: 95, description: 'Lontaran racun pekat berbau tajam.' },
@@ -1795,8 +1871,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.15,
     baseExpYield: 270,
     coinReward: 320,
-    habitatArea: 'area_4c',
-    recommendedLevel: 50,
+    habitatArea: 'area_4d',
+    recommendedLevel: 70,
     moves: [
       { id: 'cakar_naga_garch', name: 'Cakar Naga Raksasa', type: 'Naga', power: 100, accuracy: 95, description: 'Sabetan cakar tajam berbalut energi naga.' },
       { id: 'gempa_bumi_g', name: 'Gempa Bumi Dahsyat', type: 'Tanah', power: 105, accuracy: 95, description: 'Guncangan gempa yang mengguncang seluruh arena.' },
@@ -1817,8 +1893,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.02,
     baseExpYield: 480,
     coinReward: 850,
-    habitatArea: 'area_4c',
-    recommendedLevel: 80,
+    habitatArea: 'area_4d',
+    recommendedLevel: 70,
     isBoss: true,
     uncatchable: true,
     moves: [
@@ -1841,8 +1917,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.02,
     baseExpYield: 480,
     coinReward: 850,
-    habitatArea: 'area_4c',
-    recommendedLevel: 80,
+    habitatArea: 'area_4d',
+    recommendedLevel: 70,
     isBoss: true,
     uncatchable: true,
     moves: [
@@ -1865,7 +1941,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.50,
     baseExpYield: 140,
     coinReward: 25,
-    habitatArea: 'area_0',
+    habitatArea: 'area_3',
     recommendedLevel: 30,
     moves: [
       { id: 'cakar_psy', name: 'Cakar Air', type: 'Air', power: 55, accuracy: 100, description: 'Cakaran bertenaga air.' },
@@ -1887,8 +1963,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.15,
     baseExpYield: 240,
     coinReward: 150,
-    habitatArea: 'area_4c',
-    recommendedLevel: 40,
+    habitatArea: 'area_1b',
+    recommendedLevel: 50,
     moves: [
       { id: 'body_slam_sn', name: 'Hantaman Tubuh', type: 'Normal', power: 90, accuracy: 100, description: 'Menimpa lawan dengan bobot raksasa.' },
       { id: 'gempa_sn', name: 'Gempa', type: 'Tanah', power: 100, accuracy: 95, description: 'Guncangan gempa bumi kuat.' },
@@ -1909,8 +1985,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.10,
     baseExpYield: 270,
     coinReward: 200,
-    habitatArea: 'area_4c',
-    recommendedLevel: 40,
+    habitatArea: 'area_2a',
+    recommendedLevel: 60,
     moves: [
       { id: 'cakar_naga_dg', name: 'Cakar Naga', type: 'Naga', power: 95, accuracy: 100, description: 'Sabetan cakar naga bertenaga.' },
       { id: 'mar_badai_dg', name: 'Badai Meteor', type: 'Naga', power: 110, accuracy: 90, description: 'Hantaman energi naga luar biasa.' },
@@ -1931,7 +2007,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.20,
     baseExpYield: 230,
     coinReward: 140,
-    habitatArea: 'area_4c',
+    habitatArea: 'area_4d',
     recommendedLevel: 40,
     moves: [
       { id: 'cakar_malam_zr', name: 'Cakar Malam', type: 'Hantu', power: 88, accuracy: 100, description: 'Sabetan ilusi bayangan gelap.' },
@@ -1953,8 +2029,8 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.15,
     baseExpYield: 240,
     coinReward: 160,
-    habitatArea: 'area_4c',
-    recommendedLevel: 40,
+    habitatArea: 'area_4d',
+    recommendedLevel: 50,
     moves: [
       { id: 'tendangan_api_bz', name: 'Tendangan Api Berkobar', type: 'Api', power: 95, accuracy: 100, description: 'Tendangan membara berkecepatan tinggi.' },
       { id: 'tinjuan_fokus_bz', name: 'Pukulan Fokus', type: 'Normal', power: 90, accuracy: 100, description: 'Pukulan telak penuh konsentrasi aura.' },
@@ -1975,7 +2051,7 @@ export const POKEMON_SPECIES: Record<string, PokemonSpecies> = {
     catchRate: 0.10,
     baseExpYield: 270,
     coinReward: 220,
-    habitatArea: 'area_4c',
+    habitatArea: 'area_4b',
     recommendedLevel: 50,
     moves: [
       { id: 'tinju_meteor_mg', name: 'Tinju Meteor', type: 'Baja', power: 100, accuracy: 95, description: 'Pukulan sekuat hantaman meteor.' },
@@ -2098,7 +2174,7 @@ export function canMegaEvolve(speciesId: string): boolean {
   return ['mewtwo', 'rayquaza', 'groudon', 'kyogre', 'charizard'].includes(speciesId);
 }
 
-export function computeFusionBaseStats(form: FusionFormDef): {
+function computeFusionBaseStats(form: FusionFormDef): {
   baseHp: number;
   baseAtk: number;
   baseDef: number;
@@ -2147,7 +2223,6 @@ export function createPokemonInstance(
   allowOverCap?: boolean
 ): PokemonInstance {
   const safeSpecies = POKEMON_SPECIES[speciesId] ? speciesId : 'pikachu';
-  const sp = POKEMON_SPECIES[safeSpecies] || POKEMON_SPECIES['pikachu'];
   const l = allowOverCap ? level : (level < 30 ? 10 : clampWildPokemonLevel(level));
   const stats = computeRealPokemonStats(safeSpecies, l);
   return {
@@ -2204,12 +2279,17 @@ export function normalizePokemonInstance(p: any): PokemonInstance {
     ? Math.max(MIN_POKEMON_LEVEL, Math.min(MAX_MEGA_FUSION_LEVEL, Math.round(rawLvl / 5) * 5))
     : clampPokemonLevel(rawLvl);
   const stats = computeRealPokemonStats(safeSpecies, l);
+  const targetNextExp = nextExpForLevel(l);
+  const safeExp =
+    typeof p.exp === 'number' && !isNaN(p.exp)
+      ? Math.max(0, Math.min(Math.round(p.exp / 10) * 10, Math.max(0, targetNextExp - 10)))
+      : 0;
   return {
     uid: p.uid || `poke_${Math.random().toString(36).substring(2, 9)}`,
     speciesId: safeSpecies,
     level: l,
-    exp: p.exp || 0,
-    nextExp: p.nextExp || nextExpForLevel(l),
+    exp: safeExp,
+    nextExp: targetNextExp,
     hp: typeof p.hp === 'number' ? Math.min(p.hp, stats.maxHp) : stats.maxHp,
     maxHp: stats.maxHp,
     atk: stats.atk,

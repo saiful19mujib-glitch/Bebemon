@@ -11,7 +11,7 @@ export const TOURNAMENT_POINTS_WIN = 3;
 export const TOURNAMENT_POINTS_DRAW = 1;
 export const TOURNAMENT_POINTS_LOSS = 0;
 
-export const TOURNAMENT_ACTIVE_DURATION_MS = 105 * 60 * 1000; // 1 jam 45 menit
+const TOURNAMENT_ACTIVE_DURATION_MS = 105 * 60 * 1000; // 1 jam 45 menit
 export const TOURNAMENT_CYCLE_DURATION_MS = 120 * 60 * 1000; // 2 jam
 
 const BOT_TRAINER_NAMES = [
@@ -127,7 +127,7 @@ export const TOURNAMENT_PRIZE_TIERS: Array<{ rankLabel: string; coins: number }>
   { rankLabel: 'Peringkat 15+', coins: 0 },
 ];
 
-export function getTournamentPrizeForRank(rank: number): number {
+function getTournamentPrizeForRank(rank: number): number {
   if (rank <= 0) return 0;
   if (rank === 1) return 100000;
   if (rank === 2) return 85000;
@@ -157,7 +157,7 @@ function formatHm(ts: number): string {
   return `${pad2(Number(map.hour || 0))}.${pad2(Number(map.minute || 0))}`;
 }
 
-export function formatSessionIdFromStart(startAt: number): string {
+function formatSessionIdFromStart(startAt: number): string {
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Jakarta',
     year: 'numeric',

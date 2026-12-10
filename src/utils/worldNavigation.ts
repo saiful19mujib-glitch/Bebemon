@@ -1,7 +1,7 @@
 import {
   AREAS,
   BUILDINGS,
-  POKEMON_SPECIES,
+  GARDEN_ORIGIN,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../data/gameData';
@@ -15,6 +15,8 @@ import { getTilesetStaticCollisionRects } from './tilesetRenderer';
 
 const PLAYER_RADIUS = 12;
 const NAV_CELL_SIZE = 30;
+export const WILD_MONSTER_HIT_RADIUS = 34;
+const WILD_MONSTER_BODY_RADIUS = 30;
 
 interface RectBox {
   left: number;
@@ -35,8 +37,12 @@ export interface PatrolRuntime {
   spawn: WildSpawnDef;
   x: number;
   y: number;
-  wpIndex: number;
-  facingLeft: boolean;
+  targetX: number;
+  targetY: number;
+  pauseUntil: number;
+  speedFactor: number;
+  wanderPhase: number;
+  wanderFreq: number;
 }
 
 export interface NavPoint {
@@ -142,11 +148,10 @@ export function getCircleObstacles(
     for (const sp of area.spawns) {
       const patrol = patrols.get(sp.spawnId);
       if (!patrol) continue;
-      const species = POKEMON_SPECIES[sp.speciesId];
       circles.push({
         x: patrol.x,
         y: patrol.y,
-        radius: Math.min(48, Math.max(24, Math.round(species.spriteSize * 0.24))),
+        radius: WILD_MONSTER_BODY_RADIUS,
         kind: 'wild',
         id: sp.spawnId,
       });
@@ -154,6 +159,90 @@ export function getCircleObstacles(
   }
 
   return circles;
+}
+
+export function isWildWanderPointSafe(
+  x: number,
+  y: number,
+  areaId: AreaId,
+  rects: RectBox[]
+): boolean {
+  const area = AREAS[areaId];
+  const areaW = area?.width ?? WORLD_WIDTH;
+  const areaH = area?.height ?? WORLD_HEIGHT;
+  const margin = 76;
+  if (x < margin || x > areaW - margin || y < margin || y > areaH - margin) {
+    return false;
+  }
+
+  for (const r of rects) {
+    if (pointInsideInflatedBox(x, y, r, 26)) {
+      return false;
+    }
+  }
+
+  if (area) {
+    for (const portal of area.portals) {
+      if (Math.hypot(x - portal.x, y - portal.y) < 96) {
+        return false;
+      }
+    }
+  }
+
+  if (areaId === 'area_0') {
+    const gardenW = GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW + (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap;
+    const gardenH = GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap;
+    if (
+      x >= GARDEN_ORIGIN.x - 45 &&
+      x <= GARDEN_ORIGIN.x + gardenW + 45 &&
+      y >= GARDEN_ORIGIN.y - 45 &&
+      y <= GARDEN_ORIGIN.y + gardenH + 45
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function pickRandomWildTarget(
+  areaId: AreaId,
+  currentX: number,
+  currentY: number,
+  rects: RectBox[],
+  fallbackWaypoints?: Array<{ x: number; y: number }>
+): NavPoint {
+  const area = AREAS[areaId];
+  const areaW = area?.width ?? WORLD_WIDTH;
+  const areaH = area?.height ?? WORLD_HEIGHT;
+  const margin = 84;
+
+  // Prioritaskan tujuan acak bebas di area yang berjarak dinamis (180..780 px)
+  for (let attempt = 0; attempt < 22; attempt++) {
+    const useFreeArea = attempt < 16;
+    let cx: number;
+    let cy: number;
+    if (useFreeArea) {
+      cx = margin + Math.random() * Math.max(100, areaW - margin * 2);
+      cy = margin + Math.random() * Math.max(100, areaH - margin * 2);
+    } else {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 160 + Math.random() * 340;
+      cx = clamp(currentX + Math.cos(ang) * dist, margin, areaW - margin);
+      cy = clamp(currentY + Math.sin(ang) * dist, margin, areaH - margin);
+    }
+    const distFromCur = Math.hypot(cx - currentX, cy - currentY);
+    if (distFromCur < 120 && attempt < 14) continue;
+    if (isWildWanderPointSafe(cx, cy, areaId, rects)) {
+      return { x: Math.round(cx), y: Math.round(cy) };
+    }
+  }
+
+  if (fallbackWaypoints && fallbackWaypoints.length > 0) {
+    const pick = fallbackWaypoints[Math.floor(Math.random() * fallbackWaypoints.length)];
+    return { x: pick.x, y: pick.y };
+  }
+  return { x: Math.round(areaW * 0.5), y: Math.round(areaH * 0.5) };
 }
 
 function pointInsideInflatedBox(x: number, y: number, r: RectBox, pad: number): boolean {
@@ -734,12 +823,11 @@ export function computeAiSteering(
       }
 
       if (options.avoidWildWeight > 0) {
+        const bodyDist = WILD_MONSTER_BODY_RADIUS + PLAYER_RADIUS + 6;
+        const safeRadius = 96;
         for (const sp of spawns) {
           const patrol = patrols.get(sp.spawnId);
           if (!patrol) continue;
-          const species = POKEMON_SPECIES[sp.speciesId];
-          const bodyDist = Math.min(48, Math.max(24, species.spriteSize * 0.24)) + PLAYER_RADIUS + 6;
-          const safeRadius = Math.min(135, Math.max(82, species.spriteSize * 0.48 + 36));
           const pdist = Math.hypot(sx - patrol.x, sy - patrol.y);
           if (pdist < bodyDist) {
             score -= 8.5 * nearFactor;

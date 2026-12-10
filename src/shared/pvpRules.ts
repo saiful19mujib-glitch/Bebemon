@@ -51,7 +51,7 @@ export function resetImproveOnSwitch(improve: RemoteSideImproveState): RemoteSid
   };
 }
 
-export function getMegaDisplayInfo(
+function getMegaDisplayInfo(
   speciesId: string,
   baseName: string,
   baseSpritePath: string,

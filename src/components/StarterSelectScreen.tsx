@@ -2,7 +2,6 @@ import React from 'react';
 import { ArrowLeft, Play, Volume2, VolumeX } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
-  MIN_POKEMON_LEVEL,
   POKEMON_SPECIES,
   STARTER_LEVEL,
   STARTER_SPECIES_IDS,

@@ -362,7 +362,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         } else if (b.phase === 'FAINT_ANIM' && b.pendingAction?.kind === 'FAINT') {
           const act = b.pendingAction;
           if (act.afterFaint === 'win') {
-            const expGain = Math.round(enemySp.baseExpYield * (1 + b.enemy.level * 0.22));
+            const expGain = Math.max(
+              10,
+              Math.round((enemySp.baseExpYield * (1 + b.enemy.level * 0.22)) / 10) * 10
+            );
             const coinGain = Math.max(1, Math.round(enemySp.coinReward * (1 + b.enemy.level * 0.08)));
             soundEngine.playVictory();
             onUpdateBattle({
@@ -438,7 +441,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           }
         } else if (b.phase === 'CAPTURE_ANIM' && b.pendingAction?.kind === 'CAPTURE') {
           if (b.pendingAction.caught) {
-            const expGain = Math.round(enemySp.baseExpYield * (0.85 + b.enemy.level * 0.2));
+            const expGain = Math.max(
+              10,
+              Math.round((enemySp.baseExpYield * (0.85 + b.enemy.level * 0.2)) / 10) * 10
+            );
             const coinGain = Math.max(1, Math.round(enemySp.coinReward * 0.6));
             soundEngine.playVictory();
             onUpdateBattle({
@@ -1160,23 +1166,18 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     </div>
                   )}
 
-                  <div
-                    className={`w-11 h-11 rounded-full border-3 border-[#4A3728] relative overflow-hidden shadow-lg ${
-                      captureResultShown && battle.pendingAction?.kind === 'CAPTURE'
-                        ? battle.pendingAction.caught
-                          ? 'ring-4 ring-[#FCD34D] drop-shadow-[0_0_12px_rgba(252,211,77,0.9)]'
-                          : 'ring-4 ring-[#EF4444] drop-shadow-[0_0_12px_rgba(239,68,68,0.9)]'
-                        : ''
-                    }`}
-                    style={{ backgroundColor: '#FFFFFF' }}
-                  >
-                    <div
-                      className="w-full h-1/2 border-b-3 border-[#4A3728]"
-                      style={{ backgroundColor: captureBall.color }}
-                    />
-                    <div
-                      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-[#4A3728]"
-                      style={{ backgroundColor: captureBall.trimColor }}
+                  <div className="relative">
+                    <img
+                      src={captureBall.spritePath}
+                      alt={captureBall.name}
+                      referrerPolicy="no-referrer"
+                      className={`w-14 h-14 object-contain drop-shadow-xl transition-all ${
+                        captureResultShown && battle.pendingAction?.kind === 'CAPTURE'
+                          ? battle.pendingAction.caught
+                            ? 'drop-shadow-[0_0_20px_rgba(252,211,77,1)] filter brightness-110'
+                            : 'drop-shadow-[0_0_18px_rgba(239,68,68,0.95)]'
+                          : ''
+                      }`}
                     />
                   </div>
                   {captureResultShown && (
@@ -1792,9 +1793,11 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                           className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left"
                         >
                           <div className="flex items-center gap-2">
-                            <span
-                              className="w-4 h-4 rounded-full border border-[#4A3728]"
-                              style={{ backgroundColor: b.color }}
+                            <img
+                              src={b.spritePath}
+                              alt={b.name}
+                              referrerPolicy="no-referrer"
+                              className="w-5 h-5 object-contain shrink-0"
                             />
                             <span className="text-xs font-semibold text-[#4A3728]">{b.name}</span>
                           </div>

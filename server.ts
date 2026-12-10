@@ -736,10 +736,16 @@ function finishCoopRoom(
     let totalCoins = 0;
     for (const enemy of room.enemies) {
       if (enemy.status === 'CAUGHT') {
-        totalExp += Math.round(enemy.baseExpYield * (0.85 + enemy.level * 0.2));
+        totalExp += Math.max(
+          10,
+          Math.round((enemy.baseExpYield * (0.85 + enemy.level * 0.2)) / 10) * 10
+        );
         totalCoins += Math.max(1, Math.round(enemy.coinReward * 0.6));
       } else {
-        totalExp += Math.round(enemy.baseExpYield * (1 + enemy.level * 0.22));
+        totalExp += Math.max(
+          10,
+          Math.round((enemy.baseExpYield * (1 + enemy.level * 0.22)) / 10) * 10
+        );
         totalCoins += Math.max(1, Math.round(enemy.coinReward * (1 + enemy.level * 0.08)));
       }
     }

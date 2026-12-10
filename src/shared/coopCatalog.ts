@@ -23,20 +23,34 @@ export const BALL_CATCH_INFO: Record<BallId, { name: string; catchThreshold: num
 };
 
 const AREA_WILD_POOL: Record<AreaId, string[]> = {
-  area_0: ['pikachu', 'meowth', 'mew', 'terapagos', 'arbok', 'weezing', 'starmie', 'steelix', 'eevee', 'jigglypuff', 'ditto', 'psyduck', 'umbreon', 'mimikyu'],
-  area_1: ['celebi', 'victini', 'manaphy', 'venusaur', 'charizard', 'blastoise'],
-  area_1b: ['genesect', 'silvally', 'mewtwo', 'gardevoir', 'gallade'],
+  area_0: ['pikachu', 'mew', 'celebi', 'latias', 'latios', 'greninja', 'ho_oh'],
+  area_1: ['ditto', 'jigglypuff', 'venusaur', 'charizard', 'blastoise'],
+  area_1b: ['snorlax', 'gardevoir', 'gallade', 'raikou', 'entei', 'suicune', 'miraidon'],
   area_1c: [],
-  area_2a: ['raikou', 'entei', 'suicune', 'latias', 'latios', 'zygarde'],
-  area_2b: ['suicune', 'raikou', 'latias', 'latios', 'zygarde'],
-  area_2c: ['entei', 'zapdos', 'moltres', 'zygarde'],
-  area_2d: ['articuno', 'zapdos', 'moltres'],
-  area_3: ['kyogre', 'groudon', 'rayquaza', 'lugia', 'ho_oh', 'golisopod'],
-  area_3b: ['dialga', 'palkia', 'giratina', 'nihilego', 'miraidon'],
-  area_4a: [],
-  area_4b: [],
-  area_4c: ['arbok', 'weezing', 'meowth', 'genesect', 'mewtwo', 'lapras', 'greninja', 'lucario', 'gengar', 'garchomp', 'snorlax', 'dragonite', 'zoroark', 'blaziken', 'metagross'],
-  area_4d: [],
+  area_2a: ['eevee', 'zygarde', 'dragonite'],
+  area_2b: ['victini', 'terapagos', 'rayquaza'],
+  area_2c: ['steelix', 'moltres'],
+  area_2d: ['lucario', 'zapdos', 'groudon'],
+  area_3: ['psyduck', 'starmie', 'kyogre'],
+  area_3b: ['manaphy', 'palkia'],
+  area_4a: ['gengar', 'lapras'],
+  area_4b: ['articuno', 'metagross'],
+  area_4c: ['lugia', 'dialga', 'giratina'],
+  area_4d: [
+    'meowth',
+    'mimikyu',
+    'zoroark',
+    'arbok',
+    'weezing',
+    'umbreon',
+    'blaziken',
+    'golisopod',
+    'silvally',
+    'nihilego',
+    'garchomp',
+    'genesect',
+    'mewtwo',
+  ],
 };
 
 const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
@@ -678,11 +692,11 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
     name: 'Terapagos',
     types: ['Normal', 'Psikis'],
     spritePath: '/assets/aistudio/terapagos_bb3c2dc3.png',
-    baseHp: 251,
-    baseAtk: 105,
-    baseDef: 110,
-    baseSpd: 85,
-    baseExpYield: 260,
+    baseHp: 200,
+    baseAtk: 125,
+    baseDef: 115,
+    baseSpd: 95,
+    baseExpYield: 270,
     coinReward: 4,
     moves: [
       { id: 'bintang_terastal', name: 'Bintang Terastal', type: 'Normal', power: 95, accuracy: 100, description: 'Tembakan pancaran kristal prisma murni berkilau intan.' },
@@ -1044,11 +1058,9 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
   },
 };
 
-function clampCoopLevel(level: number, speciesId?: string): number {
+function clampCoopLevel(level: number): number {
   const snapped = Math.round(level / 10) * 10;
-  const maxAllowed =
-    speciesId === 'mewtwo' || speciesId === 'ho_oh' || speciesId === 'lugia' ? 80 : 70;
-  return Math.max(30, Math.min(maxAllowed, snapped));
+  return Math.max(30, Math.min(70, snapped));
 }
 
 export function pickRandomAreaWildSpecies(areaId: AreaId, excludeSpeciesId: string): string {
@@ -1063,12 +1075,11 @@ export function buildCoopWildEnemy(
   speciesId: string,
   level: number,
   slotIndex: 0 | 1,
-  areaId?: AreaId
+  _areaId?: AreaId
 ): CoopWildEnemyState {
   const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
-  const isArea4c = areaId === 'area_4c';
-  const isUncatchable = Boolean(sp.uncatchable) || isArea4c;
-  const lv = clampCoopLevel(level, sp.id);
+  const isUncatchable = Boolean(sp.uncatchable);
+  const lv = clampCoopLevel(level);
   const iv = 31;
   const maxHp = Math.floor(((2 * sp.baseHp + iv) * lv) / 100) + lv + 10;
   const atk = Math.floor(((2 * sp.baseAtk + iv) * lv) / 100) + 5;
@@ -1096,7 +1107,7 @@ export function buildCoopWildEnemy(
   };
 }
 
-export const ALL_TOURNAMENT_SPECIES_IDS = Object.keys(WILD_SPECIES_TEMPLATES).filter(
+const ALL_TOURNAMENT_SPECIES_IDS = Object.keys(WILD_SPECIES_TEMPLATES).filter(
   (id) => !WILD_SPECIES_TEMPLATES[id].uncatchable
 );
 

@@ -6,16 +6,29 @@ import {
   AD_REWARD_COINS,
   AREAS,
   BERRIES,
+  BERRY_MAP,
+  FUSION_FORM_LIST,
+  FUSION_MIN_LEVEL,
   GAME_MINUTES_PER_REAL_SEC,
   getGiftCodeRewardRangeLabel,
+  HYPER_BERRY_ID,
+  INITIAL_AD_REWARD_COINS,
   MAX_HYPER_LEVEL,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
+  MEGA_MIN_LEVEL,
   POKE_BALLS,
+  POKEMON_LEVEL_STEP,
+  TRAINING_PACKAGES,
 } from '../data/gameData';
+import { BALL_CATCH_INFO } from '../shared/coopCatalog';
 import { BallId, BerryCategory, GameStateData } from '../types/game';
 import { buildEncyclopediaCatalog, EncyclopediaTier } from '../utils/encyclopediaData';
 import { SEASON_NAMES } from '../utils/saveManager';
+import {
+  EncyclopediaSectionList,
+  filterEncyclopediaSections,
+} from './EncyclopediaPokemonCatalog';
 
 interface BagEncyclopediaViewProps {
   gameState: GameStateData;
@@ -37,14 +50,31 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
   const [berryFilter, setBerryFilter] = useState<BerryKindFilter>('ALL');
   const [query, setQuery] = useState('');
 
-  const { sections: rawPokemonSections, totalPokemonEntries } = useMemo(
+  const {
+    sections: rawPokemonSections,
+    totalPokemonEntries,
+    totalSpeciesCategories,
+  } = useMemo(
     () => buildEncyclopediaCatalog(gameState.caughtSpeciesIds),
     [gameState.caughtSpeciesIds]
   );
 
+  const berryCounts = useMemo(() => {
+    const counts: Record<BerryCategory, number> = { alam: 0, musiman: 0, spesial: 0 };
+    for (const b of BERRIES) {
+      counts[b.category] += 1;
+    }
+    return counts;
+  }, []);
+
   const forageByBerry = useMemo(() => {
     const map: Record<string, Array<{ areaLabel: string; respawnMinutes: number }>> = {};
+    const seenAreaIds = new Set<string>();
     for (const area of Object.values(AREAS)) {
+      if (!area || typeof area !== 'object' || !('id' in area) || seenAreaIds.has(area.id)) {
+        continue;
+      }
+      seenAreaIds.add(area.id);
       for (const node of area.forageNodes) {
         if (!map[node.berryId]) map[node.berryId] = [];
         map[node.berryId].push({
@@ -60,23 +90,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
   const filteredPokemonSections = useMemo(() => {
     if (category !== 'ALL' && category !== 'POKEMON') return [];
-    const targetSections =
-      pokemonTierFilter === 'ALL'
-        ? rawPokemonSections
-        : rawPokemonSections.filter((sec) => sec.id === pokemonTierFilter);
-
-    return targetSections
-      .map((sec) => ({
-        ...sec,
-        items: !normalizedQuery
-          ? sec.items
-          : sec.items.filter((item) => {
-              const movesText = item.moves.map((m) => `${m.name} ${m.type}`).join(' ');
-              const haystack = `${sec.title} ${item.title} ${item.subtitle} ${item.types.join(' ')} ${item.locationOrRule} ${item.description} ${movesText}`.toLowerCase();
-              return haystack.includes(normalizedQuery);
-            }),
-      }))
-      .filter((sec) => !normalizedQuery || sec.items.length > 0 || sec.id === 'HYPER');
+    return filterEncyclopediaSections(rawPokemonSections, pokemonTierFilter, normalizedQuery);
   }, [category, pokemonTierFilter, rawPokemonSections, normalizedQuery]);
 
   const filteredPokemonCount = useMemo(
@@ -89,7 +103,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
     const list = (Object.keys(POKE_BALLS) as BallId[]).map((id) => POKE_BALLS[id]);
     if (!normalizedQuery) return list;
     return list.filter((b) =>
-      `${b.name} ${b.description} poke center mart area 1b tangkap bola ${b.multiplier}`
+      `${b.name} ${b.description} poke center mart area 1b area 2d tangkap bola solo co-op ${b.multiplier}`
         .toLowerCase()
         .includes(normalizedQuery)
     );
@@ -106,70 +120,38 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         ? 'berry max spesial semua musim 5 hari hyper cyanmax'
         : 'semua musim alam';
       const forageText = (forageByBerry[b.id] || []).map((f) => f.areaLabel).join(' ');
-      const haystack = `${b.name} bibit ${b.description} ${seasonLabel} ${forageText} poke market area 1a poke center area 1b`.toLowerCase();
+      const haystack = `${b.name} bibit ${b.description} ${seasonLabel} ${forageText} poke market area 1a poke center area 1b area 2d`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
   }, [category, berryFilter, normalizedQuery, forageByBerry]);
 
-  const improveItems = useMemo(
-    () => [
+  const improveItems = useMemo(() => {
+    const hyperBerryName = BERRY_MAP[HYPER_BERRY_ID]?.name || 'Cyanmax Berry';
+    const fusionRecipeNames = FUSION_FORM_LIST.map((f) => f.name).join(', ');
+    return [
       {
         id: 'improve_mega',
-        name: '1. Mega (Min. Lv. 75 · +5 Level)',
-        cost: 'Gratis (+5 Level saat battle · Min. Lv. 75)',
-        location: 'Khusus Mewtwo, Rayquaza, Groudon, & Kyogre',
-        summary:
-          'Mengubah Pokémon minimal Lv. 75 ke wujud Mega dengan level naik 1 tingkat (+5, maksimal Lv. 80 → Lv. 85) dan kekuatan tempur meningkat 1.5×.',
+        name: `1. Mega (Min. Lv. ${MEGA_MIN_LEVEL} · +${POKEMON_LEVEL_STEP} Level)`,
+        cost: `Gratis (+${POKEMON_LEVEL_STEP} Level saat battle · Min. Lv. ${MEGA_MIN_LEVEL})`,
+        location: 'Khusus Mewtwo, Rayquaza, Groudon, Kyogre, & Charizard',
+        summary: `Mengubah Pokémon minimal Lv. ${MEGA_MIN_LEVEL} ke wujud Mega dengan level naik 1 tingkat (+${POKEMON_LEVEL_STEP}, maksimal Lv. ${MAX_POKEMON_LEVEL} → Lv. ${MAX_MEGA_FUSION_LEVEL}) dan kekuatan ATK/DEF meningkat 1.5×.`,
       },
       {
         id: 'improve_fusion',
-        name: '2. Fusion (Min. Lv. 50 · +5 Level)',
-        cost: 'Gratis (+5 Level di atas bahan · Semua bahan Min. Lv. 50)',
-        location: 'Gabungkan 2–5 Pokémon dari Tim atau Penyimpanan',
-        summary:
-          'Semua bahan minimal Lv. 50 dan level hasil naik 1 tingkat (+5 di atas bahan tertinggi, maksimal Lv. 80 → Lv. 85). Resep: Pikamew, Pikamewth, Mewmeoth, Macevi, Starnix.',
+        name: `2. Fusion (Min. Lv. ${FUSION_MIN_LEVEL} · +${POKEMON_LEVEL_STEP} Level)`,
+        cost: `Gratis (+${POKEMON_LEVEL_STEP} Level di atas bahan · Semua bahan Min. Lv. ${FUSION_MIN_LEVEL})`,
+        location: 'Gabungkan 2–5 Pokémon sesuai resep dari Tim atau Penyimpanan',
+        summary: `Semua bahan minimal Lv. ${FUSION_MIN_LEVEL} dan level hasil naik +${POKEMON_LEVEL_STEP} di atas bahan tertinggi (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL}). ${FUSION_FORM_LIST.length} Resep: ${fusionRecipeNames}.`,
       },
       {
         id: 'improve_hyper',
         name: '3. Hyper (Mega + Fusion)',
-        cost: 'Biaya 1× Cyanmax Berry · Butuh Mega atau Fusion Aktif',
+        cost: `Biaya 1× ${hyperBerryName} · Butuh Mega atau Fusion Aktif`,
         location: 'Aktifkan setelah Mega atau Fusion selama pertarungan',
-        summary:
-          'Menggabungkan kekuatan Fusion dan Mega memakai 1× Cyanmax Berry! Meningkatkan level +5 di atas Mega/Fusion (maksimal Lv. 85 → Lv. 90) serta melipatgandakan daya tempur.',
+        summary: `Menggabungkan kekuatan Fusion dan Mega memakai 1× ${hyperBerryName}! Meningkatkan level +${POKEMON_LEVEL_STEP} di atas Mega/Fusion (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL} → Lv. ${MAX_HYPER_LEVEL}) serta melipatgandakan daya tempur.`,
       },
-    ],
-    []
-  );
-
-  const trainingPackages = useMemo(
-    () => [
-      {
-        id: 'train_basic',
-        name: 'Latihan Dasar',
-        exp: 600,
-        cost: 100,
-        location: 'Poke Training Center · Area 3A',
-        note: `Menambah +600 EXP instan untuk menaikkan level & statistik Pokémon tim (maksimal Lv. ${MAX_POKEMON_LEVEL}).`,
-      },
-      {
-        id: 'train_mid',
-        name: 'Latihan Menengah',
-        exp: 2400,
-        cost: 250,
-        location: 'Poke Training Center · Area 3A',
-        note: 'Efisiensi biaya lebih baik (150 Koin lebih hemat per batch) untuk persiapan area dataran tinggi.',
-      },
-      {
-        id: 'train_hard',
-        name: 'Latihan Intensif',
-        exp: 7500,
-        cost: 700,
-        location: 'Poke Training Center · Area 3A',
-        note: `Paket terbaik untuk mencapai Lv. 70–${MAX_POKEMON_LEVEL} menghadapi Bos Trio Sinnoh di Area 3B dan Markas Tim Rocket.`,
-      },
-    ],
-    []
-  );
+    ];
+  }, []);
 
   const economyServices = useMemo(
     () => [
@@ -177,7 +159,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         id: 'svc_heal',
         name: 'Pemulihan Tim Gratis',
         spec: 'HP Tim Pulih 100% · Biaya 0 Koin',
-        location: 'Rumah Player (Area 00) & Poke Center & Mart (Area 1B)',
+        location: 'Rumah Player (Area 00) & Poke Center & Mart (Area 1B & Area 2D)',
       },
       {
         id: 'svc_worker',
@@ -193,9 +175,15 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       },
       {
         id: 'svc_ad',
-        name: 'Tayangan Iklan Animasi Pokémon (30 Detik)',
-        spec: `+${AD_REWARD_COINS.toLocaleString('id-ID')} Koin per ${AD_DURATION_SEC} detik tayangan`,
+        name: `Tayangan Iklan Animasi Pokémon (${AD_DURATION_SEC} Detik)`,
+        spec: `Bonus awal +${INITIAL_AD_REWARD_COINS.toLocaleString('id-ID')} Koin · Selanjutnya +${AD_REWARD_COINS.toLocaleString('id-ID')} Koin per ${AD_DURATION_SEC} detik`,
         location: 'HUD Pojok Kanan Bawah (di atas Zoom) & Rumah Player',
+      },
+      {
+        id: 'svc_training_center',
+        name: 'Menu Lengkap Poke Training Center',
+        spec: '3 Menu: Training EXP · Tim & Kotak (tukar & atur utama) · Daftar Jurus & STAB',
+        location: 'Poke Training Center (Area 2B & Area 3A)',
       },
     ],
     []
@@ -211,13 +199,13 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
   const filteredTraining = useMemo(() => {
     if (category !== 'ALL' && category !== 'FEATURES') return [];
-    if (!normalizedQuery) return trainingPackages;
-    return trainingPackages.filter((it) =>
-      `${it.name} ${it.location} ${it.note} ${it.exp} ${it.cost} exp koin`
+    if (!normalizedQuery) return TRAINING_PACKAGES;
+    return TRAINING_PACKAGES.filter((it) =>
+      `${it.name} area 2b area 3a poke training center ${it.note} ${it.exp} ${it.cost} exp koin`
         .toLowerCase()
         .includes(normalizedQuery)
     );
-  }, [category, trainingPackages, normalizedQuery]);
+  }, [category, normalizedQuery]);
 
   const filteredServices = useMemo(() => {
     if (category !== 'ALL' && category !== 'FEATURES') return [];
@@ -238,7 +226,6 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
   return (
     <div className="space-y-4">
-      {/* Bilah Pencarian & Filter Kategori */}
       <div className="space-y-2.5 p-3 rounded-xl bg-[#EFE6D2]/85 border border-[#D9CCB4]">
         <div className="relative">
           <Search className="w-4 h-4 text-[#7A6652] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -256,7 +243,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
             {[
               { id: 'ALL' as const, label: 'Semua' },
               { id: 'POKEMON' as const, label: `Pokémon (${totalPokemonEntries})` },
-              { id: 'BALLS' as const, label: 'Poké Ball (3)' },
+              { id: 'BALLS' as const, label: `Poké Ball (${Object.keys(POKE_BALLS).length})` },
               { id: 'BERRIES' as const, label: `Berry (${BERRIES.length})` },
               { id: 'FEATURES' as const, label: 'Improve & Training' },
             ].map((tab) => (
@@ -310,9 +297,9 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
             <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4]">
               {[
                 { id: 'ALL' as const, label: `Semua (${BERRIES.length})` },
-                { id: 'alam' as const, label: 'Alam (5)' },
-                { id: 'musiman' as const, label: 'Musiman (8)' },
-                { id: 'spesial' as const, label: 'Berry Max (4)' },
+                { id: 'alam' as const, label: `Alam (${berryCounts.alam})` },
+                { id: 'musiman' as const, label: `Musiman (${berryCounts.musiman})` },
+                { id: 'spesial' as const, label: `Berry Max (${berryCounts.spesial})` },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -337,132 +324,43 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
       {!hasAnyResult && (
         <div className="p-6 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] text-center text-xs sm:text-sm text-[#7A6652]">
-          Tidak ada data atau item yang cocok dengan pencarian "{query}".
+          Tidak ada data atau item yang cocok dengan pencarian &ldquo;{query}&rdquo;.
         </div>
       )}
 
-      {/* SEKSI 01: ENSIKLOPEDIA POKÉMON BERDASARKAN KATEGORI & LEVEL MAKSIMAL */}
+      {/* SEKSI 01: ENSIKLOPEDIA POKÉMON */}
       {filteredPokemonSections.length > 0 && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#4A3728]">
-              01. Ensiklopedia Pokémon ({filteredPokemonCount} Entri Aktif · 5 Kategori)
+              01. Ensiklopedia Pokémon ({pokemonTierFilter === 'ALL' ? `${totalPokemonEntries} Spesies Unik · ${totalSpeciesCategories} Kategori` : `${filteredPokemonCount} Entri`})
             </h3>
             <span className="text-xs text-[#7A6652] tabular-nums">
               Maks. Normal &amp; Kuat Lv.{MAX_POKEMON_LEVEL} · Mega &amp; Fusion Lv.{MAX_MEGA_FUSION_LEVEL} · Hyper Lv.{MAX_HYPER_LEVEL}
             </span>
           </div>
 
-          <div className="space-y-4">
-            {filteredPokemonSections.map((sec) => (
-              <div key={sec.id} className="space-y-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1 border-b border-[#D9CCB4]">
-                  <h4 className="font-display text-xs sm:text-sm font-bold text-[#4A3728]">
-                    {sec.title}
-                  </h4>
-                  <span className="text-xs text-[#7A6652] tabular-nums">
-                    {sec.note} · {sec.items.length} entri
-                  </span>
-                </div>
-
-                {sec.id === 'HYPER' ? (
-                  <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] text-center space-y-1">
-                    <div className="text-xs sm:text-sm font-bold text-[#4A3728]">
-                      Daftar Pokémon Hyper Masih Kosong (Maks. Lv. {MAX_HYPER_LEVEL})
-                    </div>
-                    <p className="text-xs text-[#7A6652]">
-                      Mode Hyper (puncak Lv. {MAX_HYPER_LEVEL}) diaktifkan saat pertarungan memakai 1× Cyanmax Berry setelah Mega atau Fusion (Lv. {MAX_MEGA_FUSION_LEVEL}) aktif.
-                    </p>
-                  </div>
-                ) : sec.items.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] text-center text-xs text-[#7A6652]">
-                    Tidak ada Pokémon pada kategori ini yang cocok dengan pencarian.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {sec.items.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="p-3.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-2.5 flex flex-col justify-between"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <img
-                                src={entry.spritePath}
-                                alt={entry.title}
-                                referrerPolicy="no-referrer"
-                                className="w-10 h-10 object-contain shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="font-display text-sm font-bold text-[#4A3728] truncate">
-                                  {entry.title}
-                                </div>
-                                <div className="text-xs text-[#7A6652]">
-                                  {entry.types.join(' / ')} · {entry.subtitle}
-                                </div>
-                              </div>
-                            </div>
-                            <span
-                              className={`text-xs font-bold shrink-0 ${
-                                entry.statusActive ? 'text-[#2F855A]' : 'text-[#7A6652]'
-                              }`}
-                            >
-                              {entry.statusLabel}
-                            </span>
-                          </div>
-
-                          <p className="text-xs text-[#4A3728]/90">{entry.description}</p>
-                        </div>
-
-                        <div className="space-y-1.5 pt-2 border-t border-[#D9CCB4]/70 text-xs text-[#4A3728] tabular-nums">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[#7A6652]">{entry.locationOrRule}</span>
-                            <span className="font-bold text-[#D94E41]">
-                              Total Lv.{entry.maxLevel}: {entry.totalStats}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#7A6652]">
-                            <span>
-                              HP <strong className="text-[#2F855A]">{entry.hp}</strong> · ATK{' '}
-                              <strong className="text-[#4A3728]">{entry.atk}</strong> · DEF{' '}
-                              <strong className="text-[#4A3728]">{entry.def}</strong> · SPD{' '}
-                              <strong className="text-[#4A3728]">{entry.spd}</strong>
-                            </span>
-                          </div>
-
-                          <div className="pt-1 border-t border-[#D9CCB4]/50">
-                            <span className="text-[#7A6652]">Jurus:</span>{' '}
-                            {entry.moves.map((m) => `${m.name} (${m.type} Pw.${m.power})`).join(' · ')}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+          <EncyclopediaSectionList sections={filteredPokemonSections} query={query} />
         </section>
       )}
 
-      {/* SEKSI 02: POKE BALL & PELUANG TANGKAP */}
+      {/* SEKSI 02: POKÉ BALL & PELUANG TANGKAP (SOLO & CO-OP) */}
       {filteredBalls.length > 0 && (
         <section className="space-y-2.5">
-           <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#4A3728]">
               02. Poké Ball &amp; Spesifikasi Peluang Tangkap
             </h3>
-            <span className="text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
-              Poké Ball (≤10%) · Ultra Ball (≤25%) · Master Ball (≤50%) = 100% Tangkap
+            <span className="text-xs text-[#7A6652] tabular-nums">
+              Solo: ≤25% / ≤45% / ≤99% HP · Co-op: ≤10% / ≤25% / ≤50% HP
             </span>
           </div>
 
           <div className="space-y-2.5">
             {filteredBalls.map((ball) => {
               const owned = gameState.bag.balls[ball.id] || 0;
-              const thresholdPct = Math.round(ball.catchThreshold * 100);
+              const soloPct = Math.round(ball.catchThreshold * 100);
+              const coopPct = Math.round((BALL_CATCH_INFO[ball.id]?.catchThreshold ?? 0.1) * 100);
 
               return (
                 <div
@@ -471,9 +369,11 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <span
-                        className="w-4 h-4 rounded-full border-2 border-[#4A3728] shrink-0"
-                        style={{ backgroundColor: ball.color }}
+                      <img
+                        src={ball.spritePath}
+                        alt={ball.name}
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 object-contain shrink-0"
                       />
                       <span className="font-display text-sm font-bold text-[#4A3728]">
                         {ball.name}
@@ -492,19 +392,19 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 pt-1.5 border-t border-[#D9CCB4]/70 text-xs tabular-nums">
                     <div className="text-[#4A3728]">
-                      <span className="text-[#7A6652]">Syarat 100% Tangkap:</span>{' '}
-                      <span className="font-bold text-[#2F855A]">HP Musuh ≤ {thresholdPct}%</span>
+                      <span className="text-[#7A6652]">100% Tangkap (Solo):</span>{' '}
+                      <span className="font-bold text-[#2F855A]">HP Musuh ≤ {soloPct}%</span>
                     </div>
                     <div className="text-[#4A3728]">
-                      <span className="text-[#7A6652]">Lokasi:</span> Poke Center & Mart (Area 1B)
+                      <span className="text-[#7A6652]">100% Tangkap (Co-op):</span>{' '}
+                      <span className="font-bold text-[#0891B2]">HP Musuh ≤ {coopPct}%</span>
                     </div>
                     <div className="text-[#4A3728]">
                       <span className="text-[#7A6652]">Pengali Bola:</span>{' '}
                       <span className="font-bold text-[#D94E41]">{ball.multiplier.toFixed(1)}×</span>
                     </div>
                     <div className="text-[#4A3728]">
-                      <span className="text-[#7A6652]">Aturan Tangkap:</span>{' '}
-                      <span className="font-semibold text-[#2F855A]">100% saat HP ≤ {thresholdPct}%</span>
+                      <span className="text-[#7A6652]">Lokasi Toko:</span> Poke Center &amp; Mart (Area 1B &amp; Area 2D)
                     </div>
                   </div>
                 </div>
@@ -514,14 +414,14 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         </section>
       )}
 
-      {/* SEKSI 03: 17 BIBIT & BERRY */}
+      {/* SEKSI 03: DAFTAR BERRY */}
       {filteredBerries.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#4A3728]">
-              03. Daftar {BERRIES.length} Bibit &amp; Buah Berry (Kebun, Penyembuh &amp; Hyper)
+              03. Daftar {BERRIES.length} Bibit &amp; Buah Berry ({berryCounts.alam} Alam, {berryCounts.musiman} Musiman, {berryCounts.spesial} Berry Max)
             </h3>
-            <span className="text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
+            <span className="text-xs text-[#7A6652] tabular-nums">
               Panen kebun = 2× buah ke Rumah · Siram = 2.0× · Berry Max = 5 hari semua musim
             </span>
           </div>
@@ -578,14 +478,14 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                       </div>
                       <span
                         className={`text-xs font-bold tabular-nums shrink-0 ${
-                          b.id === 'cyanmax'
+                          b.id === HYPER_BERRY_ID
                             ? 'text-[#0891B2]'
                             : b.summonOnly || b.healAmount <= 0
                             ? 'text-[#D94E41]'
                             : 'text-[#2F855A]'
                         }`}
                       >
-                        {b.id === 'cyanmax'
+                        {b.id === HYPER_BERRY_ID
                           ? 'Syarat Hyper'
                           : b.summonOnly || b.healAmount <= 0
                           ? 'Berry Max'
@@ -593,21 +493,21 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                       </span>
                     </div>
 
-                    <div className="text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
+                    <div className="text-xs text-[#7A6652] tabular-nums">
                       {seasonLabel} · Milik: {ownedSeed} Bibit / {ownedBerryBag + ownedBerryHome} Buah
                     </div>
 
                     <p className="text-xs text-[#4A3728]/90">{b.description}</p>
                   </div>
 
-                  <div className="space-y-1 pt-2 border-t border-[#D9CCB4]/70 text-[16.5px] leading-snug text-[#4A3728] tabular-nums">
+                  <div className="space-y-1 pt-2 border-t border-[#D9CCB4]/70 text-xs text-[#4A3728] tabular-nums">
                     <div>
                       <span className="text-[#7A6652]">Bibit (Poke Market 1A):</span> Beli{' '}
                       <span className="font-semibold text-[#B45309]">{b.seedPrice}</span> · Jual{' '}
                       <span className="font-semibold">{seedSell}</span> Koin
                     </div>
                     <div>
-                      <span className="text-[#7A6652]">Buah (Poke Center 1B):</span>{' '}
+                      <span className="text-[#7A6652]">Buah (Poke Center 1B &amp; 2D):</span>{' '}
                       {b.berryBuyPrice > 0 && !b.summonOnly ? (
                         <>
                           Beli <span className="font-semibold text-[#B45309]">{b.berryBuyPrice}</span>{' '}
@@ -674,7 +574,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                 <h3 className="font-display text-sm font-bold text-[#4A3728]">
                   04. Fitur Battle Improve (Maks. 1× per Battle)
                 </h3>
-                <span className="text-[16.5px] leading-snug text-[#7A6652]">
+                <span className="text-xs text-[#7A6652]">
                   Tersedia di sebelah kanan menu Jurus saat bertarung
                 </span>
               </div>
@@ -685,9 +585,9 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                     className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-1"
                   >
                     <div className="font-display text-sm font-bold text-[#4A3728]">{imp.name}</div>
-                    <div className="text-[16.5px] leading-snug font-semibold text-[#D97706]">{imp.cost}</div>
+                    <div className="text-xs font-semibold text-[#D97706]">{imp.cost}</div>
                     <p className="text-xs text-[#7A6652]">{imp.summary}</p>
-                    <div className="text-[16.5px] leading-snug text-[#4A3728]/80 pt-1 border-t border-[#D9CCB4]/60">
+                    <div className="text-xs text-[#4A3728]/80 pt-1 border-t border-[#D9CCB4]/60">
                       {imp.location}
                     </div>
                   </div>
@@ -700,10 +600,10 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
             <div className="space-y-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="font-display text-sm font-bold text-[#4A3728]">
-                  05. Paket Latihan EXP (Poke Training Center · Area 3A)
+                  05. Paket Latihan EXP (Poke Training Center · Area 2B &amp; Area 3A)
                 </h3>
-                <span className="text-[16.5px] leading-snug text-[#7A6652]">
-                  Meningkatkan EXP & Level secara instan
+                <span className="text-xs text-[#7A6652]">
+                  Menu: Training EXP · Tim &amp; Kotak · Daftar Jurus
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -737,7 +637,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                   >
                     <div className="font-display text-sm font-bold text-[#4A3728]">{svc.name}</div>
                     <div className="text-xs font-semibold text-[#2F855A]">{svc.spec}</div>
-                    <div className="text-[16.5px] leading-snug text-[#7A6652]">{svc.location}</div>
+                    <div className="text-xs text-[#7A6652]">{svc.location}</div>
                   </div>
                 ))}
               </div>

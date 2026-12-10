@@ -3859,9 +3859,6 @@ function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number
 
 function renderArea3CoastalTerrainAndRoads(ctx: CanvasRenderingContext2D): void {
   const sandTile = getTilesetSprite('beach_sand_tile');
-  const shoreCurve = getTilesetSprite('beach_shore_curve');
-  const deepOceanTile = getTilesetSprite('ocean_deep_tile');
-  const oceanSurfTop = getTilesetSprite('ocean_surf_top_strip');
   const harborBayBasin = getTilesetSprite('harbor_bay_basin');
   const boardwalkClean = getTilesetSprite('harbor_boardwalk_clean');
   const pierStairs = getTilesetSprite('harbor_pier_stairs');

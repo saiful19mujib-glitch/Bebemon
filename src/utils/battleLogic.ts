@@ -152,7 +152,7 @@ export function grantPokemonExp(
     };
   }
 
-  let exp = pokemon.exp + gainedExp;
+  let exp = Math.max(0, Math.round((pokemon.exp + gainedExp) / 10) * 10);
   let nextExp = nextExpForLevel(level);
   let maxHp = pokemon.maxHp;
   let hp = pokemon.hp;

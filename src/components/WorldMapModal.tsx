@@ -262,7 +262,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   if (selectedAreaId === 'area_4c') {
     extraFacilities.push({
       name: 'Stadion Markas Tim Rocket',
-      subtitle: 'Arena bos legenda lv. 70–80',
+      subtitle: 'Arena pertempuran strategis lv. 60–70',
     });
   }
   if (selectedAreaId === 'area_4d') {

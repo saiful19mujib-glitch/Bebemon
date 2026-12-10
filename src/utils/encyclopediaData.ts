@@ -1,8 +1,10 @@
 import { jsPDF } from 'jspdf';
 import {
   AREAS,
+  BERRY_MAP,
   FUSION_FORM_LIST,
   FUSION_MIN_LEVEL,
+  HYPER_BERRY_ID,
   MAX_HYPER_LEVEL,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
@@ -11,10 +13,10 @@ import {
   REGULAR_POKEMON_LIST,
   computeRealPokemonStats,
 } from '../data/gameData';
-import { MoveDef, PokemonSpecies, PokemonType } from '../types/game';
+import { AreaDef, MoveDef, PokemonSpecies, PokemonType } from '../types/game';
 
 export type EncyclopediaTier = 'ALL' | 'NORMAL' | 'STRONG' | 'MEGA' | 'FUSION' | 'HYPER' | 'AREA_LEVEL';
-export type EncyclopediaSubMenuId = Exclude<EncyclopediaTier, 'ALL'>;
+type EncyclopediaSubMenuId = Exclude<EncyclopediaTier, 'ALL'>;
 
 export interface EncyclopediaEntry {
   id: string;
@@ -56,6 +58,8 @@ const spriteDataUrlCache = new Map<string, string | null>();
 export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
   sections: EncyclopediaSection[];
   totalPokemonEntries: number;
+  totalSpeciesCategories: number;
+  areaLevelCount: number;
 } {
   const caughtSet = new Set(caughtSpeciesIds);
 
@@ -150,9 +154,9 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     .map((def) => {
       const parentSp = POKEMON_SPECIES[def.baseSpeciesId];
       const overrideSp = def.overrideSpeciesId ? POKEMON_SPECIES[def.overrideSpeciesId] : undefined;
-      const statsSourceId = def.overrideSpeciesId || def.baseSpeciesId;
-      const maxStats = computeRealPokemonStats(statsSourceId, MEGA_FUSION_MAX_LEVEL);
-      const megaBoost = def.overrideSpeciesId ? 1.25 : 1.5;
+      const parentArea = AREAS[parentSp.habitatArea];
+      const maxStats = computeRealPokemonStats(def.baseSpeciesId, MEGA_FUSION_MAX_LEVEL);
+      const megaBoost = 1.5;
       const hp = maxStats.maxHp;
       const atk = Math.round(maxStats.atk * megaBoost);
       const defStat = Math.round(maxStats.def * megaBoost);
@@ -172,7 +176,7 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
         def: defStat,
         spd,
         totalStats: hp + atk + defStat + spd,
-        locationOrRule: `Syarat: ${parentSp.name} minimal Lv.${MEGA_MIN_LEVEL} (+5 Lv di Battle)`,
+        locationOrRule: `Syarat: ${parentSp.name} (${parentArea ? `Area ${parentArea.code}` : 'Alam'}) min. Lv.${MEGA_MIN_LEVEL} (+5 Lv & 1.5× ATK/DEF)`,
         statusLabel: parentCaught ? 'Induk Dimiliki' : 'Induk Belum Dimiliki',
         statusActive: parentCaught,
         moves: overrideSp ? overrideSp.moves : parentSp.moves,
@@ -260,22 +264,30 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     {
       id: 'AREA_LEVEL',
       shortLabel: 'Level di area',
-      title: 'Level di area',
-      note: `Daftar Pokémon liar berdasarkan level yang tersebar di area (1 data per spesies)`,
+      title: 'Peta Level di Area',
+      note: 'Tampilan daftar 55 Pokémon liar berdasarkan level area (tidak menggandakan total unik)',
       fileSlug: 'level-di-area',
       items: (() => {
-        const speciesMap = new Map<string, { area: any; spawn: { speciesId: string; level: number } }>();
-        for (const area of (Object.values(AREAS) as any[]).filter((a) => a && typeof a === 'object' && 'spawns' in a)) {
-          if (!area.spawns) continue;
+        const uniqueAreas: AreaDef[] = [];
+        const seenAreaIds = new Set<string>();
+        for (const area of Object.values(AREAS)) {
+          if (area && typeof area === 'object' && 'id' in area && !seenAreaIds.has(area.id)) {
+            seenAreaIds.add(area.id);
+            uniqueAreas.push(area);
+          }
+        }
+        const speciesMap = new Map<string, { area: AreaDef; spawn: { speciesId: string; level: number } }>();
+        for (const area of uniqueAreas) {
           for (const spawn of area.spawns) {
-            if (!speciesMap.has(spawn.speciesId) || (speciesMap.get(spawn.speciesId)!.spawn.level < spawn.level)) {
+            const existing = speciesMap.get(spawn.speciesId);
+            if (!existing || existing.spawn.level < spawn.level) {
               speciesMap.set(spawn.speciesId, { area, spawn });
             }
           }
         }
         const areaLevelEntries: EncyclopediaEntry[] = [];
-        for (const [speciesId, data] of speciesMap.entries()) {
-          const sp = POKEMON_SPECIES[speciesId];
+        for (const data of speciesMap.values()) {
+          const sp = POKEMON_SPECIES[data.spawn.speciesId];
           if (!sp) continue;
           const { area, spawn } = data;
           const stats = computeRealPokemonStats(sp.id, spawn.level);
@@ -302,23 +314,22 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
         }
         return areaLevelEntries.sort((a, b) => a.maxLevel - b.maxLevel || a.title.localeCompare(b.title));
       })(),
-      totalCount: (() => {
-        const uniqueSet = new Set<string>();
-        for (const area of (Object.values(AREAS) as any[]).filter((a) => a && typeof a === 'object' && 'spawns' in a)) {
-          if (area.spawns) {
-            for (const s of area.spawns) {
-              if (POKEMON_SPECIES[s.speciesId]) uniqueSet.add(s.speciesId);
-            }
-          }
-        }
-        return uniqueSet.size;
-      })(),
+      totalCount: REGULAR_POKEMON_LIST.length,
     },
   ];
 
-  const totalPokemonEntries = sections.reduce((sum, sec) => sum + sec.totalCount, 0);
+  // Hitung unik 65 spesies (55 Reguler [Normal+Kuat] + 5 Mega + 5 Fusion + Hyper), tanpa menggandakan AREA_LEVEL
+  const totalPokemonEntries =
+    normalList.length +
+    strongList.length +
+    megaList.length +
+    fusionList.length +
+    HYPER_POKEMON_ENTRIES.length;
+  const totalSpeciesCategories = 5;
+  const areaLevelSection = sections.find((sec) => sec.id === 'AREA_LEVEL');
+  const areaLevelCount = areaLevelSection ? areaLevelSection.items.length : 0;
 
-  return { sections, totalPokemonEntries };
+  return { sections, totalPokemonEntries, totalSpeciesCategories, areaLevelCount };
 }
 
 export const TIER_PDF_LABELS: Record<EncyclopediaTier, { title: string; fileSlug: string }> = {
@@ -391,10 +402,13 @@ export async function exportEncyclopediaSubMenuPdf(params: {
   caughtSpeciesIds: string[];
 }): Promise<string> {
   const { tier, playerName, caughtSpeciesIds } = params;
-  const { sections } = buildEncyclopediaCatalog(caughtSpeciesIds);
+  const { sections, totalPokemonEntries } = buildEncyclopediaCatalog(caughtSpeciesIds);
   const targetSections =
-    tier === 'ALL' ? sections : sections.filter((section) => section.id === tier);
+    tier === 'ALL'
+      ? sections.filter((section) => section.id !== 'AREA_LEVEL')
+      : sections.filter((section) => section.id === tier);
   const meta = TIER_PDF_LABELS[tier];
+  const hyperBerryName = BERRY_MAP[HYPER_BERRY_ID]?.name || 'Cyanmax Berry';
 
   // Preload seluruh gambar sprite untuk kategori yang akan diekspor
   const uniquePaths = Array.from(
@@ -429,10 +443,13 @@ export async function exportEncyclopediaSubMenuPdf(params: {
     month: 'long',
     year: 'numeric',
   });
-  const totalExported = targetSections.reduce((sum, s) => sum + s.items.length, 0);
+  const countSummary =
+    tier === 'ALL'
+      ? `${totalPokemonEntries} Spesies Unik`
+      : `${targetSections.reduce((sum, s) => sum + s.items.length, 0)} Entri`;
   doc.text(
     sanitizePdfText(
-      `Pelatih: ${playerName} | Koleksi: ${caughtSpeciesIds.length}/${REGULAR_POKEMON_LIST.length} Spesies | ${totalExported} Entri | ${dateStr}`
+      `Pelatih: ${playerName} | Koleksi: ${caughtSpeciesIds.length}/${REGULAR_POKEMON_LIST.length} Spesies | ${countSummary} | ${dateStr}`
     ),
     margin + 5,
     margin + 16.5
@@ -477,7 +494,7 @@ export async function exportEncyclopediaSubMenuPdf(params: {
       doc.setTextColor(122, 102, 82);
       const emptyNote =
         section.id === 'HYPER'
-          ? `Belum ada spesies Pokemon Hyper terdaftar. Mode Hyper (Maks. Lv.${HYPER_MAX_LEVEL}) aktif via 1x Cyanmax Berry setelah Mega/Fusion.`
+          ? `Belum ada spesies Pokemon Hyper terdaftar. Mode Hyper (Maks. Lv.${HYPER_MAX_LEVEL}) aktif via 1x ${hyperBerryName} setelah Mega/Fusion (Lv.${MEGA_FUSION_MAX_LEVEL}).`
           : 'Belum ada spesies Pokemon pada kategori ini saat ini (0 entri).';
       doc.text(sanitizePdfText(emptyNote), margin + 4, y + 8.5);
       y += 18;

@@ -845,9 +845,9 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                 />
               ) : subTab === 'BALLS' ? (
                 <div className="space-y-2">
-                  {(Boolean(selectedEnemy?.uncatchable) || battle.areaId === 'area_4c') && (
+                  {Boolean(selectedEnemy?.uncatchable) && (
                     <div className="p-2.5 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-xs font-semibold text-[#991B1B]">
-                      Pokémon penjaga Markas Tim Rocket (Area 4C) tidak dapat ditangkap!
+                      Pokémon spesial ini tidak dapat ditangkap!
                     </div>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -855,8 +855,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                       const ball = POKE_BALLS[ballId];
                       const count = battle.self.balls[ballId] || 0;
                       const targetActive = selectedEnemy && selectedEnemy.status === 'ACTIVE';
-                      const targetUncatchable =
-                        Boolean(selectedEnemy?.uncatchable) || battle.areaId === 'area_4c';
+                      const targetUncatchable = Boolean(selectedEnemy?.uncatchable);
                       const hpRatio = targetActive
                         ? selectedEnemy.hp / Math.max(1, selectedEnemy.maxHp)
                         : 1;
@@ -875,10 +874,18 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                           className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#2F855A] disabled:opacity-45 disabled:cursor-not-allowed text-left transition-colors cursor-pointer space-y-1"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-display text-sm font-bold text-[#4A3728]">
-                              {ball.name}
-                            </span>
-                            <span className="text-xs font-bold text-[#4A3728] tabular-nums">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <img
+                                src={ball.spritePath}
+                                alt={ball.name}
+                                referrerPolicy="no-referrer"
+                                className="w-5 h-5 object-contain shrink-0"
+                              />
+                              <span className="font-display text-sm font-bold text-[#4A3728] truncate">
+                                {ball.name}
+                              </span>
+                            </div>
+                            <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
                               ×{count}
                             </span>
                           </div>

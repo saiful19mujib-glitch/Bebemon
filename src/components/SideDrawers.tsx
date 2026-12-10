@@ -21,6 +21,7 @@ import {
   AREAS,
   BERRIES,
   BERRY_MAP,
+  MAX_POKEMON_LEVEL,
   POKE_BALLS,
   POKEMON_LIST,
   POKEMON_SPECIES,
@@ -409,7 +410,8 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                                 )}
                               </div>
                               <div className="text-xs text-[#7A6652] tabular-nums">
-                                Tipe: {sp.types.join(' / ')} · HP {poke.hp}/{poke.maxHp} · ATK{' '}
+                                Tipe: {sp.types.join(' / ')} · HP {poke.hp}/{poke.maxHp} · EXP{' '}
+                                {poke.level >= MAX_POKEMON_LEVEL ? 'Maks' : `${poke.exp}/${poke.nextExp}`} · ATK{' '}
                                 {poke.atk} · DEF {poke.def} · SPD {poke.spd}
                               </div>
                               <div className="text-[16.5px] leading-snug text-[#7A6652] mt-1">
@@ -471,7 +473,8 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                                 {sp.name} · Lv.{poke.level}
                               </div>
                               <div className="text-xs text-[#7A6652] tabular-nums">
-                                HP {poke.hp}/{poke.maxHp} · {sp.types.join(' / ')}
+                                HP {poke.hp}/{poke.maxHp} · {sp.types.join(' / ')} · EXP{' '}
+                                {poke.level >= MAX_POKEMON_LEVEL ? 'Maks' : `${poke.exp}/${poke.nextExp}`}
                               </div>
                             </div>
                           </div>
@@ -709,21 +712,27 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                   const qty = gameState.bag.balls[ballId] || 0;
                   const thresholdLabel =
                     ballId === 'master_ball'
-                      ? '100% pasti berhasil di segala HP'
-                      : ballId === 'ultra_ball'
-                        ? 'Pasti tangkap bila HP liar ≤ 50%'
-                        : 'Pasti tangkap bila HP liar ≤ 10%';
+                      ? '100% pasti berhasil (HP liar ≤ 99%)'
+                      : `Pasti tangkap bila HP liar ≤ ${Math.round(b.catchThreshold * 100)}%`;
                   return (
                     <div
                       key={ballId}
                       className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] flex flex-col justify-between gap-2.5"
                     >
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-display text-sm font-bold text-[#4A3728]">
-                            {b.name}
-                          </span>
-                          <span className="text-base font-bold text-[#D94E41] tabular-nums">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={b.spritePath}
+                              alt={b.name}
+                              referrerPolicy="no-referrer"
+                              className="w-8 h-8 object-contain shrink-0"
+                            />
+                            <span className="font-display text-sm font-bold text-[#4A3728] truncate">
+                              {b.name}
+                            </span>
+                          </div>
+                          <span className="text-base font-bold text-[#D94E41] tabular-nums shrink-0">
                             {qty}×
                           </span>
                         </div>

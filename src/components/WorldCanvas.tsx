@@ -39,12 +39,15 @@ import {
 import {
   NavPoint,
   PatrolRuntime,
+  WILD_MONSTER_HIT_RADIUS,
   clamp,
   computeAiSteering,
   findAreaGridPath,
   findNearestSafeWorldPoint,
   getCircleObstacles,
   getStaticCollisionRects,
+  isWildWanderPointSafe,
+  pickRandomWildTarget,
   resolvePlayerCollisions,
 } from '../utils/worldNavigation';
 import {
@@ -313,18 +316,38 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     let rafId = 0;
     let lastTs = performance.now();
 
-    const ensureAreaPatrols = (areaId: AreaId) => {
+    const ensureAreaPatrols = (areaId: AreaId, now: number) => {
       const sim = simRef.current;
       const area = AREAS[areaId];
+      const staticRects = getStaticCollisionRects(areaId);
       for (const sp of area.spawns) {
         if (!sim.patrols.has(sp.spawnId)) {
-          const start = sp.waypoints[0];
+          const fallbackStart = sp.waypoints[0] || { x: area.width * 0.5, y: area.height * 0.5 };
+          const safeStart = isWildWanderPointSafe(
+            fallbackStart.x,
+            fallbackStart.y,
+            areaId,
+            staticRects
+          )
+            ? fallbackStart
+            : pickRandomWildTarget(areaId, fallbackStart.x, fallbackStart.y, staticRects, sp.waypoints);
+          const firstTarget = pickRandomWildTarget(
+            areaId,
+            safeStart.x,
+            safeStart.y,
+            staticRects,
+            sp.waypoints
+          );
           sim.patrols.set(sp.spawnId, {
             spawn: sp,
-            x: start.x,
-            y: start.y,
-            wpIndex: 1 % sp.waypoints.length,
-            facingLeft: false,
+            x: safeStart.x,
+            y: safeStart.y,
+            targetX: firstTarget.x,
+            targetY: firstTarget.y,
+            pauseUntil: now + Math.random() * 900,
+            speedFactor: 0.72 + Math.random() * 0.70,
+            wanderPhase: Math.random() * Math.PI * 2,
+            wanderFreq: 1.5 + Math.random() * 1.5,
           });
         }
       }
@@ -357,7 +380,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           const area = AREAS[activeAreaId];
           const areaW = area?.width ?? WORLD_WIDTH;
           const areaH = area?.height ?? WORLD_HEIGHT;
-          ensureAreaPatrols(activeAreaId);
+          ensureAreaPatrols(activeAreaId, now);
 
           if (sim.particleAreaId !== activeAreaId) {
             sim.particleAreaId = activeAreaId;
@@ -383,24 +406,69 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             if (p.x < -20) p.x = areaW + 15;
           }
 
-          // Update patroli Pokémon liar di area aktif
+          // Update gerak acak & dinamis monster liar di area aktif
           const patrolSpeedMult = currentMode === 'EXPLORING' ? (gs.speedMultiplier || 1) : 1;
+          const wanderStaticRects = getStaticCollisionRects(activeAreaId);
           for (const sp of area.spawns) {
             const patrol = sim.patrols.get(sp.spawnId);
             if (!patrol) continue;
-            const targetWp = sp.waypoints[patrol.wpIndex];
-            const dx = targetWp.x - patrol.x;
-            const dy = targetWp.y - patrol.y;
+
+            if (now < patrol.pauseUntil) {
+              continue;
+            }
+
+            const dx = patrol.targetX - patrol.x;
+            const dy = patrol.targetY - patrol.y;
             const dist = Math.hypot(dx, dy);
-            if (dist < 6) {
-              patrol.wpIndex = (patrol.wpIndex + 1) % sp.waypoints.length;
+
+            if (dist < 14) {
+              const nextTarget = pickRandomWildTarget(
+                activeAreaId,
+                patrol.x,
+                patrol.y,
+                wanderStaticRects,
+                sp.waypoints
+              );
+              patrol.targetX = nextTarget.x;
+              patrol.targetY = nextTarget.y;
+              patrol.speedFactor = 0.65 + Math.random() * 0.80;
+              patrol.wanderFreq = 1.5 + Math.random() * 1.6;
+              const rawPauseMs = 450 + Math.random() * 1400;
+              patrol.pauseUntil = now + rawPauseMs / Math.max(0.5, patrolSpeedMult);
+              continue;
+            }
+
+            patrol.wanderPhase += dt * patrol.wanderFreq * Math.min(patrolSpeedMult, 2);
+            const dirX = dx / dist;
+            const dirY = dy / dist;
+            const perpX = -dirY;
+            const perpY = dirX;
+            const lateralWeight = Math.min(0.42, dist / 240) * Math.sin(patrol.wanderPhase) * 0.45;
+            const steerX = dirX + perpX * lateralWeight;
+            const steerY = dirY + perpY * lateralWeight;
+            const steerLen = Math.hypot(steerX, steerY) || 1;
+
+            const baseSpeed = Math.max(38, sp.patrolSpeed);
+            const stepDist = baseSpeed * patrol.speedFactor * patrolSpeedMult * dt;
+            const nextX = patrol.x + (steerX / steerLen) * Math.min(stepDist, dist);
+            const nextY = patrol.y + (steerY / steerLen) * Math.min(stepDist, dist);
+
+            if (isWildWanderPointSafe(nextX, nextY, activeAreaId, wanderStaticRects)) {
+              patrol.x = nextX;
+              patrol.y = nextY;
             } else {
-              const stepDist = sp.patrolSpeed * patrolSpeedMult * dt;
-              const nx = (dx / dist) * Math.min(stepDist, dist);
-              const ny = (dy / dist) * Math.min(stepDist, dist);
-              patrol.x += nx;
-              patrol.y += ny;
-              if (Math.abs(dx) > 1) patrol.facingLeft = dx < 0;
+              const bounceTarget = pickRandomWildTarget(
+                activeAreaId,
+                patrol.x,
+                patrol.y,
+                wanderStaticRects,
+                sp.waypoints
+              );
+              patrol.targetX = bounceTarget.x;
+              patrol.targetY = bounceTarget.y;
+              patrol.speedFactor = 0.70 + Math.random() * 0.75;
+              patrol.pauseUntil =
+                now + (220 + Math.random() * 480) / Math.max(0.5, patrolSpeedMult);
             }
           }
 
@@ -964,14 +1032,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 }
               }
 
-              // Cek Tabrakan dengan Pokémon Liar -> Masuk Battle! (Dihindari saat Play Otomatis aktif)
+              // Cek Tabrakan dengan Monster Liar -> Masuk Battle! (Dihindari saat Play Otomatis aktif)
               if (!gs.autoPlay && now > sim.encounterCooldownUntil && sim.areaId === activeAreaId) {
                 for (const sp of area.spawns) {
                   const patrol = sim.patrols.get(sp.spawnId);
                   if (!patrol) continue;
-                  const species = POKEMON_SPECIES[sp.speciesId];
-                  const hitRadius = Math.min(72, Math.max(28, species.spriteSize * 0.30));
-                  if (Math.hypot(sim.px - patrol.x, sim.py - patrol.y) <= hitRadius) {
+                  if (Math.hypot(sim.px - patrol.x, sim.py - patrol.y) <= WILD_MONSTER_HIT_RADIUS) {
                     sim.encounterCooldownUntil = now + 3200;
                     sim.keys.clear();
                     sim.targetX = null;
@@ -1221,7 +1287,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               ) {
                 renderQueue.push({
                   sortY: b.y + b.height - 12,
-                  draw: () => drawBuilding(ctx, b, now, isEveningOrNight(gs.minuteOfDay)),
+                  draw: () => drawBuilding(ctx, b, isEveningOrNight(gs.minuteOfDay)),
                 });
               }
             }
@@ -1274,7 +1340,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               }
             }
 
-            // Pokémon Liar berpatroli
+            // Monster Liar berkelana acak (disembunyikan, hanya tampil teks MONSTER !)
             for (const sp of area.spawns) {
               const patrol = sim.patrols.get(sp.spawnId);
               if (!patrol) continue;
@@ -1286,10 +1352,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               ) {
                 continue;
               }
-              const species = POKEMON_SPECIES[sp.speciesId];
               renderQueue.push({
-                sortY: patrol.y + (species?.spriteSize ?? 64) * 0.30,
-                draw: () => drawWildPokemon(ctx, sp, patrol, now),
+                sortY: patrol.y + 8,
+                draw: () => drawWildPokemon(ctx, patrol, now),
               });
             }
 
@@ -2302,7 +2367,7 @@ function drawPortals(ctx: CanvasRenderingContext2D, portals: PortalDef[], now: n
     const pulse = Math.sin(now * 0.004) * 7;
     const portalRadius = Math.max(8, p.radius + pulse);
     const bounce = Math.sin(now * 0.006) * 5;
-    const { angle, symbol } = getDirectionArrowInfo(p.directionHint);
+    const { angle } = getDirectionArrowInfo(p.directionHint);
 
     ctx.save();
     // Pendaran cahaya portal (skala area 2×)
@@ -2348,50 +2413,9 @@ function drawPortals(ctx: CanvasRenderingContext2D, portals: PortalDef[], now: n
   }
 }
 
-function drawSignposts(
-  ctx: CanvasRenderingContext2D,
-  signposts: typeof AREAS['area_0']['signposts']
-) {
-  for (const s of signposts) {
-    ctx.save();
-    ctx.translate(s.x, s.y);
-    ctx.scale(1.35, 1.35);
-
-    // Bayangan
-    ctx.fillStyle = 'rgba(0,0,0,0.24)';
-    ctx.beginPath();
-    ctx.ellipse(0, 18, 16, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Tiang kayu
-    ctx.fillStyle = '#5C3A21';
-    ctx.fillRect(-4, -6, 8, 24);
-
-    // Papan kayu (1.5× huruf)
-    ctx.font = '700 16.5px "Plus Jakarta Sans", sans-serif';
-    const w1 = ctx.measureText(s.title).width;
-    ctx.font = '500 15px "DM Sans", sans-serif';
-    const w2 = ctx.measureText(s.subtitle).width;
-    const boxW = Math.max(w1, w2) + 28;
-
-    ctx.fillStyle = '#8B5A2B';
-    roundRect(ctx, -26, -42, 52, 36, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#4A2E14';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#F7F1E3';
-    roundRect(ctx, -23, -39, 46, 30, 4);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
 function drawBuilding(
   ctx: CanvasRenderingContext2D,
   b: BuildingPlacement,
-  now: number,
   nightGlow: boolean
 ) {
   ctx.save();
@@ -2433,57 +2457,26 @@ function drawBuilding(
 
 function drawWildPokemon(
   ctx: CanvasRenderingContext2D,
-  sp: WildSpawnDef,
   patrol: PatrolRuntime,
   now: number
 ) {
-  const species = POKEMON_SPECIES[sp.speciesId];
-  const size = Math.max(16, species.spriteSize);
-  const bob = Math.sin(now * 0.006 + patrol.x * 0.02) * 3.5;
+  const bob = Math.sin(now * 0.006 + patrol.wanderPhase) * 3.5;
+  const textY = patrol.y + bob;
 
   ctx.save();
-  // Aura bos Trio Sinnoh
-  if (species.isBoss) {
-    const aura = ctx.createRadialGradient(patrol.x, patrol.y, 10, patrol.x, patrol.y, size * 0.72);
-    aura.addColorStop(0, 'rgba(245, 158, 11, 0.38)');
-    aura.addColorStop(0.7, 'rgba(217, 78, 65, 0.22)');
-    aura.addColorStop(1, 'rgba(217, 78, 65, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(patrol.x, patrol.y, Math.max(12, size * 0.72), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Bayangan di tanah
-  ctx.fillStyle = 'rgba(0,0,0,0.26)';
-  ctx.beginPath();
-  ctx.ellipse(patrol.x, patrol.y + size * 0.36, Math.max(1, size * 0.32), Math.max(1, size * 0.12), 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const img = getCachedAsset(species.spritePath, true);
-  if (img) {
-    ctx.save();
-    ctx.translate(patrol.x, patrol.y + bob);
-    if (patrol.facingLeft) ctx.scale(-1, 1);
-    ctx.drawImage(img, -size / 2, -size / 2, size, size);
-    ctx.restore();
-  } else {
-    ctx.fillStyle = '#D94E41';
-    ctx.beginPath();
-    ctx.arc(patrol.x, patrol.y + bob, Math.max(1, size * 0.35), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Label Lv & Nama (1.5× huruf)
-  const label = `${species.isBoss ? 'BOS · ' : ''}Lv.${sp.level} ${species.name}`;
-  ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '800 17px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
-  const lw = ctx.measureText(label).width + 18;
-  ctx.fillStyle = species.isBoss ? 'rgba(127, 29, 29, 0.92)' : 'rgba(74, 55, 40, 0.86)';
-  roundRect(ctx, patrol.x - lw / 2, patrol.y + size * 0.42, lw, 25, 6);
-  ctx.fill();
-  ctx.fillStyle = '#FFFBEB';
-  ctx.fillText(label, patrol.x, patrol.y + size * 0.42 + 17.5);
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+
+  // Teks polos "MONSTER !" ber-outline tebal tanpa kotak latar maupun info nama/level
+  ctx.strokeStyle = '#2B1D12';
+  ctx.lineWidth = 5;
+  ctx.strokeText('MONSTER !', patrol.x, textY);
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.fillText('MONSTER !', patrol.x, textY);
   ctx.restore();
 }
 
