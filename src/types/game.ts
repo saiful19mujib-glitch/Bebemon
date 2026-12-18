@@ -203,6 +203,13 @@ export interface BuildingPlacement {
   spritePath: string;
 }
 
+export interface Area0Layout {
+  houseX: number;
+  houseY: number;
+  gardenX: number;
+  gardenY: number;
+}
+
 export interface WildSpawnDef {
   spawnId: string;
   speciesId: string;
@@ -248,6 +255,7 @@ export interface GameStateData {
   slotIndex: number | null;
   playerName: string;
   characterId?: TrainerCharacterId;
+  area0LayoutConfigured?: boolean;
   areaId: AreaId;
   playerX: number;
   playerY: number;
@@ -336,6 +344,7 @@ export type AppScreen =
   | 'CHARACTER'
   | 'LOAD_SELECT'
   | 'STARTER'
+  | 'LAYOUT_SETUP'
   | 'COIN_BONUS'
   | 'PLAYING'
   | 'TOURNAMENT'

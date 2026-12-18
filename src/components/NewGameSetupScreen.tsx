@@ -58,7 +58,7 @@ export const NewGameSetupScreen: React.FC<NewGameSetupScreenProps> = ({
       <div className="flex items-center justify-center my-auto pointer-events-auto">
         <div className="w-full max-w-3xl max-h-[86vh] overflow-y-auto parchment-scroll bg-[#F7F1E3]/96 border border-[#D9CCB4] rounded-2xl shadow-xl p-5 sm:p-7 space-y-5">
           <div className="border-b border-[#D9CCB4] pb-3">
-            <div className="text-xs text-[#7A6652]">Langkah 1 dari 4 · New Game</div>
+            <div className="text-xs text-[#7A6652]">Langkah 1 dari 5 · New Game</div>
             <h2 className="font-display text-2xl font-extrabold text-[#4A3728] mt-0.5">
               Nama Pelatih &amp; Slot Simpanan
             </h2>

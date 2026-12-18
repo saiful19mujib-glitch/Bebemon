@@ -103,6 +103,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    match /worldLayouts/{layoutId} {
+      allow get: if layoutId == 'area_0';
+      allow list: if false;
+      allow create, update: if layoutId == 'area_0'
+        && incoming().keys().hasAll(['houseX', 'houseY', 'gardenX', 'gardenY', 'updatedAt'])
+        && incoming().keys().hasOnly(['houseX', 'houseY', 'gardenX', 'gardenY', 'updatedAt'])
+        && incoming().houseX is number
+        && incoming().houseY is number
+        && incoming().gardenX is number
+        && incoming().gardenY is number
+        && incoming().houseX >= 24
+        && incoming().houseX <= 2208
+        && incoming().houseY >= 24
+        && incoming().houseY <= 1144
+        && incoming().gardenX >= 34
+        && incoming().gardenX <= 2112
+        && incoming().gardenY >= 34
+        && incoming().gardenY <= 1062
+        && incoming().houseX % 1 == 0
+        && incoming().houseY % 1 == 0
+        && incoming().gardenX % 1 == 0
+        && incoming().gardenY % 1 == 0
+        && incoming().updatedAt == request.time;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;

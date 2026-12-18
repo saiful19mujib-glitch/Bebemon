@@ -69,6 +69,11 @@ interface AreaNavGrid {
 const navGridCache = new Map<AreaId, AreaNavGrid>();
 const staticCollisionRectsCache = new Map<AreaId, RectBox[]>();
 
+export function invalidateNavigationCache(areaId: AreaId): void {
+  navGridCache.delete(areaId);
+  staticCollisionRectsCache.delete(areaId);
+}
+
 export function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }

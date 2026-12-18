@@ -63,7 +63,7 @@ export const StarterSelectScreen: React.FC<StarterSelectScreenProps> = ({
           {/* Header Menu Pilih Pokemon Awal */}
           <div className="border-b border-[#D9CCB4] pb-3">
             <div className="text-xs text-[#7A6652] tabular-nums">
-              Langkah 3 dari 4 · {playerName.trim()} ({TRAINER_CHARACTERS[selectedCharacter].name}) · Slot {selectedSlot} · Lv.{STARTER_LEVEL}
+              Langkah 3 dari 5 · {playerName.trim()} ({TRAINER_CHARACTERS[selectedCharacter].name}) · Slot {selectedSlot} · Lv.{STARTER_LEVEL}
             </div>
             <h2 className="font-display text-2xl font-extrabold text-[#4A3728] mt-0.5">
               Pilih Pokémon Awal

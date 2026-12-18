@@ -12,7 +12,6 @@ import {
   where,
 } from 'firebase/firestore';
 import {
-  GARDEN_PLOT_COUNT,
   REMOVED_BERRY_IDS,
   RENTED_GARDEN_PLOT_COUNT,
   normalizeImproveCardBag,
@@ -21,7 +20,11 @@ import {
 import { syncQuestState } from '../data/quests';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import { CloudSaveSummary, GameStateData, GardenPlot, TrainerProfile } from '../types/game';
-import { normalizeCharacterId, normalizeSpeedMultiplier } from '../utils/saveManager';
+import {
+  normalizeCharacterId,
+  normalizeGardenPlots,
+  normalizeSpeedMultiplier,
+} from '../utils/saveManager';
 
 function sanitizeCloudBerryStock(raw: Record<string, number> | undefined): Record<string, number> {
   const next: Record<string, number> = {};
@@ -35,14 +38,6 @@ function sanitizeCloudBerryStock(raw: Record<string, number> | undefined): Recor
 }
 
 function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
-  const plots = Array.isArray(parsed.gardenPlots) ? parsed.gardenPlots : [];
-  const normalizedPlots: GardenPlot[] = Array.from({ length: GARDEN_PLOT_COUNT }, (_, index) => {
-    const existing = plots[index];
-    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
-      ? { ...existing, index }
-      : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
-  });
-
   const rentedPlots = Array.isArray(parsed.rentedGardenPlots) ? parsed.rentedGardenPlots : [];
   const normalizedRentedPlots: GardenPlot[] = Array.from({ length: RENTED_GARDEN_PLOT_COUNT }, (_, index) => {
     const existing = rentedPlots[index];
@@ -50,6 +45,10 @@ function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
       ? { ...existing, index }
       : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
   });
+  const gardenMigration = normalizeGardenPlots(
+    parsed.gardenPlots,
+    sanitizeCloudBerryStock(parsed.homeInventory)
+  );
 
   return {
     ...parsed,
@@ -67,8 +66,8 @@ function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
       seeds: sanitizeCloudBerryStock(parsed.bag?.seeds),
       cards: normalizeImproveCardBag(parsed.bag?.cards),
     },
-    homeInventory: sanitizeCloudBerryStock(parsed.homeInventory),
-    gardenPlots: normalizedPlots,
+    homeInventory: gardenMigration.homeInventory,
+    gardenPlots: gardenMigration.plots,
     rentedGardenPlots: normalizedRentedPlots,
     rentedGardenExpiryDay: typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),

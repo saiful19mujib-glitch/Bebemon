@@ -29,7 +29,7 @@ interface InitialCoinBonusScreenProps {
 
 const AD_MESSAGES = [
   'Selamat datang di Dunia Pokemon! Jelajahi 7 area terhubung dari Desa Permulaan hingga Kuil Legenda.',
-  'Tanam dan siram 40 petak kebun Berry (8×5) di Area 00 untuk panen ganda otomatis saat musim berganti.',
+  'Tanam dan siram 25 petak kebun Berry (5×5) di Area 00 untuk panen ganda otomatis saat musim berganti.',
   'Gunakan Mega Card, Fusion Card, dan Hyper Card dari Poke Center & Mart untuk membangkitkan kekuatan puncak tim di pertarungan!',
   'Tantang pelatih lain secara real-time di peta dan raih peringkat tertinggi di Arena PvP!',
 ];
@@ -106,7 +106,7 @@ export const InitialCoinBonusScreen: React.FC<InitialCoinBonusScreenProps> = ({
           <div className="flex items-center justify-between gap-3 border-b border-[#D9CCB4] pb-3.5">
             <div className="min-w-0">
               <div className="text-xs text-[#7A6652] tabular-nums">
-                Langkah 4 dari 4 · {playerName.trim()} · Slot {selectedSlot}
+                Langkah 5 dari 5 · {playerName.trim()} · Slot {selectedSlot}
               </div>
               <h2 className="font-display text-2xl font-extrabold text-[#4A3728] mt-0.5">
                 {adStatus === 'WATCHING'

@@ -43,14 +43,24 @@ function sanitizeBerryStock(raw: Record<string, number> | undefined): Record<str
   return next;
 }
 
-function normalizeGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
+export function normalizeGardenPlots(
+  plots: GardenPlot[] | undefined,
+  homeInventory: Record<string, number>
+): { plots: GardenPlot[]; homeInventory: Record<string, number> } {
   const list = Array.isArray(plots) ? plots : [];
-  return Array.from({ length: GARDEN_PLOT_COUNT }, (_, index) => {
+  const nextHomeInventory = { ...homeInventory };
+  for (const plot of list.slice(GARDEN_PLOT_COUNT)) {
+    if (!plot?.berryId || REMOVED_BERRY_IDS.has(plot.berryId)) continue;
+    nextHomeInventory[plot.berryId] =
+      (nextHomeInventory[plot.berryId] || 0) + (plot.readyToHarvest ? 2 : 1);
+  }
+  const normalizedPlots = Array.from({ length: GARDEN_PLOT_COUNT }, (_, index) => {
     const existing = list[index];
     return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
       ? { ...existing, index }
       : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
   });
+  return { plots: normalizedPlots, homeInventory: nextHomeInventory };
 }
 
 function normalizeRentedGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
@@ -83,6 +93,10 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const cleanedCaught = Array.isArray(parsed.caughtSpeciesIds)
     ? parsed.caughtSpeciesIds.filter((id) => !REMOVED_SPECIES_IDS.has(id))
     : [];
+  const gardenMigration = normalizeGardenPlots(
+    parsed.gardenPlots,
+    sanitizeBerryStock(parsed.homeInventory)
+  );
 
   return {
     ...parsed,
@@ -104,8 +118,8 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
       seeds: sanitizeBerryStock(parsed.bag?.seeds),
       cards: normalizeImproveCardBag(parsed.bag?.cards),
     },
-    homeInventory: sanitizeBerryStock(parsed.homeInventory),
-    gardenPlots: normalizeGardenPlots(parsed.gardenPlots),
+    homeInventory: gardenMigration.homeInventory,
+    gardenPlots: gardenMigration.plots,
     rentedGardenPlots: normalizeRentedGardenPlots(parsed.rentedGardenPlots),
     rentedGardenExpiryDay: typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),

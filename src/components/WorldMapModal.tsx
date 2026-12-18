@@ -293,7 +293,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   if (selectedAreaId === 'area_0') {
     extraFacilities.push(
       {
-        name: 'Kebun 40 Petak (8×5)',
+        name: 'Kebun 25 Petak (5×5)',
         subtitle: 'Lahan bercocok tanam berry',
       },
       {

@@ -19,6 +19,7 @@ import {
   getAreaHopDistance,
 } from '../data/gameData';
 import {
+  Area0Layout,
   ActiveModal,
   AreaId,
   BuildingId,
@@ -33,6 +34,7 @@ import {
   WildSpawnDef,
   ZoomLevel,
 } from '../types/game';
+import { isValidArea0Layout } from '../utils/area0Layout';
 import {
   getCachedAsset,
   getCachedTrainerRigs,
@@ -74,9 +76,14 @@ const MAX_INTERACTION_DIST_PLOT = 52;
 const MAX_INTERACTION_DIST_FORAGE = 52;
 
 interface WorldCanvasProps {
-  mode: 'TITLE' | 'EXPLORING' | 'PAUSED';
+  mode: 'TITLE' | 'EXPLORING' | 'PAUSED' | 'LAYOUT';
   gameState: GameStateData;
   zoomLevel?: ZoomLevel;
+  layoutEditing?: boolean;
+  area0Layout?: Area0Layout;
+  onArea0LayoutPreview?: (layout: Area0Layout) => void;
+  onArea0LayoutDrop?: (layout: Area0Layout) => void;
+  onArea0LayoutBlocked?: (blocked: boolean) => void;
   onSyncPlayerPos: (areaId: AreaId, x: number, y: number) => void;
   onAdvanceTime: (minutesDelta: number, autoHarvestPlots?: number[], autoWaterPlots?: number[]) => void;
   onEnterPortal: (portal: PortalDef) => void;
@@ -116,6 +123,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   mode,
   gameState,
   zoomLevel = 1,
+  layoutEditing = false,
+  area0Layout,
+  onArea0LayoutPreview,
+  onArea0LayoutDrop,
+  onArea0LayoutBlocked,
   onSyncPlayerPos,
   onAdvanceTime,
   onEnterPortal,
@@ -147,6 +159,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   const onlinePlayersRef = useRef<OnlinePlayerPresence[]>(onlinePlayers);
   onlinePlayersRef.current = onlinePlayers;
+  const area0LayoutRef = useRef(area0Layout);
+  area0LayoutRef.current = area0Layout;
+  const layoutDragRef = useRef<{
+    kind: 'house' | 'garden';
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
+  const layoutBlockedRef = useRef(false);
 
   const callbacksRef = useRef({
     onSyncPlayerPos,
@@ -162,6 +182,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onProximityChange,
     onClickOnlinePlayer,
     onSyncPlayerMove,
+    onArea0LayoutPreview,
+    onArea0LayoutDrop,
+    onArea0LayoutBlocked,
   });
   callbacksRef.current = {
     onSyncPlayerPos,
@@ -177,6 +200,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onProximityChange,
     onClickOnlinePlayer,
     onSyncPlayerMove,
+    onArea0LayoutPreview,
+    onArea0LayoutDrop,
+    onArea0LayoutBlocked,
   };
 
   // Mutable simulation refs so 60fps loop never triggers React re-renders
@@ -390,7 +416,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
           const viewW = rect.width;
           const viewH = rect.height;
-          const activeAreaId: AreaId = currentMode === 'TITLE' ? 'area_0' : sim.areaId;
+          const activeAreaId: AreaId =
+            currentMode === 'TITLE' || currentMode === 'LAYOUT' ? 'area_0' : sim.areaId;
           const area = AREAS[activeAreaId];
           const areaW = area?.width ?? WORLD_WIDTH;
           const areaH = area?.height ?? WORLD_HEIGHT;
@@ -1221,19 +1248,27 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             } else {
               sim.keys.clear();
             }
-          } else if (currentMode === 'PAUSED') {
+          } else if (currentMode === 'PAUSED' || currentMode === 'LAYOUT') {
             sim.keys.clear();
             sim.encounterCooldownUntil = now + 2600;
           }
 
           // Hitung skala zoom & posisi kamera (tampilan sebelumnya = 0.75, default bermain = 1.00)
-          const targetScale = currentMode === 'TITLE' ? 1 : (zoomRef.current || 1) / 0.75;
+          const targetScale =
+            currentMode === 'LAYOUT'
+              ? Math.min(viewW / areaW, viewH / areaH)
+              : currentMode === 'TITLE'
+                ? 1
+                : (zoomRef.current || 1) / 0.75;
           sim.renderScale += (targetScale - sim.renderScale) * Math.min(1, dt * 10);
           const activeScale = currentMode === 'TITLE' ? 1 : sim.renderScale;
           const worldViewW = viewW / activeScale;
           const worldViewH = viewH / activeScale;
 
-          if (currentMode === 'TITLE') {
+          if (currentMode === 'LAYOUT') {
+            sim.camX = 0;
+            sim.camY = 0;
+          } else if (currentMode === 'TITLE') {
             const t = now * 0.00018;
             const maxCamX = Math.max(0, areaW - worldViewW);
             const maxCamY = Math.max(0, areaH - worldViewH);
@@ -1324,7 +1359,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
-            // 3. Kebun 40 Petak (8×5) di Area 00
+            // 3. Kebun 25 Petak (5×5) di Area 00
             const gardenTotalW =
               GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW +
               (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap +
@@ -1496,7 +1531,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             }
 
             // Pemain Online lain di area aktif (interpolasi posisi & animasi langkah 4 arah)
-            if (currentMode !== 'TITLE') {
+            if (currentMode !== 'TITLE' && currentMode !== 'LAYOUT') {
               const activeOnlineUids = new Set<string>();
               for (const op of onlinePlayersRef.current) {
                 if (op.areaId !== activeAreaId) continue;
@@ -1558,7 +1593,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             }
 
             // Karakter Player (Ash / Misty / Brock 4 arah dengan tinggi sama)
-            if (currentMode !== 'TITLE') {
+            if (currentMode !== 'TITLE' && currentMode !== 'LAYOUT') {
               renderQueue.push({
                 sortY: sim.py,
                 draw: () =>
@@ -1615,27 +1650,88 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (modeRef.current !== 'EXPLORING' || modalRef.current) return;
+  const getPointerWorldPosition = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     const viewW = rect.width;
     const viewH = rect.height;
     const sim = simRef.current;
-    const area = AREAS[sim.areaId];
+    const currentMode = modeRef.current;
+    const areaId = currentMode === 'TITLE' || currentMode === 'LAYOUT' ? 'area_0' : sim.areaId;
+    const area = AREAS[areaId];
     const areaW = area?.width ?? WORLD_WIDTH;
     const areaH = area?.height ?? WORLD_HEIGHT;
-
     const activeScale = sim.renderScale || 1;
     const worldViewW = viewW / activeScale;
     const worldViewH = viewH / activeScale;
-
     const offsetX = worldViewW > areaW ? (worldViewW - areaW) / 2 : -sim.camX;
     const offsetY = worldViewH > areaH ? (worldViewH - areaH) / 2 : -sim.camY;
+    return {
+      areaId,
+      areaW,
+      areaH,
+      worldX: clamp((e.clientX - rect.left) / activeScale - offsetX, 0, areaW),
+      worldY: clamp((e.clientY - rect.top) / activeScale - offsetY, 0, areaH),
+    };
+  };
 
-    const worldX = clamp((e.clientX - rect.left) / activeScale - offsetX, 24, areaW - 24);
-    const worldY = clamp((e.clientY - rect.top) / activeScale - offsetY, 28, areaH - 24);
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (modeRef.current === 'LAYOUT' && layoutEditing && area0LayoutRef.current) {
+      const point = getPointerWorldPosition(e);
+      if (!point || point.areaId !== 'area_0') return;
+
+      const layout = area0LayoutRef.current;
+      const house = BUILDINGS.rumah_player;
+      const gardenWidth =
+        GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW +
+        (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap +
+        20;
+      const gardenHeight =
+        GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH +
+        (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap +
+        20;
+      let kind: 'house' | 'garden' | null = null;
+      let originX = 0;
+      let originY = 0;
+
+      if (
+        point.worldX >= layout.houseX &&
+        point.worldX <= layout.houseX + house.width &&
+        point.worldY >= layout.houseY &&
+        point.worldY <= layout.houseY + house.height
+      ) {
+        kind = 'house';
+        originX = layout.houseX;
+        originY = layout.houseY;
+      } else if (
+        point.worldX >= layout.gardenX - 10 &&
+        point.worldX <= layout.gardenX + gardenWidth - 10 &&
+        point.worldY >= layout.gardenY - 10 &&
+        point.worldY <= layout.gardenY + gardenHeight - 10
+      ) {
+        kind = 'garden';
+        originX = layout.gardenX;
+        originY = layout.gardenY;
+      }
+
+      if (kind) {
+        layoutDragRef.current = {
+          kind,
+          offsetX: point.worldX - originX,
+          offsetY: point.worldY - originY,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
+
+    if (modeRef.current !== 'EXPLORING' || modalRef.current) return;
+    const point = getPointerWorldPosition(e);
+    if (!point) return;
+    const sim = simRef.current;
+    const { areaId, areaW, areaH, worldX, worldY } = point;
+    const area = AREAS[areaId];
 
     // Cek klik langsung pada pemain online lain di area aktif untuk duel PvP (hitbox 1.5x)
     for (const op of onlinePlayersRef.current) {
@@ -1891,11 +1987,66 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     sim.ripple = { x: safeTarget.x, y: safeTarget.y, startedAt: performance.now() };
   };
 
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = layoutDragRef.current;
+    const currentLayout = area0LayoutRef.current;
+    if (!drag || !currentLayout) return;
+
+    const point = getPointerWorldPosition(e);
+    if (!point) return;
+    const snap = (value: number) => Math.round(value);
+    let nextLayout: Area0Layout;
+    if (drag.kind === 'house') {
+      const houseX = snap(point.worldX - drag.offsetX);
+      const houseY = snap(point.worldY - drag.offsetY);
+      nextLayout = {
+        houseX,
+        houseY,
+        gardenX: currentLayout.gardenX + houseX - currentLayout.houseX,
+        gardenY: currentLayout.gardenY + houseY - currentLayout.houseY,
+      };
+    } else {
+      nextLayout = {
+        ...currentLayout,
+        gardenX: snap(point.worldX - drag.offsetX),
+        gardenY: snap(point.worldY - drag.offsetY),
+      };
+    }
+
+    if (!isValidArea0Layout(nextLayout)) {
+      if (!layoutBlockedRef.current) {
+        layoutBlockedRef.current = true;
+        callbacksRef.current.onArea0LayoutBlocked?.(true);
+      }
+      return;
+    }
+
+    area0LayoutRef.current = nextLayout;
+    callbacksRef.current.onArea0LayoutPreview?.(nextLayout);
+    if (layoutBlockedRef.current) {
+      layoutBlockedRef.current = false;
+      callbacksRef.current.onArea0LayoutBlocked?.(false);
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!layoutDragRef.current) return;
+    layoutDragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const layout = area0LayoutRef.current;
+    if (layout) callbacksRef.current.onArea0LayoutDrop?.(layout);
+  };
+
   return (
     <canvas
       ref={canvasRef}
       onPointerDown={handleCanvasPointerDown}
-      className="block w-full h-full cursor-pointer touch-none select-none bg-transparent outline-none border-none shadow-none"
+      onPointerMove={handleCanvasPointerMove}
+      onPointerUp={handleCanvasPointerUp}
+      onPointerCancel={handleCanvasPointerUp}
+      className={`block w-full h-full ${layoutEditing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} touch-none select-none bg-transparent outline-none border-none shadow-none`}
     />
   );
 };
@@ -2107,7 +2258,7 @@ function planAutoPlayStep(
   const totalSeeds = Object.values(gs.bag.seeds).reduce((sum, n) => sum + (n || 0), 0);
   const sellableCount = getSellableBerryCount(gs);
 
-  // 1. Tugas Kebun 40 Petak (8×5) di Area 00 (Panen -> Siram -> Tanam)
+  // 1. Tugas Kebun 25 Petak (5×5) di Area 00 (Panen -> Siram -> Tanam)
   if (readyPlot) {
     const center = getGardenPlotCenter(readyPlot.index);
     const berryName = BERRY_MAP[readyPlot.berryId!]?.name || 'Berry';
@@ -2716,7 +2867,7 @@ function drawGardenPlots(
     GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap + 20;
 
   ctx.save();
-  // Pagar kayu area kebun 40 petak (8×5) bingkai 4 sisi sama rata tanpa teks
+  // Pagar kayu area kebun 25 petak (5×5) bingkai 4 sisi sama rata tanpa teks
   ctx.fillStyle = 'rgba(92, 64, 40, 0.9)';
   roundRect(ctx, GARDEN_ORIGIN.x - 10, GARDEN_ORIGIN.y - 10, totalW, totalH, 9);
   ctx.fill();

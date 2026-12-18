@@ -1637,7 +1637,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     roads: [
       // Sumbu vertikal utama: Menghubungkan Portal Area 1A di Utara (1193, 73) ke Portal Area 3A di Selatan (1193, 1279)
       { x: 1137, y: 40, w: 112, h: 1270, style: 'dirt' },
-      // Cabang Timur Tengah: Menghubungkan sumbu utama melewati depan Rumah Coklat, Rumah Player (1629, 397), & Kebun 8×5 (1755..2185)
+      // Cabang Timur Tengah menghubungkan sumbu utama melewati kompleks rumah dan kebun bersama
       { x: 1137, y: 460, w: 980, h: 96, style: 'dirt' },
       // Jalur vertikal halaman timur: Menghubungkan pekarangan rumah/kebun ke jalan Portal Area 2A
       { x: 2021, y: 460, w: 96, h: 696, style: 'dirt' },
@@ -1777,7 +1777,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_tree_n5', sprite: 'pine_tree', x: 910, y: 34, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
       { id: 'a0_tree_n6', sprite: 'oak_tree', x: 1005, y: 44, w: 104, h: 124, collisionInset: { left: 22, top: 68, right: 22, bottom: 8 } },
 
-      // Hutan Utara (Timur Portal 1A - tersusun rapi di atas Rumah Coklat, Rumah Player & Kebun 8×5)
+      // Hutan Utara di sisi timur Portal 1A, di atas kompleks rumah dan kebun bersama
       { id: 'a0_tree_ne1', sprite: 'oak_tree', x: 1315, y: 24, w: 110, h: 130, collisionInset: { left: 24, top: 72, right: 24, bottom: 8 } },
       { id: 'a0_tree_ne2', sprite: 'pine_tree', x: 1465, y: 20, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
       { id: 'a0_tree_ne3', sprite: 'orange_tree', x: 1615, y: 34, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
@@ -1800,7 +1800,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_tree_w11', sprite: 'oak_tree', x: 470, y: 745, w: 108, h: 128, collisionInset: { left: 22, top: 72, right: 22, bottom: 8 } },
       { id: 'a0_tree_w12', sprite: 'orange_tree', x: 650, y: 370, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
 
-      // Pepohonan Sekitar Rumah Player, Kebun 8×5 & Halaman Timur
+      // Pepohonan di sekitar Rumah Player, kebun bersama, dan halaman timur
       { id: 'a0_tree_e1', sprite: 'orange_tree', x: 2208, y: 165, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
       { id: 'a0_tree_e2', sprite: 'oak_tree', x: 1898, y: 568, w: 104, h: 124, collisionInset: { left: 22, top: 68, right: 22, bottom: 8 } },
       { id: 'a0_tree_e3', sprite: 'orange_tree', x: 1902, y: 725, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
@@ -5884,7 +5884,7 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   const sidewalkSegments = [
     { x: 1137, y: 40, w: 112, h: 1270, r: 16 },
     { x: 1137, y: 460, w: 980, h: 96, r: 22 },
-    // Halaman paving kompleks Rumah Coklat, Rumah Player, & Lahan Pertanian 40 Petak (8×5)
+    // Halaman paving kompleks Rumah Coklat, Rumah Player, dan kebun bersama
     { x: 1335, y: 394, w: 850, h: 84, r: 18 },
     { x: 2021, y: 460, w: 96, h: 696, r: 22 },
     { x: 1137, y: 1060, w: 1183, h: 96, r: 16 },
@@ -6009,7 +6009,7 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(2260, 1075, 44, 66);
   ctx.restore();
 
-  // Zebra cross minimalis di simpang desa & depan kompleks Rumah Player / Kebun 8×5
+  // Zebra cross minimalis di simpang desa dan depan kompleks Rumah Player / kebun bersama
   drawCleanCrosswalkBars(ctx, 1629, 480, 536, 5);
   drawCleanCrosswalkBars(ctx, 1955, 480, 536, 5);
   drawCleanCrosswalkBars(ctx, 1280, 1080, 1136, 5);

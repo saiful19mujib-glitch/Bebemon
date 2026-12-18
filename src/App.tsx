@@ -4,6 +4,7 @@ import { User, onAuthStateChanged } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BattleOverlay } from './components/BattleOverlay';
 import { BuildingModals } from './components/BuildingModals';
+import { Area0LayoutScreen } from './components/Area0LayoutScreen';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { CodeAdModal } from './components/CodeAdModal';
 import { CoopBattleOverlay } from './components/CoopBattleOverlay';
@@ -66,6 +67,7 @@ import {
 import {
   AD_REWARD_COINS,
   AREAS,
+  applyArea0Layout,
   BERRIES,
   BERRY_MAP,
   BUILDINGS,
@@ -81,10 +83,12 @@ import {
   createInitialGameState,
   createPokemonInstance,
   normalizePokemonInstance,
+  DEFAULT_AREA0_LAYOUT,
 } from './data/gameData';
 import { claimQuestReward, incrementQuestProgress, syncQuestState } from './data/quests';
 import {
   ActiveBattleState,
+  Area0Layout,
   ActiveModal,
   AppScreen,
   AreaId,
@@ -115,17 +119,35 @@ import {
 } from './types/game';
 import { grantPokemonExp } from './utils/battleLogic';
 import {
+  getDefaultArea0Layout,
+  isValidArea0Layout,
+} from './utils/area0Layout';
+import {
+  saveArea0Layout as persistArea0Layout,
+  subscribeToArea0Layout,
+} from './services/worldLayoutService';
+import {
   exportSaveAsJsonFile,
   getAllSlotSummaries,
   loadGameFromSlot,
   normalizeLoadedGameState,
   saveGameToSlot,
 } from './utils/saveManager';
+import { invalidateNavigationCache } from './utils/worldNavigation';
 
 const SEASON_IDS: SeasonId[] = ['semi', 'panas', 'gugur', 'salju'];
 
 export default function App() {
   const [screen, setScreen] = useState<AppScreen>('TITLE');
+  const [area0Layout, setArea0Layout] = useState<Area0Layout>(() => ({ ...DEFAULT_AREA0_LAYOUT }));
+  const [draftArea0Layout, setDraftArea0Layout] = useState<Area0Layout>(() => getDefaultArea0Layout());
+  const [area0LayoutLoading, setArea0LayoutLoading] = useState<boolean>(true);
+  const [area0LayoutSaving, setArea0LayoutSaving] = useState<boolean>(false);
+  const [area0LayoutError, setArea0LayoutError] = useState<string | null>(null);
+  const [area0LayoutBlocked, setArea0LayoutBlocked] = useState<boolean>(false);
+  const [area0LayoutSource, setArea0LayoutSource] = useState<
+    'new-game' | 'local-save' | 'cloud-save' | 'imported-save'
+  >('new-game');
   const [draftPlayerName, setDraftPlayerName] = useState('');
   const [draftSlot, setDraftSlot] = useState<number>(1);
   const [draftCharacter, setDraftCharacter] = useState<TrainerCharacterId>('ash');
@@ -213,6 +235,115 @@ export default function App() {
       setToastMessage(null);
     }, 3200);
   }, []);
+
+  useEffect(() => {
+    setArea0LayoutLoading(true);
+    const syncTimeout = window.setTimeout(() => {
+      setArea0LayoutLoading(false);
+      setArea0LayoutError('Belum dapat mengonfirmasi tata letak dari server. Periksa koneksi lalu tunggu sinkronisasi.');
+    }, 15000);
+    const unsubscribe = subscribeToArea0Layout(
+      (layout, fromCache) => {
+        const nextLayout = layout || getDefaultArea0Layout();
+        applyArea0Layout(nextLayout);
+        invalidateNavigationCache('area_0');
+        setArea0Layout(nextLayout);
+        setDraftArea0Layout(nextLayout);
+        if (!fromCache) setArea0LayoutError(null);
+        setArea0LayoutLoading(fromCache);
+        if (!fromCache) window.clearTimeout(syncTimeout);
+      },
+      (error) => {
+        window.clearTimeout(syncTimeout);
+        setArea0LayoutError(error.message);
+        setArea0LayoutLoading(false);
+      }
+    );
+    return () => {
+      window.clearTimeout(syncTimeout);
+      unsubscribe();
+    };
+  }, []);
+
+  const handleArea0LayoutPreview = useCallback((layout: Area0Layout) => {
+    setDraftArea0Layout(layout);
+    setArea0LayoutError(null);
+    applyArea0Layout(layout);
+  }, []);
+
+  const handleSaveArea0Layout = useCallback(async (layout: Area0Layout): Promise<boolean> => {
+    if (!isValidArea0Layout(layout)) {
+      setArea0LayoutError('Tata letak menabrak objek, jalan, atau batas Area 00.');
+      return false;
+    }
+
+    setArea0LayoutSaving(true);
+    setArea0LayoutError(null);
+    try {
+      await persistArea0Layout(layout);
+      applyArea0Layout(layout);
+      invalidateNavigationCache('area_0');
+      setArea0Layout(layout);
+      setDraftArea0Layout(layout);
+      setArea0LayoutBlocked(false);
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gagal menyimpan tata letak bersama.';
+      setArea0LayoutError(message);
+      setDraftArea0Layout(area0Layout);
+      applyArea0Layout(area0Layout);
+      invalidateNavigationCache('area_0');
+      return false;
+    } finally {
+      setArea0LayoutSaving(false);
+    }
+  }, [area0Layout]);
+
+  const handleContinueFromLayoutSetup = useCallback(async () => {
+    if (!(await handleSaveArea0Layout(draftArea0Layout))) return;
+
+    const updatedGameState: GameStateData = {
+      ...gameState,
+      area0LayoutConfigured: true,
+    };
+    try {
+      if (area0LayoutSource === 'local-save' && updatedGameState.slotIndex) {
+        const saved = saveGameToSlot(updatedGameState.slotIndex, updatedGameState);
+        setGameState(saved);
+        setSlotSummaries(getAllSlotSummaries());
+      } else if (area0LayoutSource === 'cloud-save') {
+        if (!authUser || !updatedGameState.slotIndex) {
+          throw new Error('Masuk kembali untuk menyimpan status tata letak ke akun Cloud.');
+        }
+        await saveGameToCloud(authUser, updatedGameState.slotIndex, updatedGameState);
+        setGameState(updatedGameState);
+      } else {
+        setGameState(updatedGameState);
+      }
+    } catch (error) {
+      setArea0LayoutError(
+        error instanceof Error ? error.message : 'Gagal menyimpan status penataan ulang.'
+      );
+      return;
+    }
+
+    setScreen(area0LayoutSource === 'new-game' ? 'COIN_BONUS' : 'PLAYING');
+  }, [
+    area0LayoutSource,
+    authUser,
+    draftArea0Layout,
+    gameState,
+    handleSaveArea0Layout,
+  ]);
+
+  const handleBackFromLayoutSetup = useCallback(() => {
+    setDraftArea0Layout(area0Layout);
+    applyArea0Layout(area0Layout);
+    invalidateNavigationCache('area_0');
+    setArea0LayoutError(null);
+    setArea0LayoutBlocked(false);
+    setScreen('STARTER');
+  }, [area0Layout]);
 
   const applyAndAckTradeSettlements = useCallback(
     (settlements: TradeSettlement[], overrideNotice?: string) => {
@@ -799,32 +930,58 @@ export default function App() {
     [showToast]
   );
 
+  const activateLoadedGame = useCallback(
+    (
+      loaded: GameStateData,
+      source: 'local-save' | 'cloud-save' | 'imported-save'
+    ) => {
+      setGameState(loaded);
+      setActiveModal(null);
+      setBattle(null);
+      setPvpBattle(null);
+      setAutoPlayStatus(null);
+      setZoomLevel(1);
+      if (loaded.area0LayoutConfigured !== true) {
+        setArea0LayoutSource(source);
+        setDraftArea0Layout(area0Layout);
+        setArea0LayoutError(null);
+        setArea0LayoutBlocked(false);
+        setScreen('LAYOUT_SETUP');
+      } else {
+        setScreen('PLAYING');
+      }
+    },
+    [area0Layout]
+  );
+
   const handleLoadSlot = useCallback(
     (slotIndex: number) => {
       const loaded = loadGameFromSlot(slotIndex);
       if (!loaded) return;
-      setGameState(loaded);
-      setActiveModal(null);
-      setBattle(null);
-      setAutoPlayStatus(null);
-      setZoomLevel(1);
-      setScreen('PLAYING');
-      showToast(`Permainan ${loaded.playerName} (Slot ${slotIndex}) dimuat.`);
+      activateLoadedGame(loaded, 'local-save');
+      showToast(
+        loaded.area0LayoutConfigured === true
+          ? `Permainan ${loaded.playerName} (Slot ${slotIndex}) dimuat.`
+          : `Atur tata letak bersama Area 00 sekali sebelum melanjutkan.`
+      );
     },
-    [showToast]
+    [activateLoadedGame, showToast]
   );
 
   const handleLoadUploadedSave = useCallback(
     (data: GameStateData) => {
-      setGameState({ ...data, slotIndex: data.slotIndex ?? null });
-      setActiveModal(null);
-      setBattle(null);
-      setAutoPlayStatus(null);
-      setZoomLevel(1);
-      setScreen('PLAYING');
-      showToast(`Berkas simpanan ${data.playerName} berhasil dimuat!`);
+      const loaded = {
+        ...normalizeLoadedGameState(data),
+        slotIndex: data.slotIndex ?? null,
+      };
+      activateLoadedGame(loaded, 'imported-save');
+      showToast(
+        loaded.area0LayoutConfigured === true
+          ? `Berkas simpanan ${data.playerName} berhasil dimuat!`
+          : 'Atur tata letak bersama Area 00 sekali sebelum melanjutkan.'
+      );
     },
-    [showToast]
+    [activateLoadedGame, showToast]
   );
 
   const loginInFlightRef = useRef(false);
@@ -892,22 +1049,23 @@ export default function App() {
           showToast(`Cloud Slot ${slotIndex} kosong.`);
           return;
         }
-        const normalized = normalizeLoadedGameState(loaded);
-        setGameState(normalized);
-        setActiveModal(null);
-        setBattle(null);
-        setPvpBattle(null);
-        setAutoPlayStatus(null);
-        setZoomLevel(1);
-        setScreen('PLAYING');
-        showToast(`Simpanan Cloud Slot ${slotIndex} (${normalized.playerName}) dimuat!`);
+        const normalized = {
+          ...normalizeLoadedGameState(loaded),
+          slotIndex,
+        };
+        activateLoadedGame(normalized, 'cloud-save');
+        showToast(
+          normalized.area0LayoutConfigured === true
+            ? `Simpanan Cloud Slot ${slotIndex} (${normalized.playerName}) dimuat!`
+            : 'Atur tata letak bersama Area 00 sekali sebelum melanjutkan.'
+        );
       } catch {
         showToast('Gagal memuat simpanan Cloud.');
       } finally {
         setCloudBusy(false);
       }
     },
-    [authUser, showToast]
+    [activateLoadedGame, authUser, showToast]
   );
 
   const handleSyncPlayerMove = useCallback(
@@ -2184,7 +2342,7 @@ export default function App() {
       soundEngine.playClick();
       setGameState((prev) => ({ ...prev, workerPokemonUid: uid }));
       showToast(
-        uid ? 'Pekerja Kebun ditugaskan merawat 40 petak secara otomatis.' : 'Pekerja Kebun diistirahatkan.'
+        uid ? 'Pekerja Kebun ditugaskan merawat 25 petak secara otomatis.' : 'Pekerja Kebun diistirahatkan.'
       );
     },
     [showToast]
@@ -2668,7 +2826,9 @@ export default function App() {
       {/* Kanvas 60fps Terisolasi */}
       <WorldCanvas
         mode={
-          screen === 'PLAYING'
+          screen === 'LAYOUT_SETUP'
+            ? 'LAYOUT'
+            : screen === 'PLAYING'
             ? battle || pvpBattle || coopBattle
               ? 'PAUSED'
               : 'EXPLORING'
@@ -2676,8 +2836,27 @@ export default function App() {
             ? 'PAUSED'
             : 'TITLE'
         }
-        gameState={gameState}
+        gameState={
+          screen === 'LAYOUT_SETUP'
+            ? {
+                ...gameState,
+                areaId: 'area_0',
+                playerX: BUILDINGS.rumah_player.doorX,
+                playerY: BUILDINGS.rumah_player.doorY + 44,
+              }
+            : gameState
+        }
         zoomLevel={zoomLevel}
+        layoutEditing={
+          screen === 'LAYOUT_SETUP' &&
+          !area0LayoutLoading &&
+          !area0LayoutSaving &&
+          !area0LayoutError
+        }
+        area0Layout={draftArea0Layout}
+        onArea0LayoutPreview={handleArea0LayoutPreview}
+        onArea0LayoutDrop={(layout) => void handleSaveArea0Layout(layout)}
+        onArea0LayoutBlocked={setArea0LayoutBlocked}
         onSyncPlayerPos={handleSyncPlayerPos}
         onAdvanceTime={handleAdvanceTime}
         onEnterPortal={handleEnterPortal}
@@ -2698,7 +2877,7 @@ export default function App() {
         onSyncPlayerMove={handleSyncPlayerMove}
       />
 
-      {/* Wrapper Transisi Halus Antar-Layar: Menu Awal <-> Pengaturan/Muat <-> Pilih Pokémon <-> Koin Awal <-> Permainan Aktif */}
+      {/* Wrapper Transisi Halus Antar-Layar: Menu Awal <-> Pengaturan/Muat <-> Starter <-> Tata Letak <-> Koin Awal <-> Permainan Aktif */}
       <ScreenTransitionWrapper screenKey={screen}>
         {screen === 'TITLE' && (
           <TitleScreen
@@ -2766,7 +2945,28 @@ export default function App() {
             onToggleMute={handleToggleMute}
             onSelectStarter={setDraftStarter}
             onBack={() => setScreen('CHARACTER')}
-            onConfirmStart={() => setScreen('COIN_BONUS')}
+            onConfirmStart={() => {
+              setArea0LayoutSource('new-game');
+              setDraftArea0Layout(area0Layout);
+              setArea0LayoutError(null);
+              setArea0LayoutBlocked(false);
+              setScreen('LAYOUT_SETUP');
+            }}
+          />
+        )}
+
+        {screen === 'LAYOUT_SETUP' && (
+          <Area0LayoutScreen
+            layout={draftArea0Layout}
+            loading={area0LayoutLoading}
+            saving={area0LayoutSaving}
+            valid={isValidArea0Layout(draftArea0Layout)}
+            blocked={area0LayoutBlocked}
+            error={area0LayoutError}
+            canGoBack={area0LayoutSource === 'new-game'}
+            isExistingSave={area0LayoutSource !== 'new-game'}
+            onBack={handleBackFromLayoutSetup}
+            onContinue={() => void handleContinueFromLayoutSetup()}
           />
         )}
 
@@ -2777,7 +2977,7 @@ export default function App() {
             selectedStarter={draftStarter}
             muted={muted}
             onToggleMute={handleToggleMute}
-            onBack={() => setScreen('STARTER')}
+            onBack={() => setScreen('LAYOUT_SETUP')}
             onStartGame={(bonusCoins) =>
               handleStartNewGame(
                 draftPlayerName.trim(),

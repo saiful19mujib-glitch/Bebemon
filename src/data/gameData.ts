@@ -1,5 +1,6 @@
 import {
   AreaId,
+  Area0Layout,
   AreaDef,
   BallId,
   BerryDef,
@@ -21,14 +22,14 @@ import {
 import { createInitialQuestState } from './quests';
 
 export const CURRENT_SAVE_VERSION = 1;
-export const GARDEN_PLOT_COUNT = 40;
+export const GARDEN_PLOT_COUNT = 25;
 export const RENTED_GARDEN_PLOT_COUNT = 40;
 export const RENTED_FARM_PACKAGES = [
   { id: 'rent_season', name: 'Sewa 1 Musim (21 Hari)', days: 21, cost: 25000, description: 'Sewa lahan pertanian 5×8 petak selama 1 musim penuh (21 hari).' },
   { id: 'rent_half_year', name: 'Sewa Setengah Tahun (42 Hari)', days: 42, cost: 45000, description: 'Sewa lahan pertanian 5×8 petak selama 42 hari game (2 musim).' },
   { id: 'rent_full_year', name: 'Sewa 1 Tahun (84 Hari)', days: 84, cost: 85000, description: 'Sewa lahan pertanian 5×8 petak selama 1 tahun (4 musim · 84 hari).' },
 ];
-export const GARDEN_ORIGIN = { x: 1765, y: 180, cols: 8, rows: 5, cellW: 46, cellH: 46, gap: 6 };
+export const GARDEN_ORIGIN = { x: 1723, y: 180, cols: 5, rows: 5, cellW: 46, cellH: 46, gap: 6 };
 export const RENTED_GARDEN_ORIGIN = { x: 675, y: 760, cols: 8, rows: 5, cellW: 46, cellH: 46, gap: 6 };
 export const WORLD_WIDTH = 2400;
 export const WORLD_HEIGHT = 1350;
@@ -503,6 +504,23 @@ export const BUILDINGS: Record<BuildingId, BuildingPlacement> = {
   },
 };
 
+export const DEFAULT_AREA0_LAYOUT: Area0Layout = {
+  houseX: BUILDINGS.rumah_player.x,
+  houseY: BUILDINGS.rumah_player.y,
+  gardenX: BUILDINGS.rumah_player.x + BUILDINGS.rumah_player.width + 10,
+  gardenY: BUILDINGS.rumah_player.y - 35,
+};
+
+export function applyArea0Layout(layout: Area0Layout): void {
+  const house = BUILDINGS.rumah_player;
+  house.x = layout.houseX;
+  house.y = layout.houseY;
+  house.doorX = layout.houseX + house.width / 2;
+  house.doorY = layout.houseY + house.height;
+  GARDEN_ORIGIN.x = layout.gardenX;
+  GARDEN_ORIGIN.y = layout.gardenY;
+}
+
 export const SHIP_FARE_COINS = 5000;
 
 export const SHIP_DOCKS: Partial<Record<AreaId, ShipDockDef>> = {
@@ -561,7 +579,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
       { id: 'p_0_to_2a', x: 2320, y: 1108, radius: 48, targetArea: 'area_2a', targetX: 190, targetY: 678, label: 'Area 2A · Hutan Lebat', directionHint: 'Timur' },
     ],
     signposts: [
-      { id: 'sp_0_1', x: 1526, y: 405, title: 'Rumah & Kebun Pelatih', subtitle: 'Istirahat & rawat kebun 40 petak (8×5)' },
+      { id: 'sp_0_1', x: 1526, y: 405, title: 'Rumah & Kebun Pelatih', subtitle: 'Istirahat & rawat kebun 25 petak (5×5)' },
       { id: 'sp_0_2', x: 632, y: 760, title: 'Lahan Sewaan (5×8)', subtitle: '40 petak pertanian sewa di kiri jalan bawah Area 00' },
     ],
     roadMarkings: [],
@@ -3922,6 +3940,7 @@ export function createInitialGameState(
     slotIndex,
     playerName,
     characterId: trainerId,
+    area0LayoutConfigured: true,
     coins: initialCoins,
     day: 1,
     totalDays: 1,

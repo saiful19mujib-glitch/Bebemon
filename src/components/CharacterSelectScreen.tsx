@@ -113,7 +113,7 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
         <div className="w-full max-w-4xl max-h-[86vh] overflow-y-auto parchment-scroll bg-[#F7F1E3]/96 border border-[#D9CCB4] rounded-2xl shadow-xl p-5 sm:p-7 space-y-5">
           <div className="border-b border-[#D9CCB4] pb-3">
             <div className="text-xs text-[#7A6652] tabular-nums">
-              Langkah 2 dari 4 · {playerName.trim()} · Slot {selectedSlot}
+              Langkah 2 dari 5 · {playerName.trim()} · Slot {selectedSlot}
             </div>
             <h2 className="font-display text-2xl font-extrabold text-[#4A3728] mt-0.5">
               Pilih Karakter Pelatih

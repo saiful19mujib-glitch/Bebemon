@@ -190,7 +190,7 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
 
   const title =
     modal.type === 'GARDEN_PLOT'
-      ? `Kebun 40 Petak · Petak #${modal.plotIndex + 1}`
+      ? `Kebun 25 Petak · Petak #${modal.plotIndex + 1}`
       : `Tas · ${TAS_TAB_TITLES[tasTab]}`;
 
   const isWideModal =

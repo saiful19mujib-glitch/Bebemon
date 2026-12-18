@@ -182,7 +182,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       {
         id: 'svc_worker',
         name: 'Pekerja Kebun Otomatis',
-        spec: 'Menyiram & memanen 40 petak otomatis (hasil 2× ke Inventori Rumah)',
+        spec: 'Menyiram & memanen 25 petak otomatis (hasil 2× ke Inventori Rumah)',
         location: 'Rumah Player · Tab Pekerja Kebun (Area 00)',
       },
 
