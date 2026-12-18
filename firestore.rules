@@ -116,11 +116,11 @@ service cloud.firestore {
         && incoming().houseX >= 24
         && incoming().houseX <= 2208
         && incoming().houseY >= 24
-        && incoming().houseY <= 1144
+        && incoming().houseY <= 2494
         && incoming().gardenX >= 34
         && incoming().gardenX <= 2112
         && incoming().gardenY >= 34
-        && incoming().gardenY <= 1062
+        && incoming().gardenY <= 2412
         && incoming().houseX % 1 == 0
         && incoming().houseY % 1 == 0
         && incoming().gardenX % 1 == 0

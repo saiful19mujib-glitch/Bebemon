@@ -165,6 +165,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     kind: 'house' | 'garden';
     offsetX: number;
     offsetY: number;
+    startLayout: Area0Layout;
   } | null>(null);
   const layoutBlockedRef = useRef(false);
 
@@ -1678,6 +1679,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (modeRef.current === 'LAYOUT' && layoutEditing && area0LayoutRef.current) {
+      if (e.button !== 0) return;
       const point = getPointerWorldPosition(e);
       if (!point || point.areaId !== 'area_0') return;
 
@@ -1716,10 +1718,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       }
 
       if (kind) {
+        e.preventDefault();
         layoutDragRef.current = {
           kind,
           offsetX: point.worldX - originX,
           offsetY: point.worldY - originY,
+          startLayout: { ...layout },
         };
         e.currentTarget.setPointerCapture(e.pointerId);
       }
@@ -1989,8 +1993,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = layoutDragRef.current;
-    const currentLayout = area0LayoutRef.current;
-    if (!drag || !currentLayout) return;
+    if (!drag) return;
 
     const point = getPointerWorldPosition(e);
     if (!point) return;
@@ -2002,41 +2005,61 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       nextLayout = {
         houseX,
         houseY,
-        gardenX: currentLayout.gardenX + houseX - currentLayout.houseX,
-        gardenY: currentLayout.gardenY + houseY - currentLayout.houseY,
+        gardenX: drag.startLayout.gardenX + houseX - drag.startLayout.houseX,
+        gardenY: drag.startLayout.gardenY + houseY - drag.startLayout.houseY,
       };
     } else {
       nextLayout = {
-        ...currentLayout,
+        ...drag.startLayout,
         gardenX: snap(point.worldX - drag.offsetX),
         gardenY: snap(point.worldY - drag.offsetY),
       };
     }
 
-    if (!isValidArea0Layout(nextLayout)) {
-      if (!layoutBlockedRef.current) {
-        layoutBlockedRef.current = true;
-        callbacksRef.current.onArea0LayoutBlocked?.(true);
-      }
-      return;
-    }
-
     area0LayoutRef.current = nextLayout;
     callbacksRef.current.onArea0LayoutPreview?.(nextLayout);
-    if (layoutBlockedRef.current) {
-      layoutBlockedRef.current = false;
-      callbacksRef.current.onArea0LayoutBlocked?.(false);
+    const blocked = !isValidArea0Layout(nextLayout);
+    if (blocked !== layoutBlockedRef.current) {
+      layoutBlockedRef.current = blocked;
+      callbacksRef.current.onArea0LayoutBlocked?.(blocked);
     }
   };
 
-  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!layoutDragRef.current) return;
+  const releaseLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = layoutDragRef.current;
+    if (!drag) return;
     layoutDragRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+
     const layout = area0LayoutRef.current;
-    if (layout) callbacksRef.current.onArea0LayoutDrop?.(layout);
+    if (!layout || !isValidArea0Layout(layout)) {
+      area0LayoutRef.current = drag.startLayout;
+      callbacksRef.current.onArea0LayoutPreview?.(drag.startLayout);
+      layoutBlockedRef.current = true;
+      callbacksRef.current.onArea0LayoutBlocked?.(true);
+      return;
+    }
+
+    layoutBlockedRef.current = false;
+    callbacksRef.current.onArea0LayoutBlocked?.(false);
+    callbacksRef.current.onArea0LayoutDrop?.(layout);
+  };
+
+  const cancelLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = layoutDragRef.current;
+    if (!drag) return;
+    layoutDragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    area0LayoutRef.current = drag.startLayout;
+    callbacksRef.current.onArea0LayoutPreview?.(drag.startLayout);
+    if (layoutBlockedRef.current) {
+      layoutBlockedRef.current = false;
+      callbacksRef.current.onArea0LayoutBlocked?.(false);
+    }
   };
 
   return (
@@ -2044,8 +2067,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       ref={canvasRef}
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handleCanvasPointerMove}
-      onPointerUp={handleCanvasPointerUp}
-      onPointerCancel={handleCanvasPointerUp}
+      onPointerUp={releaseLayoutPointer}
+      onPointerCancel={cancelLayoutPointer}
       className={`block w-full h-full ${layoutEditing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} touch-none select-none bg-transparent outline-none border-none shadow-none`}
     />
   );
@@ -2405,6 +2428,7 @@ function drawAreaSceneDetails(
 ) {
   ctx.save();
   const nightMode = isEveningOrNight(minuteOfDay);
+  const areaHeight = AREAS[areaId]?.height ?? WORLD_HEIGHT;
 
   // 1. Detail Khusus Area 00: Kunang-kunang Malam & Lentera Desa
   if (areaId === 'area_0') {
@@ -2413,6 +2437,9 @@ function drawAreaSceneDetails(
       { x: 1995, y: 468 },
       { x: 1110, y: 790 },
       { x: 1560, y: 790 },
+      { x: 1110, y: 1570 },
+      { x: 1245, y: 2100 },
+      { x: 1110, y: 2510 },
     ];
     drawWarmLanterns(ctx, lanterns, nightMode, now);
 
@@ -2420,7 +2447,7 @@ function drawAreaSceneDetails(
     if (nightMode) {
       for (let f = 0; f < 16; f++) {
         const fx = 200 + ((f * 187) % (WORLD_WIDTH - 400)) + Math.sin(now * 0.0018 + f) * 28;
-        const fy = 150 + ((f * 211) % (WORLD_HEIGHT - 300)) + Math.cos(now * 0.0022 + f * 1.4) * 22;
+        const fy = 150 + ((f * 211) % (areaHeight - 300)) + Math.cos(now * 0.0022 + f * 1.4) * 22;
         const pulse = 0.35 + 0.65 * Math.abs(Math.sin(now * 0.004 + f * 2));
         ctx.fillStyle = `rgba(253, 224, 71, ${pulse})`;
         ctx.beginPath();

@@ -33,6 +33,7 @@ export const GARDEN_ORIGIN = { x: 1723, y: 180, cols: 5, rows: 5, cellW: 46, cel
 export const RENTED_GARDEN_ORIGIN = { x: 675, y: 760, cols: 8, rows: 5, cellW: 46, cellH: 46, gap: 6 };
 export const WORLD_WIDTH = 2400;
 export const WORLD_HEIGHT = 1350;
+export const AREA_0_HEIGHT = WORLD_HEIGHT * 2;
 export const PLAYER_SPEED = 240;
 export const PLAYER_SPRITE_HEIGHT = 64;
 
@@ -572,10 +573,10 @@ const areasRecord: Record<AreaId, AreaDef> = {
     subtitle: 'Pusat Pertanian & Istirahat (Rekomendasi Lv. 30)',
     bgPath: '',
     width: WORLD_WIDTH,
-    height: WORLD_HEIGHT,
+    height: AREA_0_HEIGHT,
     portals: [
       { id: 'p_0_to_1', x: 1193, y: 73, radius: 48, targetArea: 'area_1', targetX: 1193, targetY: 1160, label: 'Area 1 · Kota Pallet', directionHint: 'Utara' },
-      { id: 'p_0_to_3a', x: 1193, y: 1279, radius: 48, targetArea: 'area_3a', targetX: 1193, targetY: 190, label: 'Area 3A · Pantai & Pelabuhan', directionHint: 'Selatan' },
+      { id: 'p_0_to_3a', x: 1193, y: 2620, radius: 48, targetArea: 'area_3a', targetX: 1193, targetY: 190, label: 'Area 3A · Pantai & Pelabuhan', directionHint: 'Selatan' },
       { id: 'p_0_to_2a', x: 2320, y: 1108, radius: 48, targetArea: 'area_2a', targetX: 190, targetY: 678, label: 'Area 2A · Hutan Lebat', directionHint: 'Timur' },
     ],
     signposts: [
@@ -825,7 +826,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
     portals: [
-      { id: 'p_3a_to_0', x: 1193, y: 73, radius: 48, targetArea: 'area_0', targetX: 1193, targetY: 1160, label: 'Area 0 · Rumah & Kebun', directionHint: 'Utara' },
+      { id: 'p_3a_to_0', x: 1193, y: 73, radius: 48, targetArea: 'area_0', targetX: 1193, targetY: 2500, label: 'Area 0 · Rumah & Kebun', directionHint: 'Utara' },
       { id: 'p_3a_to_3b', x: 2320, y: 672, radius: 48, targetArea: 'area_3b', targetX: 195, targetY: 672, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Timur' },
       { id: 'p_3a_to_3d', x: 75, y: 672, radius: 48, targetArea: 'area_3d', targetX: 2210, targetY: 672, label: 'Area 3D · Tanjung Bukit & Samudera', directionHint: 'Barat' },
     ],

@@ -19,6 +19,8 @@ import {
   BUILDINGS,
   POKEMON_SPECIES,
   SHIP_DOCKS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
   getPokemonCategoryColor,
   getPokemonCategoryLabel,
 } from '../data/gameData';
@@ -52,8 +54,8 @@ interface MapRouteDef {
   isShip?: boolean;
 }
 
-const BASE_UNIT_WIDTH = AREAS.area_0.width || 2400;
-const BASE_UNIT_HEIGHT = AREAS.area_0.height || 1350;
+const BASE_UNIT_WIDTH = WORLD_WIDTH;
+const BASE_UNIT_HEIGHT = WORLD_HEIGHT;
 
 const TILE_UNIT_W = 128;
 const TILE_UNIT_H = 72;
@@ -63,7 +65,7 @@ const MAP_PAD_X = 36;
 const MAP_PAD_TOP = 54;
 const MAP_PAD_BOTTOM = 88;
 const MAP_COLS = 8;
-const MAP_ROWS = 4;
+const MAP_ROWS = 4.4;
 
 const MAP_VIEW_W = MAP_PAD_X * 2 + MAP_COLS * TILE_UNIT_W + (MAP_COLS - 1) * GRID_GAP_X;
 const MAP_VIEW_H =
@@ -82,11 +84,11 @@ const MAP_NODES: MapNodeLayout[] = [
   { id: 'area_2b', shortCode: '2B', shortName: 'Rimba Timur', col: 5, row: 2, biome: 'forest' },
   { id: 'area_2c', shortCode: '2C', shortName: 'Lereng Volkanik', col: 6, row: 2, biome: 'volcano' },
   { id: 'area_2d', shortCode: '2D', shortName: 'Dataran Magma', col: 7, row: 2, biome: 'volcano' },
-  { id: 'area_underwater', shortCode: 'BL', shortName: 'Bawah Laut', col: 1, row: 3, biome: 'underwater' },
-  { id: 'area_3d', shortCode: '3D', shortName: 'Tanjung & Laut', col: 2, row: 3, biome: 'coast' },
-  { id: 'area_3a', shortCode: '3A', shortName: 'Pantai Tropis', col: 3, row: 3, biome: 'coast' },
-  { id: 'area_3b', shortCode: '3B', shortName: 'Palung Dimensi', col: 4, row: 3, biome: 'abyss' },
-  { id: 'area_3c', shortCode: '3C', shortName: 'Pulau Menara', col: 5, row: 3, biome: 'coast' },
+  { id: 'area_underwater', shortCode: 'BL', shortName: 'Bawah Laut', col: 1, row: 3.4, biome: 'underwater' },
+  { id: 'area_3d', shortCode: '3D', shortName: 'Tanjung & Laut', col: 2, row: 3.4, biome: 'coast' },
+  { id: 'area_3a', shortCode: '3A', shortName: 'Pantai Tropis', col: 3, row: 3.4, biome: 'coast' },
+  { id: 'area_3b', shortCode: '3B', shortName: 'Palung Dimensi', col: 4, row: 3.4, biome: 'abyss' },
+  { id: 'area_3c', shortCode: '3C', shortName: 'Pulau Menara', col: 5, row: 3.4, biome: 'coast' },
   {
     id: 'area_4d',
     shortCode: '4D',

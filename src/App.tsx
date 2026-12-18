@@ -2850,8 +2850,7 @@ export default function App() {
         layoutEditing={
           screen === 'LAYOUT_SETUP' &&
           !area0LayoutLoading &&
-          !area0LayoutSaving &&
-          !area0LayoutError
+          !area0LayoutSaving
         }
         area0Layout={draftArea0Layout}
         onArea0LayoutPreview={handleArea0LayoutPreview}

@@ -6,9 +6,9 @@ import {
 } from './tilesetRenderer';
 import {
   BUILDINGS,
+  AREA_0_HEIGHT,
   DEFAULT_AREA0_LAYOUT,
   GARDEN_ORIGIN,
-  WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../data/gameData';
 
@@ -90,7 +90,7 @@ function isWithinArea(rect: LayoutRect): boolean {
     rect.left >= LAYOUT_MARGIN &&
     rect.top >= LAYOUT_MARGIN &&
     rect.right <= WORLD_WIDTH - LAYOUT_MARGIN &&
-    rect.bottom <= WORLD_HEIGHT - LAYOUT_MARGIN
+    rect.bottom <= AREA_0_HEIGHT - LAYOUT_MARGIN
   );
 }
 

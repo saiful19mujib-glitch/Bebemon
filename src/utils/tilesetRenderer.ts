@@ -1635,8 +1635,8 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
   area_0: {
     baseStyle: 'meadow',
     roads: [
-      // Sumbu vertikal utama: Menghubungkan Portal Area 1A di Utara (1193, 73) ke Portal Area 3A di Selatan (1193, 1279)
-      { x: 1137, y: 40, w: 112, h: 1270, style: 'dirt' },
+      // Sumbu vertikal utama menghubungkan Portal Area 1A di utara ke Area 3A di selatan
+      { x: 1137, y: 40, w: 112, h: 2620, style: 'dirt' },
       // Cabang Timur Tengah menghubungkan sumbu utama melewati kompleks rumah dan kebun bersama
       { x: 1137, y: 460, w: 980, h: 96, style: 'dirt' },
       // Jalur vertikal halaman timur: Menghubungkan pekarangan rumah/kebun ke jalan Portal Area 2A
@@ -5816,13 +5816,14 @@ function renderArea0MeadowTerrain(ctx: CanvasRenderingContext2D): void {
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 0.34;
     const meadowZones = [
-      { x: 30, y: 30, w: 1095, h: 1290 },
+      { x: 30, y: 30, w: 1095, h: 2640 },
       { x: 1260, y: 30, w: 1110, h: 420 },
       { x: 1260, y: 565, w: 305, h: 485 },
       { x: 1915, y: 565, w: 100, h: 485 },
       { x: 1260, y: 740, w: 750, h: 310 },
       { x: 2125, y: 455, w: 245, h: 595 },
       { x: 1260, y: 1165, w: 1110, h: 155 },
+      { x: 1260, y: 1325, w: 1110, h: 1335 },
     ];
     for (const z of meadowZones) {
       ctx.save();
@@ -5849,6 +5850,8 @@ function renderArea0MeadowTerrain(ctx: CanvasRenderingContext2D): void {
       [1330, 145], [1415, 168], [1560, 165], [2205, 125], [2225, 360], [2200, 150], [2280, 325],
       [1295, 600], [1495, 620], [1505, 965], [1660, 775], [1940, 860], [2185, 645], [2265, 945],
       [1345, 1210], [1685, 1235], [1935, 1225], [2245, 1230],
+      [220, 1480], [520, 1615], [930, 1435], [1450, 1490], [1775, 1640], [2150, 1530],
+      [360, 1900], [750, 2085], [1510, 1940], [1935, 2150], [480, 2420], [1260, 2485], [2070, 2390],
     ];
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -5875,14 +5878,14 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   const jointColor = 'rgba(120, 113, 108, 0.24)';
 
   // Geometri jaringan jalan Desa Permulaan (Area 00)
-  // 1. Sumbu vertikal utama: x=1137..1249 (w=112), y=40..1310
+  // 1. Sumbu vertikal utama: x=1137..1249 (w=112), y=40..2660
   // 2. Cabang Timur Tengah (Rumah Player): x=1137..2117 (w=980), y=460..556 (h=96)
   // 3. Jalur vertikal halaman timur: x=2021..2117 (w=96), y=460..1156 (h=696)
   // 4. Cabang Timur Bawah (Portal 2A): x=1137..2320 (w=1183), y=1060..1156 (h=96)
   const sw = 14; // Lebar trotoar paving di kedua sisi jalan
 
   const sidewalkSegments = [
-    { x: 1137, y: 40, w: 112, h: 1270, r: 16 },
+    { x: 1137, y: 40, w: 112, h: 2620, r: 16 },
     { x: 1137, y: 460, w: 980, h: 96, r: 22 },
     // Halaman paving kompleks Rumah Coklat, Rumah Player, dan kebun bersama
     { x: 1335, y: 394, w: 850, h: 84, r: 18 },
@@ -5891,7 +5894,7 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   ];
 
   const asphaltSegments = [
-    { x: 1137 + sw, y: 40 + sw, w: 112 - sw * 2, h: 1270 - sw * 2, r: 10 },
+    { x: 1137 + sw, y: 40 + sw, w: 112 - sw * 2, h: 2620 - sw * 2, r: 10 },
     { x: 1137 + sw, y: 460 + sw, w: 980 - sw * 2, h: 96 - sw * 2, r: 14 },
     { x: 2021 + sw, y: 460 + sw, w: 96 - sw * 2, h: 696 - sw * 2, r: 14 },
     { x: 1137 + sw, y: 1060 + sw, w: 1183 - sw * 2, h: 96 - sw * 2, r: 10 },
@@ -5930,10 +5933,10 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   for (let gx = 1136; gx <= 2360; gx += 32) {
     ctx.beginPath();
     ctx.moveTo(gx, 40);
-    ctx.lineTo(gx, 1310);
+    ctx.lineTo(gx, 2660);
     ctx.stroke();
   }
-  for (let gy = 40; gy <= 1310; gy += 32) {
+  for (let gy = 40; gy <= 2660; gy += 32) {
     ctx.beginPath();
     ctx.moveTo(1136, gy);
     ctx.lineTo(2360, gy);
@@ -6027,7 +6030,7 @@ function renderArea0VillageRoads(ctx: CanvasRenderingContext2D): void {
   ctx.moveTo(1193, 550);
   ctx.lineTo(1193, 1066);
   ctx.moveTo(1193, 1150);
-  ctx.lineTo(1193, 1260);
+  ctx.lineTo(1193, 2580);
   ctx.stroke();
 
   // Horizontal tengah (y=508)

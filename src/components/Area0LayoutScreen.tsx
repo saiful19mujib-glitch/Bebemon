@@ -29,7 +29,7 @@ export const Area0LayoutScreen: React.FC<Area0LayoutScreenProps> = ({
   onContinue,
 }) => (
   <div className="w-full h-full pointer-events-none">
-    <section className="absolute left-3 top-3 sm:left-5 sm:top-5 max-w-sm rounded-2xl border border-[#D9CCB4] bg-[#F7F1E3]/95 p-4 shadow-lg pointer-events-auto">
+    <section className="absolute left-3 top-3 sm:left-5 sm:top-5 max-w-sm rounded-2xl border border-[#D9CCB4] bg-[#F7F1E3]/95 p-4 shadow-lg pointer-events-none">
       <div className="flex items-center gap-2 font-display text-base font-extrabold text-[#4A3728]">
         <MapPin className="h-5 w-5 text-[#D94E41]" />
         Tata Letak Bersama · Area 00
