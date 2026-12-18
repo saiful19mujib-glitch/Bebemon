@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Swords, Trophy, Users, X } from 'lucide-react';
+import { ArrowLeftRight, Swords, Users, X } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { POKEMON_SPECIES } from '../data/gameData';
-import { fetchLeaderboard } from '../services/cloudService';
 import {
   DuelInvite,
+  GameStateData,
   OnlinePlayerPresence,
-  TrainerProfile,
+  PokemonInstance,
+  TradeListing,
 } from '../types/game';
 import { AREA_LABELS } from '../utils/saveManager';
+import { TradePanel } from './TradePanel';
 
 interface PlayerChallengeModalProps {
   target: OnlinePlayerPresence;
@@ -196,46 +198,47 @@ export const IncomingDuelToast: React.FC<IncomingDuelToastProps> = ({
 };
 
 interface LeaderboardModalProps {
-  initialTab?: 'RANK' | 'ONLINE';
+  initialTab?: 'TRADE' | 'ONLINE';
   currentUid: string | null;
+  gameState: GameStateData;
   onlinePlayers: OnlinePlayerPresence[];
   canChallenge: boolean;
   inCoopParty: boolean;
+  tradeListings: TradeListing[];
+  tradeBusy: boolean;
+  tradeError: string | null;
+  onRefreshTrade: () => void;
+  onCreateTradeListing: (pokemon: PokemonInstance, source: 'team' | 'storage') => void;
+  onCancelTradeListing: (listingId: string) => void;
+  onSubmitTradeOffer: (listingId: string, offerCoins: number) => void;
+  onWithdrawTradeOffer: (listingId: string, offerId: string) => void;
+  onRespondTradeOffer: (listingId: string, offerId: string, action: 'ACCEPT' | 'REJECT') => void;
   onChallengePlayer: (targetUid: string) => void;
   onInviteCoopPlayer: (targetUid: string) => void;
   onClose: () => void;
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
-  initialTab = 'RANK',
+  initialTab = 'TRADE',
   currentUid,
+  gameState,
   onlinePlayers,
   canChallenge,
   inCoopParty,
+  tradeListings,
+  tradeBusy,
+  tradeError,
+  onRefreshTrade,
+  onCreateTradeListing,
+  onCancelTradeListing,
+  onSubmitTradeOffer,
+  onWithdrawTradeOffer,
+  onRespondTradeOffer,
   onChallengePlayer,
   onInviteCoopPlayer,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'RANK' | 'ONLINE'>(initialTab);
-  const [entries, setEntries] = useState<TrainerProfile[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const loadRank = async () => {
-    if (!currentUid) return;
-    setLoading(true);
-    try {
-      const list = await fetchLeaderboard(25);
-      setEntries(list);
-    } catch {
-      // handled gracefully
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadRank();
-  }, [currentUid]);
+  const [tab, setTab] = useState<'TRADE' | 'ONLINE'>(initialTab);
 
   useEffect(() => {
     setTab(initialTab);
@@ -243,12 +246,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#2B2118]/65 p-4">
-      <div className="w-full max-w-2xl max-h-[88vh] bg-[#F7F1E3] border border-[#D9CCB4] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[88vh] bg-[#F7F1E3] border border-[#D9CCB4] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 bg-[#EFE6D2] border-b border-[#D9CCB4]">
           <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-[#D97706]" />
+            <ArrowLeftRight className="w-4 h-4 text-[#D97706]" />
             <h2 className="font-display text-base font-bold text-[#4A3728]">
-              Arena PvP &amp; Papan Peringkat
+              Menu Connect (Trade &amp; Online)
             </h2>
           </div>
           <button
@@ -269,13 +272,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                setTab('RANK');
+                setTab('TRADE');
               }}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                tab === 'RANK' ? 'bg-[#FFFDF8] text-[#4A3728] shadow-sm' : 'text-[#7A6652]'
+                tab === 'TRADE' ? 'bg-[#FFFDF8] text-[#4A3728] shadow-sm' : 'text-[#7A6652]'
               }`}
             >
-              Papan Peringkat
+              Trade Pokémon ({tradeListings.length})
             </button>
             <button
               type="button"
@@ -290,72 +293,27 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               Pemain Online ({onlinePlayers.length})
             </button>
           </div>
-
-          {tab === 'RANK' && currentUid && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                void loadRank();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Segarkan</span>
-            </button>
-          )}
         </div>
 
         <div className="p-5 overflow-y-auto space-y-3 parchment-scroll">
           {!currentUid ? (
             <div className="p-4 rounded-xl bg-[#EFE6D2]/70 border border-[#D9CCB4] text-sm text-[#7A6652] text-center">
-              Masuk dengan Akun Google terlebih dahulu melalui menu Simpan atau Layar Awal untuk mengakses Papan Peringkat dan duel PvP online.
+              Masuk dengan Akun Google terlebih dahulu melalui menu Simpan atau Layar Awal untuk mengakses Trade Pokémon dan fitur online.
             </div>
-          ) : tab === 'RANK' ? (
-            loading && entries.length === 0 ? (
-              <div className="text-sm text-[#7A6652] text-center py-6">Memuat peringkat...</div>
-            ) : entries.length === 0 ? (
-              <div className="text-sm text-[#7A6652] text-center py-6">Belum ada pelatih terdaftar.</div>
-            ) : (
-              entries.map((tr, i) => {
-                const sp = POKEMON_SPECIES[tr.activeSpeciesId];
-                const isSelf = tr.uid === currentUid;
-                return (
-                  <div
-                    key={tr.uid}
-                    className={`flex items-center justify-between gap-3 p-3 rounded-xl border ${
-                      isSelf ? 'bg-[#FFFDF8] border-[#D94E41]' : 'bg-[#FFFDF8] border-[#D9CCB4]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-7 text-center font-display text-sm font-extrabold text-[#D97706] tabular-nums shrink-0">
-                        #{i + 1}
-                      </span>
-                      {sp && (
-                        <img
-                          src={sp.spritePath}
-                          alt={sp.name}
-                          className="w-9 h-9 object-contain shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#4A3728] truncate">
-                          {tr.displayName} {isSelf ? '(Anda)' : ''}
-                        </div>
-                        <div className="text-xs text-[#7A6652] tabular-nums">
-                          {tr.wins} Menang · {tr.losses} Kalah · Tim {tr.teamCount} Pokémon
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-display text-sm font-extrabold text-[#4A3728] tabular-nums">
-                        {tr.pvpRating} Poin
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )
+          ) : tab === 'TRADE' ? (
+            <TradePanel
+              currentUid={currentUid}
+              gameState={gameState}
+              listings={tradeListings}
+              busy={tradeBusy}
+              error={tradeError}
+              onRefresh={onRefreshTrade}
+              onCreateListing={onCreateTradeListing}
+              onCancelListing={onCancelTradeListing}
+              onSubmitOffer={onSubmitTradeOffer}
+              onWithdrawOffer={onWithdrawTradeOffer}
+              onRespondOffer={onRespondTradeOffer}
+            />
           ) : onlinePlayers.length === 0 ? (
             <div className="p-4 rounded-xl bg-[#EFE6D2]/70 border border-[#D9CCB4] text-sm text-[#7A6652] text-center flex flex-col items-center gap-2">
               <Users className="w-5 h-5 text-[#7A6652]" />

@@ -11,28 +11,69 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { GARDEN_PLOT_COUNT, normalizePokemonInstance } from '../data/gameData';
+import {
+  GARDEN_PLOT_COUNT,
+  REMOVED_BERRY_IDS,
+  RENTED_GARDEN_PLOT_COUNT,
+  normalizeImproveCardBag,
+  normalizePokemonInstance,
+} from '../data/gameData';
+import { syncQuestState } from '../data/quests';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import { CloudSaveSummary, GameStateData, GardenPlot, TrainerProfile } from '../types/game';
 import { normalizeCharacterId, normalizeSpeedMultiplier } from '../utils/saveManager';
+
+function sanitizeCloudBerryStock(raw: Record<string, number> | undefined): Record<string, number> {
+  const next: Record<string, number> = {};
+  if (!raw) return next;
+  for (const [id, qty] of Object.entries(raw)) {
+    if (REMOVED_BERRY_IDS.has(id)) continue;
+    const cleanQty = Math.max(0, Math.floor(Number(qty) || 0));
+    if (cleanQty > 0) next[id] = cleanQty;
+  }
+  return next;
+}
 
 function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const plots = Array.isArray(parsed.gardenPlots) ? parsed.gardenPlots : [];
   const normalizedPlots: GardenPlot[] = Array.from({ length: GARDEN_PLOT_COUNT }, (_, index) => {
     const existing = plots[index];
-    return existing
+    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
+      ? { ...existing, index }
+      : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
+  });
+
+  const rentedPlots = Array.isArray(parsed.rentedGardenPlots) ? parsed.rentedGardenPlots : [];
+  const normalizedRentedPlots: GardenPlot[] = Array.from({ length: RENTED_GARDEN_PLOT_COUNT }, (_, index) => {
+    const existing = rentedPlots[index];
+    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
       ? { ...existing, index }
       : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
   });
 
   return {
     ...parsed,
+    areaId: (parsed.areaId as string) === 'area_3' ? 'area_3a' : (parsed.areaId || 'area_0'),
     characterId: normalizeCharacterId(parsed.characterId),
     team: Array.isArray(parsed.team) ? parsed.team.map(normalizePokemonInstance) : [],
     storage: Array.isArray(parsed.storage) ? parsed.storage.map(normalizePokemonInstance) : [],
+    bag: {
+      balls: {
+        poke_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.poke_ball) || 0)),
+        ultra_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.ultra_ball) || 0)),
+        master_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.master_ball) || 0)),
+      },
+      berries: sanitizeCloudBerryStock(parsed.bag?.berries),
+      seeds: sanitizeCloudBerryStock(parsed.bag?.seeds),
+      cards: normalizeImproveCardBag(parsed.bag?.cards),
+    },
+    homeInventory: sanitizeCloudBerryStock(parsed.homeInventory),
     gardenPlots: normalizedPlots,
+    rentedGardenPlots: normalizedRentedPlots,
+    rentedGardenExpiryDay: typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
+    quests: syncQuestState(parsed.quests, parsed.totalDays || 1),
   };
 }
 

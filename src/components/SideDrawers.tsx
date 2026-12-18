@@ -21,23 +21,80 @@ import {
   AREAS,
   BERRIES,
   BERRY_MAP,
+  FUSION_FORMS,
+  IMPROVE_CARDS,
+  IMPROVE_CARD_ORDER,
+  MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
   POKE_BALLS,
   POKEMON_LIST,
   POKEMON_SPECIES,
+  getPokemonCategoryBySpeciesId,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
 } from '../data/gameData';
 import {
   ActiveModal,
   BallId,
   CloudSaveSummary,
+  FusionFormId,
   GameStateData,
+  MoveDef,
+  PokemonCategory,
+  PokemonType,
   SaveSlotSummary,
   TasTab,
   TrainerProfile,
 } from '../types/game';
 import { AREA_LABELS, SEASON_NAMES } from '../utils/saveManager';
 import { BagEncyclopediaView } from './BagEncyclopediaView';
+import { ImproveCardArtwork } from './ImproveCardArtwork';
 import { PokemonEncyclopediaView } from './PokemonEncyclopediaView';
+
+function resolveDrawerPokemonMeta(speciesId: string): {
+  name: string;
+  types: PokemonType[];
+  spritePath: string;
+  moves: MoveDef[];
+  maxLevel: number;
+  category: PokemonCategory | 'fusion';
+  categoryLabel: 'Basic' | 'Median' | 'Strong' | 'Fusion';
+} {
+  const sp = POKEMON_SPECIES[speciesId];
+  if (sp) {
+    return {
+      name: sp.name,
+      types: sp.types,
+      spritePath: sp.spritePath,
+      moves: sp.moves,
+      maxLevel: MAX_POKEMON_LEVEL,
+      category: sp.category,
+      categoryLabel: getPokemonCategoryLabel(sp.category) as 'Basic' | 'Median' | 'Strong',
+    };
+  }
+  const fusion = FUSION_FORMS[speciesId as FusionFormId];
+  if (fusion) {
+    return {
+      name: fusion.name,
+      types: fusion.types,
+      spritePath: fusion.spritePath,
+      moves: fusion.moves,
+      maxLevel: MAX_MEGA_FUSION_LEVEL,
+      category: 'fusion',
+      categoryLabel: 'Fusion',
+    };
+  }
+  const fallback = POKEMON_SPECIES.pikachu;
+  return {
+    name: fallback.name,
+    types: fallback.types,
+    spritePath: fallback.spritePath,
+    moves: fallback.moves,
+    maxLevel: MAX_POKEMON_LEVEL,
+    category: fallback.category,
+    categoryLabel: getPokemonCategoryLabel(fallback.category) as 'Basic' | 'Median' | 'Strong',
+  };
+}
 
 interface SideDrawersProps {
   modal: Exclude<
@@ -105,6 +162,7 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
       : 'TIM'
   );
   const [teamTab, setTeamTab] = useState<'TEAM' | 'STORAGE' | 'DEX'>('TEAM');
+  const [teamCategoryFilter, setTeamCategoryFilter] = useState<'ALL' | PokemonCategory>('ALL');
   const [berryTab, setBerryTab] = useState<'INVENTORY' | 'ENCYCLOPEDIA'>('INVENTORY');
   const [selectedBerryForHeal, setSelectedBerryForHeal] = useState<string | null>(null);
 
@@ -125,9 +183,9 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
   const TAS_TAB_TITLES: Record<TasTab, string> = {
     TIM: `Tim, Penyimpanan & Pokédex (${POKEMON_LIST.length} Spesies)`,
     BERRY: berryTab === 'ENCYCLOPEDIA' ? 'Berry & Ensiklopedia Item' : 'Berry & Bibit Kebun',
-    POKEBALL: 'Koleksi Poké Ball',
+    POKEBALL: 'Poké Ball & Kartu Improve',
     SIMPAN: 'Simpan & Kelola Permainan',
-    ENSIKLOPEDIA: 'Ensiklopedia Pokémon (Normal, Kuat, Mega, Fusion & Hyper)',
+    ENSIKLOPEDIA: 'Ensiklopedia Pokémon (Basic, Median, Strong, Mega, Fusion & Hyper)',
   };
 
   const title =
@@ -168,7 +226,7 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                 [
                   { id: 'TIM' as const, label: `Tim (${gameState.team.length}/6)`, icon: Users },
                   { id: 'BERRY' as const, label: 'Berry', icon: Sprout },
-                  { id: 'POKEBALL' as const, label: 'Pokeball', icon: CircleDot },
+                  { id: 'POKEBALL' as const, label: 'Bola & Kartu', icon: CircleDot },
                   { id: 'SIMPAN' as const, label: 'Simpan', icon: Save },
                   { id: 'ENSIKLOPEDIA' as const, label: 'Ensiklopedia', icon: BookOpen },
                 ] as const
@@ -315,17 +373,15 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                                     </span>
                                   </div>
                                   <div className="text-xs text-[#7A6652]">
-                                    {b.category === 'spesial'
-                                      ? 'Semua musim · Waktu tumbuh 5 hari'
-                                      : isIdeal
-                                        ? 'Cocok dengan musim ini'
-                                        : `Lebih cepat di Musim ${
-                                            SEASON_NAMES[
-                                              ['semi', 'panas', 'gugur', 'salju'].indexOf(
-                                                b.preferredSeason!
-                                              )
-                                            ]
-                                          }`}
+                                    {isIdeal
+                                      ? 'Cocok dengan musim ini'
+                                      : `Lebih cepat di Musim ${
+                                          SEASON_NAMES[
+                                            ['semi', 'panas', 'gugur', 'salju'].indexOf(
+                                              b.preferredSeason!
+                                            )
+                                          ]
+                                        }`}
                                   </div>
                                 </div>
                               </div>
@@ -348,193 +404,304 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
           })()}
 
           {/* TAB TIM, PENYIMPANAN & POKEDEX */}
-          {modal.type === 'BAG' && tasTab === 'TIM' && (
-            <>
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
-                {[
-                  { id: 'TEAM' as const, label: `Tim Aktif (${gameState.team.length}/6)` },
-                  { id: 'STORAGE' as const, label: `Kotak (${gameState.storage.length})` },
-                  {
-                    id: 'DEX' as const,
-                    label: `Pokédex (${gameState.caughtSpeciesIds.length}/${POKEMON_LIST.length})`,
-                  },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setTeamTab(t.id);
-                    }}
-                    className={`py-2 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      teamTab === t.id
-                        ? 'bg-[#F7F1E3] text-[#4A3728] shadow-sm border border-[#D9CCB4]'
-                        : 'text-[#7A6652]'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+          {modal.type === 'BAG' && tasTab === 'TIM' && (() => {
+            const activeCategoryPool: Array<'basic' | 'median' | 'strong' | 'fusion'> =
+              teamTab === 'TEAM'
+                ? gameState.team.map((p) => getPokemonCategoryBySpeciesId(p.speciesId))
+                : teamTab === 'STORAGE'
+                  ? gameState.storage.map((p) => getPokemonCategoryBySpeciesId(p.speciesId))
+                  : POKEMON_LIST.map((sp) => sp.category);
 
-              {teamTab === 'TEAM' && (
-                <div className="space-y-2.5">
-                  {gameState.team.map((poke) => {
-                    const sp = POKEMON_SPECIES[poke.speciesId];
-                    const isLead = poke.uid === gameState.activePokemonUid;
+            const categoryCounts: Record<PokemonCategory, number> = {
+              basic: activeCategoryPool.filter((c) => c === 'basic').length,
+              median: activeCategoryPool.filter((c) => c === 'median').length,
+              strong: activeCategoryPool.filter((c) => c === 'strong').length,
+            };
+
+            const filteredTeam =
+              teamCategoryFilter === 'ALL'
+                ? gameState.team
+                : gameState.team.filter(
+                    (p) => getPokemonCategoryBySpeciesId(p.speciesId) === teamCategoryFilter
+                  );
+
+            const filteredStorage =
+              teamCategoryFilter === 'ALL'
+                ? gameState.storage
+                : gameState.storage.filter(
+                    (p) => getPokemonCategoryBySpeciesId(p.speciesId) === teamCategoryFilter
+                  );
+
+            const filteredDex =
+              teamCategoryFilter === 'ALL'
+                ? POKEMON_LIST
+                : POKEMON_LIST.filter((sp) => sp.category === teamCategoryFilter);
+
+            return (
+              <>
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
+                  {[
+                    { id: 'TEAM' as const, label: `Tim Aktif (${gameState.team.length}/6)` },
+                    { id: 'STORAGE' as const, label: `Kotak (${gameState.storage.length})` },
+                    {
+                      id: 'DEX' as const,
+                      label: `Pokédex (${gameState.caughtSpeciesIds.length}/${POKEMON_LIST.length})`,
+                    },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setTeamTab(t.id);
+                      }}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                        teamTab === t.id
+                          ? 'bg-[#F7F1E3] text-[#4A3728] shadow-sm border border-[#D9CCB4]'
+                          : 'text-[#7A6652]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-[#7A6652] mr-1 whitespace-nowrap">
+                    Kategori:
+                  </span>
+                  {(
+                    [
+                      { id: 'ALL' as const, label: `Semua (${activeCategoryPool.length})` },
+                      { id: 'basic' as const, label: `Basic (${categoryCounts.basic})` },
+                      { id: 'median' as const, label: `Median (${categoryCounts.median})` },
+                      { id: 'strong' as const, label: `Strong (${categoryCounts.strong})` },
+                    ] as const
+                  ).map((cat) => {
+                    const active = teamCategoryFilter === cat.id;
+                    const color = cat.id === 'ALL' ? '#4A3728' : getPokemonCategoryColor(cat.id);
                     return (
-                      <div
-                        key={poke.uid}
-                        className={`p-3.5 rounded-xl border bg-[#FFFDF8] ${
-                          isLead ? 'border-[#D94E41]' : 'border-[#D9CCB4]'
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setTeamCategoryFilter(cat.id);
+                        }}
+                        aria-pressed={active}
+                        style={
+                          active
+                            ? { backgroundColor: color, borderColor: color, color: '#FFFFFF' }
+                            : undefined
+                        }
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
+                          active
+                            ? 'border shadow-xs'
+                            : 'bg-[#FFFDF8] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
                         }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <img
-                              src={sp.spritePath}
-                              alt={sp.name}
-                              referrerPolicy="no-referrer"
-                              className="w-12 h-12 object-contain shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#4A3728]">
-                                {sp.name} ·{' '}
-                                <span className="text-[#D94E41] tabular-nums">
-                                  Lv.{poke.level}
-                                </span>
-                                {isLead && (
-                                  <span className="ml-2 text-xs font-semibold text-[#2F855A]">
-                                    (Utama)
-                                  </span>
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {teamTab === 'TEAM' && (
+                  <div className="space-y-2.5">
+                    {filteredTeam.length === 0 ? (
+                      <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                        Tidak ada Pokémon kategori {getPokemonCategoryLabel(teamCategoryFilter === 'ALL' ? 'basic' : teamCategoryFilter)} di Tim Aktif.
+                      </div>
+                    ) : (
+                      filteredTeam.map((poke) => {
+                        const meta = resolveDrawerPokemonMeta(poke.speciesId);
+                        const isLead = poke.uid === gameState.activePokemonUid;
+                        return (
+                          <div
+                            key={poke.uid}
+                            className={`p-3.5 rounded-xl border bg-[#FFFDF8] ${
+                              isLead ? 'border-[#D94E41]' : 'border-[#D9CCB4]'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <img
+                                  src={meta.spritePath}
+                                  alt={meta.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-12 object-contain shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold text-[#4A3728]">
+                                    {meta.name} ·{' '}
+                                    <span className="text-[#D94E41] tabular-nums">
+                                      Lv.{poke.level}
+                                    </span>{' '}
+                                    ·{' '}
+                                    <span
+                                      className="font-bold whitespace-nowrap"
+                                      style={{ color: getPokemonCategoryColor(meta.categoryLabel) }}
+                                    >
+                                      {meta.categoryLabel}
+                                    </span>
+                                    {isLead && (
+                                      <span className="ml-2 text-xs font-semibold text-[#2F855A]">
+                                        (Utama)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-[#7A6652] tabular-nums">
+                                    Tipe: {meta.types.join(' / ')} · HP {poke.hp}/{poke.maxHp} · EXP{' '}
+                                    {poke.level >= meta.maxLevel ? 'Maks' : `${poke.exp}/${poke.nextExp}`} · ATK{' '}
+                                    {poke.atk} · DEF {poke.def} · SPD {poke.spd}
+                                  </div>
+                                  <div className="text-[16.5px] leading-snug text-[#7A6652] mt-1">
+                                    Jurus: {meta.moves.map((m) => m.name).join(' · ')}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {!isLead && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSetActivePokemon(poke.uid)}
+                                    className="px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] cursor-pointer whitespace-nowrap"
+                                  >
+                                    Jadikan Utama
+                                  </button>
+                                )}
+                                {gameState.team.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSwapTeamStorage(poke.uid, null)}
+                                    className="px-3 py-1.5 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer whitespace-nowrap"
+                                  >
+                                    Simpan ke Kotak
+                                  </button>
                                 )}
                               </div>
-                              <div className="text-xs text-[#7A6652] tabular-nums">
-                                Tipe: {sp.types.join(' / ')} · HP {poke.hp}/{poke.maxHp} · EXP{' '}
-                                {poke.level >= MAX_POKEMON_LEVEL ? 'Maks' : `${poke.exp}/${poke.nextExp}`} · ATK{' '}
-                                {poke.atk} · DEF {poke.def} · SPD {poke.spd}
-                              </div>
-                              <div className="text-[16.5px] leading-snug text-[#7A6652] mt-1">
-                                Jurus: {sp.moves.map((m) => m.name).join(' · ')}
-                              </div>
                             </div>
                           </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            {!isLead && (
-                              <button
-                                type="button"
-                                onClick={() => onSetActivePokemon(poke.uid)}
-                                className="px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] cursor-pointer whitespace-nowrap"
-                              >
-                                Jadikan Utama
-                              </button>
-                            )}
-                            {gameState.team.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => onSwapTeamStorage(poke.uid, null)}
-                                className="px-3 py-1.5 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer whitespace-nowrap"
-                              >
-                                Simpan ke Kotak
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                {teamTab === 'STORAGE' && (
+                  <div className="space-y-2.5">
+                    {gameState.storage.length === 0 ? (
+                      <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                        Kotak penyimpanan kosong. Pokémon ke-7 dan seterusnya yang Anda tangkap akan tersimpan di sini.
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    ) : filteredStorage.length === 0 ? (
+                      <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                        Tidak ada Pokémon kategori {getPokemonCategoryLabel(teamCategoryFilter === 'ALL' ? 'basic' : teamCategoryFilter)} di Kotak Penyimpanan.
+                      </div>
+                    ) : (
+                      filteredStorage.map((poke) => {
+                        const meta = resolveDrawerPokemonMeta(poke.speciesId);
+                        return (
+                          <div
+                            key={poke.uid}
+                            className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4]"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={meta.spritePath}
+                                alt={meta.name}
+                                referrerPolicy="no-referrer"
+                                className="w-11 h-11 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-[#4A3728] truncate">
+                                  {meta.name} · Lv.{poke.level} ·{' '}
+                                  <span
+                                    className="font-bold whitespace-nowrap"
+                                    style={{ color: getPokemonCategoryColor(meta.categoryLabel) }}
+                                  >
+                                    {meta.categoryLabel}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-[#7A6652] tabular-nums">
+                                  HP {poke.hp}/{poke.maxHp} · {meta.types.join(' / ')} · EXP{' '}
+                                  {poke.level >= meta.maxLevel ? 'Maks' : `${poke.exp}/${poke.nextExp}`}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={gameState.team.length >= 6}
+                              onClick={() => onSwapTeamStorage(null, poke.uid)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" />
+                              <span>Masukkan ke Tim</span>
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
 
-              {teamTab === 'STORAGE' && (
-                <div className="space-y-2.5">
-                  {gameState.storage.length === 0 ? (
+                {teamTab === 'DEX' && (
+                  filteredDex.length === 0 ? (
                     <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
-                      Kotak penyimpanan kosong. Pokémon ke-7 dan seterusnya yang Anda tangkap akan tersimpan di sini.
+                      Tidak ada spesies pada kategori ini.
                     </div>
                   ) : (
-                    gameState.storage.map((poke) => {
-                      const sp = POKEMON_SPECIES[poke.speciesId];
-                      return (
-                        <div
-                          key={poke.uid}
-                          className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4]"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {filteredDex.map((sp) => {
+                        const caught = gameState.caughtSpeciesIds.includes(sp.id);
+                        const catLabel = getPokemonCategoryLabel(sp.category);
+                        return (
+                          <div
+                            key={sp.id}
+                            className={`flex items-center gap-3 p-3 rounded-xl border ${
+                              caught
+                                ? 'bg-[#FFFDF8] border-[#D9CCB4]'
+                                : 'bg-[#EFE6D2]/50 border-[#D9CCB4]/70 opacity-75'
+                            }`}
+                          >
                             <img
                               src={sp.spritePath}
                               alt={sp.name}
                               referrerPolicy="no-referrer"
-                              className="w-11 h-11 object-contain shrink-0"
+                              className={`w-11 h-11 object-contain shrink-0 ${
+                                caught ? '' : 'grayscale opacity-50'
+                              }`}
                             />
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-[#4A3728] truncate">
-                                {sp.name} · Lv.{poke.level}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#4A3728]">
+                                <span className="truncate">
+                                  #{String(sp.dexNumber).padStart(2, '0')} {sp.name}
+                                </span>
+                                <span className={caught ? 'text-[#2F855A]' : 'text-[#7A6652]'}>
+                                  {caught ? 'Tertangkap' : `Area ${AREAS[sp.habitatArea].code}`}
+                                </span>
                               </div>
-                              <div className="text-xs text-[#7A6652] tabular-nums">
-                                HP {poke.hp}/{poke.maxHp} · {sp.types.join(' / ')} · EXP{' '}
-                                {poke.level >= MAX_POKEMON_LEVEL ? 'Maks' : `${poke.exp}/${poke.nextExp}`}
+                              <div className="text-[16.5px] leading-snug text-[#7A6652]">
+                                {sp.types.join(' / ')} ·{' '}
+                                <span
+                                  className="font-bold whitespace-nowrap"
+                                  style={{ color: getPokemonCategoryColor(catLabel) }}
+                                >
+                                  {catLabel}
+                                </span>{' '}
+                                · Rekomendasi Lv.{sp.recommendedLevel}
                               </div>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            disabled={gameState.team.length >= 6}
-                            onClick={() => onSwapTeamStorage(null, poke.uid)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] disabled:opacity-40 cursor-pointer whitespace-nowrap"
-                          >
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
-                            <span>Masukkan ke Tim</span>
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {teamTab === 'DEX' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {POKEMON_LIST.map((sp) => {
-                    const caught = gameState.caughtSpeciesIds.includes(sp.id);
-                    return (
-                      <div
-                        key={sp.id}
-                        className={`flex items-center gap-3 p-3 rounded-xl border ${
-                          caught
-                            ? 'bg-[#FFFDF8] border-[#D9CCB4]'
-                            : 'bg-[#EFE6D2]/50 border-[#D9CCB4]/70 opacity-75'
-                        }`}
-                      >
-                        <img
-                          src={sp.spritePath}
-                          alt={sp.name}
-                          referrerPolicy="no-referrer"
-                          className={`w-11 h-11 object-contain shrink-0 ${
-                            caught ? '' : 'grayscale opacity-50'
-                          }`}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#4A3728]">
-                            <span className="truncate">
-                              #{String(sp.dexNumber).padStart(2, '0')} {sp.name}
-                            </span>
-                            <span className={caught ? 'text-[#2F855A]' : 'text-[#7A6652]'}>
-                              {caught ? 'Tertangkap' : `Area ${AREAS[sp.habitatArea].code}`}
-                            </span>
-                          </div>
-                          <div className="text-[16.5px] leading-snug text-[#7A6652]">
-                            {sp.types.join(' / ')} · Rekomendasi Lv.{sp.recommendedLevel}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+              </>
+            );
+          })()}
 
           {/* TAB BERRY & BIBIT */}
           {modal.type === 'BAG' && tasTab === 'BERRY' && (
@@ -573,15 +740,14 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                 </h3>
                 <div className="divide-y divide-[#D9CCB4] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
                   {BERRIES.filter(
-                    (b) => !b.summonOnly && b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
+                    (b) => b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
                   ).length === 0 ? (
                     <div className="p-4 text-xs text-[#7A6652] text-center">
                       Belum ada Berry penyembuh di Tas. Ambil dari Inventori Rumah atau beli di Poke Center & Mart.
                     </div>
                   ) : (
                     BERRIES.filter(
-                      (b) =>
-                        !b.summonOnly && b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
+                      (b) => b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
                     ).map((b) => (
                       <div key={b.id} className="p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
@@ -633,48 +799,6 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                       </div>
                     ))
                   )}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs font-bold text-[#7A6652] mb-2">
-                  Berry Max (Syarat 1× Let&apos;s Join ! per Battle)
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {BERRIES.filter((b) => b.category === 'spesial').map((b) => {
-                    const qty = gameState.bag.berries[b.id] || 0;
-                    return (
-                      <div
-                        key={b.id}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4]"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-3.5 h-3.5 rounded-full shrink-0"
-                            style={
-                              b.dualColor
-                                ? {
-                                    background: `linear-gradient(135deg, ${b.color} 50%, ${b.dualColor} 50%)`,
-                                    border: '1px solid #4A3728',
-                                  }
-                                : { backgroundColor: b.color }
-                            }
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#4A3728] truncate">
-                              {b.name}
-                            </div>
-                            <div className="text-[16.5px] leading-snug text-[#7A6652] truncate">
-                              Jual {b.berrySellPrice} Koin · Let&apos;s Join !
-                            </div>
-                          </div>
-                        </div>
-                        <span className="text-sm font-bold text-[#4A3728] tabular-nums shrink-0">
-                          {qty}×
-                        </span>
-                      </div>
-                    );
-                  })}
                 </div>
               </div>
 
@@ -749,6 +873,53 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="pt-2 space-y-2.5">
+                <div className="p-3 rounded-xl bg-[#EFE6D2]/75 border border-[#D9CCB4] text-xs text-[#4A3728]">
+                  <strong>Kartu Improve Battle:</strong> Wajib dimiliki untuk mengaktifkan Fusion, Mega, dan Hyper di pertarungan Solo, Co-op, maupun PvP. Setiap pembelian menambah <strong>10× pemakaian</strong> (beli di Poke Center &amp; Mart Area 1B / Area 2D).
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {IMPROVE_CARD_ORDER.map((cardId) => {
+                    const card = IMPROVE_CARDS[cardId];
+                    const uses = gameState.bag.cards?.[cardId] || 0;
+                    return (
+                      <div
+                        key={cardId}
+                        className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ImproveCardArtwork cardId={cardId} className="w-8 h-11 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="font-display text-sm font-bold text-[#4A3728] truncate">
+                                  {card.name}
+                                </div>
+                                <div className="text-[11px] font-semibold" style={{ color: card.accentColor }}>
+                                  {card.targetLabel}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-sm font-bold tabular-nums shrink-0 ${
+                                uses > 0 ? 'text-[#2F855A]' : 'text-[#D94E41]'
+                              }`}
+                            >
+                              {uses}×
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#7A6652] leading-relaxed">
+                            {card.description}
+                          </p>
+                        </div>
+                        <div className="pt-2 border-t border-[#D9CCB4] text-xs text-[#7A6652] tabular-nums">
+                          Harga {card.buyPrice.toLocaleString('id-ID')} Koin · {card.usesPerCard}× pakai/kartu
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

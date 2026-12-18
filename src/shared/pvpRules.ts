@@ -6,6 +6,7 @@ import {
   MEGA_MIN_LEVEL,
   POKEMON_LEVEL_STEP,
   canMegaEvolve,
+  getMegaDisplayInfo,
 } from '../data/gameData';
 import {
   FusionFormId,
@@ -51,29 +52,6 @@ export function resetImproveOnSwitch(improve: RemoteSideImproveState): RemoteSid
   };
 }
 
-function getMegaDisplayInfo(
-  speciesId: string,
-  baseName: string,
-  baseSpritePath: string,
-  megaForm?: 'x' | 'y' | 'primal' | 'mega'
-): { name: string; spritePath: string } {
-  if (speciesId === 'mewtwo') {
-    return megaForm === 'x'
-      ? { name: 'Mega Mewtwo X', spritePath: '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png' }
-      : { name: 'Mega Mewtwo Y', spritePath: '/assets/aistudio/mega_mewtwo_y_152e53b1.png' };
-  }
-  if (speciesId === 'groudon') {
-    return { name: 'Primal Groudon', spritePath: '/assets/aistudio/primal_groudan_6158dd74.png' };
-  }
-  if (speciesId === 'kyogre') {
-    return { name: 'Primal Kyogre', spritePath: '/assets/aistudio/primal_kyogre_9f1b6e66.png' };
-  }
-  if (speciesId === 'rayquaza') {
-    return { name: 'Mega Rayquaza', spritePath: '/assets/aistudio/mega_rayquaza_2cf3cf60.png' };
-  }
-  return { name: `Mega ${baseName}`, spritePath: baseSpritePath };
-}
-
 export function getEffectiveStagePokemon(
   team: PvpBattlePokemon[],
   activeIndex: number,
@@ -107,7 +85,8 @@ export function getEffectiveStagePokemon(
         basePokemon.speciesId,
         basePokemon.name,
         basePokemon.spritePath,
-        improve.megaForm
+        improve.megaForm,
+        basePokemon.types
       );
       return {
         mode: 'HYPER',
@@ -116,6 +95,7 @@ export function getEffectiveStagePokemon(
           ...basePokemon,
           level: basePokemon.level + POKEMON_LEVEL_STEP * 2,
           name: `Hyper ${megaInfo.name}`,
+          types: megaInfo.types ?? basePokemon.types,
           spritePath: megaInfo.spritePath,
           atk: Math.round(basePokemon.atk * 2.0),
           def: Math.round(basePokemon.def * 2.0),
@@ -135,7 +115,8 @@ export function getEffectiveStagePokemon(
       basePokemon.speciesId,
       basePokemon.name,
       basePokemon.spritePath,
-      improve.megaForm
+      improve.megaForm,
+      basePokemon.types
     );
     return {
       mode: 'MEGA',
@@ -144,6 +125,7 @@ export function getEffectiveStagePokemon(
         ...basePokemon,
         level: basePokemon.level + POKEMON_LEVEL_STEP,
         name: megaInfo.name,
+        types: megaInfo.types ?? basePokemon.types,
         spritePath: megaInfo.spritePath,
         atk: Math.round(basePokemon.atk * 1.5),
         def: Math.round(basePokemon.def * 1.5),
@@ -313,7 +295,7 @@ export function applyRemoteBerryHeal(
     }
   | { ok: false; error: string } {
   const berry = BERRY_MAP[berryId];
-  if (!berry || berry.summonOnly || berry.healAmount <= 0) {
+  if (!berry || berry.healAmount <= 0) {
     return { ok: false, error: 'Berry penyembuh tidak valid.' };
   }
 

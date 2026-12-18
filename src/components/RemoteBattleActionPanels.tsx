@@ -3,11 +3,9 @@ import { ArrowLeft, Check } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
   BERRIES,
-  BERRY_MAP,
   FUSION_FORM_LIST,
   FUSION_MIN_LEVEL,
-  HYPER_BERRY_COST,
-  HYPER_BERRY_ID,
+  MEGA_ELIGIBLE_SPECIES_COUNT,
   MEGA_MIN_LEVEL,
   POKEMON_LEVEL_STEP,
   POKEMON_SPECIES,
@@ -18,6 +16,7 @@ import {
 import {
   FusionFormId,
   GameStateData,
+  ImproveCardId,
   PvpBattleActionPayload,
   PvpBattlePokemon,
   RemoteSideImproveState,
@@ -31,7 +30,7 @@ interface RemoteImprovePanelProps {
   disabled?: boolean;
   onActivateImprove: (
     payload: Extract<PvpBattleActionPayload, { kind: 'IMPROVE' }>,
-    berryCost?: { berryId: string; count: number }
+    costs?: { cardId?: ImproveCardId }
   ) => void;
 }
 
@@ -90,11 +89,16 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
     () => ownedRoster.filter((item) => item.pokemon.level >= FUSION_MIN_LEVEL).length,
     [ownedRoster]
   );
-  const cyanmaxCount = gameState.bag.berries[HYPER_BERRY_ID] || 0;
+  const megaCardUses = gameState.bag.cards?.mega_card || 0;
+  const fusionCardUses = gameState.bag.cards?.fusion_card || 0;
+  const hyperCardUses = gameState.bag.cards?.hyper_card || 0;
   const hyperBaseReady =
     Boolean(improve.megaActive) || Boolean(improve.fusionActive && improve.fusionPokemon);
   const hyperCanActivate =
-    !disabled && !improve.hyperActive && hyperBaseReady && cyanmaxCount >= HYPER_BERRY_COST;
+    !disabled &&
+    !improve.hyperActive &&
+    hyperBaseReady &&
+    hyperCardUses >= 1;
 
   const handleToggleFusionUid = (uid: string) => {
     const entry = ownedRoster.find((item) => item.pokemon.uid === uid);
@@ -132,17 +136,21 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
       improve.hyperActive ||
       stageMode !== 'NORMAL' ||
       !megaEligible ||
-      !megaLevelOk
+      !megaLevelOk ||
+      megaCardUses < 1
     ) {
       return;
     }
     soundEngine.playImproveCharge(1);
     setImproveView('OVERVIEW');
-    onActivateImprove({
-      kind: 'IMPROVE',
-      improveType: 'MEGA',
-      megaForm: form,
-    });
+    onActivateImprove(
+      {
+        kind: 'IMPROVE',
+        improveType: 'MEGA',
+        megaForm: form,
+      },
+      { cardId: 'mega_card' }
+    );
   };
 
   const handleActivateFusion = () => {
@@ -150,6 +158,7 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
       disabled ||
       improve.fusionActive ||
       improve.hyperActive ||
+      fusionCardUses < 1 ||
       !activeFusionPreview ||
       selectedFusionPokemon.length < 2 ||
       selectedFusionPokemon.length > 5 ||
@@ -179,13 +188,16 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
 
     soundEngine.playImproveCharge(1);
     setImproveView('OVERVIEW');
-    onActivateImprove({
-      kind: 'IMPROVE',
-      improveType: 'FUSION',
-      fusionFormId: activeFusionPreview.id,
-      fusionPokemon,
-      ingredientNames,
-    });
+    onActivateImprove(
+      {
+        kind: 'IMPROVE',
+        improveType: 'FUSION',
+        fusionFormId: activeFusionPreview.id,
+        fusionPokemon,
+        ingredientNames,
+      },
+      { cardId: 'fusion_card' }
+    );
   };
 
   const handleActivateHyper = () => {
@@ -197,7 +209,7 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
         kind: 'IMPROVE',
         improveType: 'HYPER',
       },
-      { berryId: HYPER_BERRY_ID, count: HYPER_BERRY_COST }
+      { cardId: 'hyper_card' }
     );
   };
 
@@ -401,6 +413,7 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
             type="button"
             disabled={
               disabled ||
+              fusionCardUses < 1 ||
               !activeFusionPreview ||
               selectedFusionPokemon.length < 2 ||
               selectedFusionPokemon.length > 5 ||
@@ -416,7 +429,6 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
     );
   }
 
-  const cyanmaxBerry = BERRY_MAP[HYPER_BERRY_ID];
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
       <button
@@ -427,7 +439,8 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
           improve.hyperActive ||
           stageMode !== 'NORMAL' ||
           !megaEligible ||
-          !megaLevelOk
+          !megaLevelOk ||
+          megaCardUses < 1
         }
         onClick={() => {
           soundEngine.playClick();
@@ -449,34 +462,38 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
             className={`text-xs leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
               improve.megaActive
                 ? 'bg-[#2F855A]'
-                : megaEligible && megaLevelOk && stageMode === 'NORMAL'
+                : megaEligible && megaLevelOk && stageMode === 'NORMAL' && megaCardUses >= 1
                 ? 'bg-[#D97706]'
                 : 'bg-[#7A6652]'
             }`}
           >
             {improve.megaActive
               ? `+${POKEMON_LEVEL_STEP} Lv · 1.5×`
+              : megaCardUses < 1
+              ? 'Butuh Mega Card'
               : !megaEligible
-              ? '4 Legenda'
+              ? `${MEGA_ELIGIBLE_SPECIES_COUNT} Spesies`
               : !megaLevelOk
               ? `Min. Lv.${MEGA_MIN_LEVEL}`
               : baseActivePokemon.speciesId === 'mewtwo'
-              ? 'Pilih X/Y'
-              : `Lv.${baseActivePokemon.level + POKEMON_LEVEL_STEP}`}
+              ? `Pilih X/Y (${megaCardUses}×)`
+              : `Lv.${baseActivePokemon.level + POKEMON_LEVEL_STEP} (${megaCardUses}×)`}
           </span>
         </div>
-        <div className="text-xs text-[#7A6652] mt-1">
-          {!megaEligible
-            ? `Khusus Mewtwo, Rayquaza, Groudon, atau Kyogre (Min. Lv.${MEGA_MIN_LEVEL}).`
+        <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
+          {megaCardUses < 1
+            ? 'Mega Card habis (0×). Beli di Poke Center & Mart (38.000 Koin · 10× pakai).'
+            : !megaEligible
+            ? `Khusus Mewtwo, Rayquaza, Groudon, Kyogre, Charizard, Blaziken, Metagross, Gallade, Gardevoir, Gengar, Starmie, Lucario, Scizor, Steelix, atau Alakazam (Sisa Mega Card: ${megaCardUses}×).`
             : !megaLevelOk
             ? `${baseName} butuh minimal Lv.${MEGA_MIN_LEVEL} (saat ini Lv.${baseActivePokemon.level}).`
-            : `Naik 1 tingkat ke Lv.${baseActivePokemon.level + POKEMON_LEVEL_STEP} dengan kekuatan 1.5×!`}
+            : `Naik ke Lv.${baseActivePokemon.level + POKEMON_LEVEL_STEP} (1.5×) pakai 1× Mega Card (Sisa: ${megaCardUses}×)!`}
         </div>
       </button>
 
       <button
         type="button"
-        disabled={disabled || improve.fusionActive || improve.hyperActive}
+        disabled={disabled || improve.fusionActive || improve.hyperActive || fusionCardUses < 1}
         onClick={() => {
           soundEngine.playClick();
           setImproveView('FUSION');
@@ -489,16 +506,22 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
             className={`text-xs leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
               improve.fusionActive
                 ? 'bg-[#2F855A]'
-                : fusionEligibleCount >= 2
+                : fusionCardUses >= 1 && fusionEligibleCount >= 2
                 ? 'bg-[#7C3AED]'
                 : 'bg-[#7A6652]'
             }`}
           >
-            {improve.fusionActive ? `+${POKEMON_LEVEL_STEP} Lv Aktif` : `Min. Lv.${FUSION_MIN_LEVEL}`}
+            {improve.fusionActive
+              ? `+${POKEMON_LEVEL_STEP} Lv Aktif`
+              : fusionCardUses < 1
+              ? 'Butuh Fusion Card'
+              : `Kartu: ${fusionCardUses}×`}
           </span>
         </div>
-        <div className="text-xs text-[#7A6652] mt-1">
-          Gabung 2–5 Pokémon (min. Lv.{FUSION_MIN_LEVEL}) ke level +5 di atas bahan (mis. Lv.80 → Lv.85).
+        <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
+          {fusionCardUses < 1
+            ? 'Fusion Card habis (0×). Beli di Poke Center & Mart (25.000 Koin · 10× pakai).'
+            : `Gabung 2–5 Pokémon (min. Lv.${FUSION_MIN_LEVEL}) pakai 1× Fusion Card (Sisa: ${fusionCardUses}×).`}
         </div>
       </button>
 
@@ -521,17 +544,19 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
           >
             {improve.hyperActive
               ? 'Hyper Aktif'
-              : `${cyanmaxBerry?.name || 'Cyanmax'}: ${cyanmaxCount}×`}
+              : hyperCardUses < 1
+              ? 'Butuh Hyper Card'
+              : `Kartu: ${hyperCardUses}×`}
           </span>
         </div>
-        <div className="text-xs text-[#7A6652] mt-1">
+        <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
           {improve.hyperActive
             ? 'Kekuatan gabungan Fusion & Mega sedang menyala!'
+            : hyperCardUses < 1
+            ? 'Hyper Card habis (0×). Beli di Poke Center & Mart (50.000 Koin · 10× pakai).'
             : !hyperBaseReady
-            ? `Aktifkan Mega atau Fusion dulu, lalu gabungkan dengan ${HYPER_BERRY_COST}× Cyanmax Berry.`
-            : cyanmaxCount < HYPER_BERRY_COST
-            ? `Butuh ${HYPER_BERRY_COST}× Cyanmax Berry di Tas (stok ${cyanmaxCount}×).`
-            : `Gabungkan kekuatan Fusion + Mega memakai ${HYPER_BERRY_COST}× Cyanmax Berry (+5 Lv & bonus daya)!`}
+            ? `Aktifkan Mega/Fusion dulu, lalu gunakan 1× Hyper Card (Sisa: ${hyperCardUses}×).`
+            : `Aktifkan mode Hyper memakai 1× Hyper Card (Sisa: ${hyperCardUses}×)!`}
         </div>
       </button>
     </div>
@@ -552,7 +577,7 @@ export const RemoteBerryBagPanel: React.FC<RemoteBerryBagPanelProps> = ({
   onUseBerry,
 }) => {
   const healableBerries = BERRIES.filter(
-    (b) => !b.summonOnly && b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
+    (b) => b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
   );
   const hpFull = stageActivePokemon.hp >= stageActivePokemon.maxHp;
 

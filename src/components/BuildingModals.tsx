@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Archive,
   ArrowRightLeft,
@@ -13,15 +13,22 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import {
   BERRIES,
+  BERRY_MAP,
   BUILDINGS,
   FUSION_FORMS,
+  IMPROVE_CARDS,
+  IMPROVE_CARD_ORDER,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
   POKEMON_LEVEL_STEP,
   POKE_BALLS,
   POKEMON_SPECIES,
+  RENTED_FARM_PACKAGES,
   TRAINING_PACKAGES,
   TYPE_CHART,
+  getPokemonCategoryBySpeciesId,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
   getTypeBadgeColor,
 } from '../data/gameData';
 import {
@@ -30,10 +37,13 @@ import {
   BuildingId,
   FusionFormId,
   GameStateData,
+  ImproveCardId,
   MoveDef,
+  PokemonCategory,
   PokemonType,
 } from '../types/game';
 import { SEASON_NAMES } from '../utils/saveManager';
+import { ImproveCardArtwork } from './ImproveCardArtwork';
 
 function renderBerrySwatchStyle(color: string, dualColor?: string): React.CSSProperties {
   if (dualColor) {
@@ -51,6 +61,8 @@ function resolvePokemonSpeciesMeta(speciesId: string): {
   spritePath: string;
   moves: MoveDef[];
   maxLevel: number;
+  category: PokemonCategory | 'fusion';
+  categoryLabel: 'Basic' | 'Median' | 'Strong' | 'Fusion';
 } {
   const regular = POKEMON_SPECIES[speciesId];
   if (regular) {
@@ -60,6 +72,8 @@ function resolvePokemonSpeciesMeta(speciesId: string): {
       spritePath: regular.spritePath,
       moves: regular.moves,
       maxLevel: MAX_POKEMON_LEVEL,
+      category: regular.category,
+      categoryLabel: getPokemonCategoryLabel(regular.category) as 'Basic' | 'Median' | 'Strong',
     };
   }
   const fusion = FUSION_FORMS[speciesId as FusionFormId];
@@ -70,6 +84,8 @@ function resolvePokemonSpeciesMeta(speciesId: string): {
       spritePath: fusion.spritePath,
       moves: fusion.moves,
       maxLevel: MAX_MEGA_FUSION_LEVEL,
+      category: 'fusion',
+      categoryLabel: 'Fusion',
     };
   }
   const fallback = POKEMON_SPECIES.pikachu;
@@ -79,11 +95,14 @@ function resolvePokemonSpeciesMeta(speciesId: string): {
     spritePath: fallback.spritePath,
     moves: fallback.moves,
     maxLevel: MAX_POKEMON_LEVEL,
+    category: fallback.category,
+    categoryLabel: getPokemonCategoryLabel(fallback.category) as 'Basic' | 'Median' | 'Strong',
   };
 }
 
 interface BuildingModalsProps {
   buildingId: BuildingId;
+  initialPlotIndex?: number;
   gameState: GameStateData;
   onClose: () => void;
   onHealAndSleep: (skipToMorning: boolean) => void;
@@ -94,15 +113,23 @@ interface BuildingModalsProps {
   onHealTeamFree: () => void;
   onBuyBall: (ballId: BallId, qty: number) => void;
   onSellBall: (ballId: BallId, qty: number) => void;
+  onBuyImproveCard: (cardId: ImproveCardId, qty: number) => void;
   onBuyBerry: (berryId: string, qty: number) => void;
   onSellBerry: (berryId: string, qty: number) => void;
   onTrainPokemonExp: (uid: string, expGain: number, costCoins: number) => void;
   onSetActivePokemon: (uid: string) => void;
   onSwapTeamStorage: (fromTeamUid: string | null, fromStorageUid: string | null) => void;
+  onRentLand: (days: number, cost: number) => void;
+  onPlantRentedSeed: (plotIndex: number, berryId: string) => void;
+  onWaterRentedPlot: (plotIndex: number) => void;
+  onHarvestRentedPlot: (plotIndex: number) => void;
+  onWaterAllRentedPlots: () => void;
+  onHarvestAllRentedPlots: () => void;
 }
 
 export const BuildingModals: React.FC<BuildingModalsProps> = ({
   buildingId,
+  initialPlotIndex,
   gameState,
   onClose,
   onHealAndSleep,
@@ -113,17 +140,25 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
   onHealTeamFree,
   onBuyBall,
   onSellBall,
+  onBuyImproveCard,
   onBuyBerry,
   onSellBerry,
   onTrainPokemonExp,
   onSetActivePokemon,
   onSwapTeamStorage,
+  onRentLand,
+  onPlantRentedSeed,
+  onWaterRentedPlot,
+  onHarvestRentedPlot,
+  onWaterAllRentedPlots,
+  onHarvestAllRentedPlots,
 }) => {
   const building = BUILDINGS[buildingId];
   const [rumahTab, setRumahTab] = useState<'REST' | 'INVENTORY' | 'WORKER'>('REST');
-  const [centerTab, setCenterTab] = useState<'HEAL' | 'BALLS' | 'BERRIES'>('HEAL');
+  const [centerTab, setCenterTab] = useState<'HEAL' | 'BALLS' | 'CARDS' | 'BERRIES'>('HEAL');
   const [trainingTab, setTrainingTab] = useState<'TRAINING' | 'TEAM' | 'MOVES'>('TRAINING');
   const [trainingTeamView, setTrainingTeamView] = useState<'ACTIVE' | 'STORAGE'>('ACTIVE');
+  const [trainingCategoryFilter, setTrainingCategoryFilter] = useState<'ALL' | PokemonCategory>('ALL');
   const [marketFilter, setMarketFilter] = useState<'ALL' | BerryCategory>('ALL');
   const [selectedTrainUid, setSelectedTrainUid] = useState(
     gameState.activePokemonUid || gameState.team[0]?.uid || ''
@@ -131,6 +166,24 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
   const [selectedMovePokeUid, setSelectedMovePokeUid] = useState(
     gameState.activePokemonUid || gameState.team[0]?.uid || ''
   );
+  const defaultRentedPlotIndex = (() => {
+    if (initialPlotIndex !== undefined) return initialPlotIndex;
+    const readyPlot = gameState.rentedGardenPlots.find((p) => p.readyToHarvest);
+    if (readyPlot) return readyPlot.index;
+    const emptyPlot = gameState.rentedGardenPlots.find((p) => !p.berryId);
+    if (emptyPlot) return emptyPlot.index;
+    return 0;
+  })();
+
+  const [selectedRentedPlotIndex, setSelectedRentedPlotIndex] = useState<number | null>(
+    defaultRentedPlotIndex
+  );
+
+  useEffect(() => {
+    if (buildingId === 'lahan_sewa_00' && initialPlotIndex !== undefined) {
+      setSelectedRentedPlotIndex(initialPlotIndex);
+    }
+  }, [buildingId, initialPlotIndex]);
 
   const allOwnedPokemon = [...gameState.team, ...gameState.storage];
 
@@ -245,9 +298,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                 <span className="tabular-nums text-[#2F855A]">{qty} buah</span>
                               </div>
                               <div className="text-xs text-[#7A6652] tabular-nums">
-                                {b.summonOnly || b.healAmount <= 0
-                                  ? `Syarat Let's Join ! · Harga jual ${b.berrySellPrice} Koin`
-                                  : `Pulihkan ${b.healAmount} HP · Harga jual ${b.berrySellPrice} Koin`}
+                                {`Pulihkan ${b.healAmount} HP · Harga jual ${b.berrySellPrice} Koin`}
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
@@ -348,19 +399,17 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
           {buildingId === 'poke_market' && (() => {
             const alamCount = BERRIES.filter((b) => b.category === 'alam').length;
             const musimanCount = BERRIES.filter((b) => b.category === 'musiman').length;
-            const spesialCount = BERRIES.filter((b) => b.category === 'spesial').length;
             return (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#7A6652]">
-                  Beli dan jual {BERRIES.length} bibit Berry ({alamCount} Alam, {musimanCount} Musiman, &amp; {spesialCount} Berry Max). Bibit Berry Max tumbuh 5 hari di semua musim.
+                  Beli dan jual {BERRIES.length} bibit Berry ({alamCount} Alam &amp; {musimanCount} Musiman).
                 </p>
                 <div className="flex flex-wrap gap-1 p-1 bg-[#EFE6D2] rounded-lg border border-[#D9CCB4]">
                   {[
                     { id: 'ALL' as const, label: `Semua (${BERRIES.length})` },
                     { id: 'alam' as const, label: `Alam (${alamCount})` },
                     { id: 'musiman' as const, label: `Musiman (${musimanCount})` },
-                    { id: 'spesial' as const, label: `Berry Max (${spesialCount})` },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -387,9 +436,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                     const ownedSeed = gameState.bag.seeds[b.id] || 0;
                     const seasonText = b.preferredSeason
                       ? `Musim ${SEASON_NAMES[['semi', 'panas', 'gugur', 'salju'].indexOf(b.preferredSeason)]}`
-                      : b.category === 'spesial'
-                        ? 'Semua Musim · Tumbuh 5 Hari'
-                        : 'Semua Musim';
+                      : 'Semua Musim';
                     return (
                       <div
                         key={b.id}
@@ -450,10 +497,11 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
 
           {(buildingId === 'poke_center_mart' || buildingId === 'poke_center_mart_2d') && (
             <>
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
                 {[
                   { id: 'HEAL' as const, label: 'Pulihkan HP Gratis' },
                   { id: 'BALLS' as const, label: '3 Jenis Poké Ball' },
+                  { id: 'CARDS' as const, label: 'Kartu Improve (3)' },
                   { id: 'BERRIES' as const, label: `${BERRIES.length} Berry` },
                 ].map((t) => (
                   <button
@@ -581,11 +629,64 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                 </div>
               )}
 
+              {centerTab === 'CARDS' && (
+                <div className="space-y-3">
+                  <div className="px-3.5 py-2.5 rounded-xl bg-[#EFE6D2]/75 border border-[#D9CCB4] text-xs text-[#4A3728]">
+                    Setiap kartu berisi <strong>10× pemakaian</strong> untuk mengaktifkan Improve di pertarungan Solo, Co-op, dan PvP. Stok pemakaian dapat ditumpuk saat membeli lagi.
+                  </div>
+                  <div className="divide-y divide-[#D9CCB4] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                    {IMPROVE_CARD_ORDER.map((cardId) => {
+                      const card = IMPROVE_CARDS[cardId];
+                      const remainingUses = gameState.bag.cards?.[cardId] || 0;
+                      return (
+                        <div
+                          key={cardId}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <ImproveCardArtwork cardId={cardId} className="w-10 h-13 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[#4A3728]">
+                                {card.name} ·{' '}
+                                <span
+                                  className={`text-xs font-bold tabular-nums ${
+                                    remainingUses > 0 ? 'text-[#2F855A]' : 'text-[#D94E41]'
+                                  }`}
+                                >
+                                  Sisa: {remainingUses}× pakai
+                                </span>
+                              </div>
+                              <div className="text-xs text-[#7A6652] mt-0.5">
+                                {card.description}
+                              </div>
+                              <div className="text-xs font-semibold text-[#B45309] tabular-nums mt-1">
+                                Harga: {card.buyPrice.toLocaleString('id-ID')} Koin · +{card.usesPerCard}× pakai per kartu
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={gameState.coins < card.buyPrice}
+                              onClick={() => onBuyImproveCard(cardId, 1)}
+                              className="px-3.5 py-2 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] disabled:opacity-40 cursor-pointer whitespace-nowrap tabular-nums"
+                            >
+                              Beli 1 (+{card.usesPerCard}×)
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {centerTab === 'BERRIES' && (
                 <div className="divide-y divide-[#D9CCB4] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
                   {BERRIES.map((b) => {
                     const owned = gameState.bag.berries[b.id] || 0;
-                    const canBuyFruit = b.berryBuyPrice > 0 && !b.summonOnly;
+                    const canBuyFruit = b.berryBuyPrice > 0;
                     return (
                       <div
                         key={b.id}
@@ -604,9 +705,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                               </span>
                             </div>
                             <div className="text-xs text-[#7A6652] tabular-nums">
-                              {canBuyFruit
-                                ? `Pulihkan ${b.healAmount} HP · Beli ${b.berryBuyPrice} Koin · Jual ${b.berrySellPrice} Koin`
-                                : `Syarat Let's Join ! · Hanya dari Kebun · Jual ${b.berrySellPrice} Koin`}
+                              {`Pulihkan ${b.healAmount} HP · Beli ${b.berryBuyPrice} Koin · Jual ${b.berrySellPrice} Koin`}
                             </div>
                           </div>
                         </div>
@@ -666,6 +765,39 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
               ? resolvePokemonSpeciesMeta(activeMovePoke.speciesId)
               : null;
 
+            const filteredTrainTeam =
+              trainingCategoryFilter === 'ALL'
+                ? gameState.team
+                : gameState.team.filter(
+                    (p) => getPokemonCategoryBySpeciesId(p.speciesId) === trainingCategoryFilter
+                  );
+
+            const filteredTrainStorage =
+              trainingCategoryFilter === 'ALL'
+                ? gameState.storage
+                : gameState.storage.filter(
+                    (p) => getPokemonCategoryBySpeciesId(p.speciesId) === trainingCategoryFilter
+                  );
+
+            const filteredMovesPokemon =
+              trainingCategoryFilter === 'ALL'
+                ? allOwnedPokemon
+                : allOwnedPokemon.filter(
+                    (p) => getPokemonCategoryBySpeciesId(p.speciesId) === trainingCategoryFilter
+                  );
+
+            const categoryPool =
+              trainingTab === 'MOVES'
+                ? allOwnedPokemon
+                : trainingTab === 'TEAM' && trainingTeamView === 'STORAGE'
+                  ? gameState.storage
+                  : gameState.team;
+            const trainingCatCounts: Record<PokemonCategory, number> = {
+              basic: categoryPool.filter((p) => getPokemonCategoryBySpeciesId(p.speciesId) === 'basic').length,
+              median: categoryPool.filter((p) => getPokemonCategoryBySpeciesId(p.speciesId) === 'median').length,
+              strong: categoryPool.filter((p) => getPokemonCategoryBySpeciesId(p.speciesId) === 'strong').length,
+            };
+
             return (
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
@@ -697,14 +829,59 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                   })}
                 </div>
 
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-[#7A6652] mr-1 whitespace-nowrap">
+                    Kategori:
+                  </span>
+                  {(
+                    [
+                      { id: 'ALL' as const, label: `Semua (${categoryPool.length})` },
+                      { id: 'basic' as const, label: `Basic (${trainingCatCounts.basic})` },
+                      { id: 'median' as const, label: `Median (${trainingCatCounts.median})` },
+                      { id: 'strong' as const, label: `Strong (${trainingCatCounts.strong})` },
+                    ] as const
+                  ).map((cat) => {
+                    const active = trainingCategoryFilter === cat.id;
+                    const color = cat.id === 'ALL' ? '#4A3728' : getPokemonCategoryColor(cat.id);
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setTrainingCategoryFilter(cat.id);
+                        }}
+                        aria-pressed={active}
+                        style={
+                          active
+                            ? { backgroundColor: color, borderColor: color, color: '#FFFFFF' }
+                            : undefined
+                        }
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
+                          active
+                            ? 'border shadow-xs'
+                            : 'bg-[#FFFDF8] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {trainingTab === 'TRAINING' && (
                   <div className="space-y-4">
                     <p className="text-xs text-[#7A6652]">
                       Pilih anggota tim Pokémon Anda dan gunakan Koin untuk meningkatkan EXP serta menaikkan level secara instan (kelipatan {POKEMON_LEVEL_STEP} level) sebelum menantang area berikutnya.
                     </p>
 
+                    {filteredTrainTeam.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                        Tidak ada Pokémon kategori {getPokemonCategoryLabel(trainingCategoryFilter === 'ALL' ? 'basic' : trainingCategoryFilter)} di Tim Aktif.
+                      </div>
+                    ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {gameState.team.map((poke) => {
+                      {filteredTrainTeam.map((poke) => {
                         const meta = resolvePokemonSpeciesMeta(poke.speciesId);
                         const selected = activeTrainPoke?.uid === poke.uid;
                         const isLead = poke.uid === gameState.activePokemonUid;
@@ -731,7 +908,13 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                             />
                             <div className="min-w-0 flex-1">
                               <div className="text-sm font-semibold text-[#4A3728] truncate">
-                                {meta.name} · <span className="tabular-nums">Lv.{poke.level}</span>
+                                {meta.name} · <span className="tabular-nums">Lv.{poke.level}</span> ·{' '}
+                                <span
+                                  className="text-xs font-bold whitespace-nowrap"
+                                  style={{ color: getPokemonCategoryColor(meta.categoryLabel) }}
+                                >
+                                  {meta.categoryLabel}
+                                </span>
                                 {isLead && (
                                   <span className="ml-1.5 text-xs font-semibold text-[#2F855A]">
                                     (Utama)
@@ -749,6 +932,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                         );
                       })}
                     </div>
+                    )}
 
                     {activeTrainPoke && trainMeta && (
                       <div className="space-y-3 pt-1">
@@ -831,7 +1015,12 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
 
                     {trainingTeamView === 'ACTIVE' && (
                       <div className="space-y-2.5">
-                        {gameState.team.map((poke) => {
+                        {filteredTrainTeam.length === 0 ? (
+                          <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                            Tidak ada Pokémon kategori {getPokemonCategoryLabel(trainingCategoryFilter === 'ALL' ? 'basic' : trainingCategoryFilter)} di Tim Aktif.
+                          </div>
+                        ) : (
+                        filteredTrainTeam.map((poke) => {
                           const meta = resolvePokemonSpeciesMeta(poke.speciesId);
                           const isLead = poke.uid === gameState.activePokemonUid;
                           const maxed = poke.level >= meta.maxLevel;
@@ -855,6 +1044,13 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                       {meta.name} ·{' '}
                                       <span className="text-[#D94E41] tabular-nums">
                                         Lv.{poke.level}
+                                      </span>{' '}
+                                      ·{' '}
+                                      <span
+                                        className="font-bold whitespace-nowrap"
+                                        style={{ color: getPokemonCategoryColor(meta.categoryLabel) }}
+                                      >
+                                        {meta.categoryLabel}
                                       </span>
                                       {isLead && (
                                         <span className="ml-2 text-xs font-semibold text-[#2F855A]">
@@ -906,7 +1102,8 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                               </div>
                             </div>
                           );
-                        })}
+                        })
+                        )}
                       </div>
                     )}
 
@@ -916,8 +1113,12 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                           <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
                             Kotak penyimpanan masih kosong. Pokémon yang Anda tangkap setelah tim penuh (6/6) akan tersimpan di sini.
                           </div>
+                        ) : filteredTrainStorage.length === 0 ? (
+                          <div className="p-6 text-center text-sm text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                            Tidak ada Pokémon kategori {getPokemonCategoryLabel(trainingCategoryFilter === 'ALL' ? 'basic' : trainingCategoryFilter)} di Kotak Penyimpanan.
+                          </div>
                         ) : (
-                          gameState.storage.map((poke) => {
+                          filteredTrainStorage.map((poke) => {
                             const meta = resolvePokemonSpeciesMeta(poke.speciesId);
                             const maxed = poke.level >= meta.maxLevel;
                             return (
@@ -935,7 +1136,13 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                   <div className="min-w-0">
                                     <div className="text-sm font-bold text-[#4A3728] truncate">
                                       {meta.name} ·{' '}
-                                      <span className="tabular-nums text-[#D94E41]">Lv.{poke.level}</span>
+                                      <span className="tabular-nums text-[#D94E41]">Lv.{poke.level}</span> ·{' '}
+                                      <span
+                                        className="font-bold whitespace-nowrap"
+                                        style={{ color: getPokemonCategoryColor(meta.categoryLabel) }}
+                                      >
+                                        {meta.categoryLabel}
+                                      </span>
                                     </div>
                                     <div className="text-xs text-[#7A6652] tabular-nums">
                                       {meta.types.join(' / ')} · HP {poke.hp}/{poke.maxHp} · EXP{' '}
@@ -973,8 +1180,13 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                       Periksa daftar jurus, power, akurasi, dan kecocokan tipe elemen setiap Pokémon milik Anda (jurus yang sama dengan tipe Pokémon mendapat bonus STAB ×1,25).
                     </p>
 
+                    {filteredMovesPokemon.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-[#7A6652] border border-[#D9CCB4] rounded-xl bg-[#FFFDF8]">
+                        Tidak ada Pokémon milik Anda pada kategori {getPokemonCategoryLabel(trainingCategoryFilter === 'ALL' ? 'basic' : trainingCategoryFilter)}.
+                      </div>
+                    ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {allOwnedPokemon.map((poke) => {
+                      {filteredMovesPokemon.map((poke) => {
                         const meta = resolvePokemonSpeciesMeta(poke.speciesId);
                         const inTeam = gameState.team.some((t) => t.uid === poke.uid);
                         const selected = activeMovePoke?.uid === poke.uid;
@@ -1003,13 +1215,21 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                 {meta.name}
                               </div>
                               <div className="text-[11px] text-[#7A6652] tabular-nums truncate">
-                                Lv.{poke.level} · {inTeam ? 'Tim' : 'Kotak'}
+                                Lv.{poke.level} ·{' '}
+                                <span
+                                  className="font-bold"
+                                  style={{ color: getPokemonCategoryColor(meta.categoryLabel) }}
+                                >
+                                  {meta.categoryLabel}
+                                </span>{' '}
+                                · {inTeam ? 'Tim' : 'Kotak'}
                               </div>
                             </div>
                           </button>
                         );
                       })}
                     </div>
+                    )}
 
                     {activeMovePoke && movePokeMeta && (
                       <div className="space-y-3">
@@ -1026,6 +1246,13 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                 {movePokeMeta.name} ·{' '}
                                 <span className="tabular-nums text-[#D94E41]">
                                   Lv.{activeMovePoke.level}
+                                </span>{' '}
+                                ·{' '}
+                                <span
+                                  className="font-bold whitespace-nowrap"
+                                  style={{ color: getPokemonCategoryColor(movePokeMeta.categoryLabel) }}
+                                >
+                                  {movePokeMeta.categoryLabel}
                                 </span>
                               </div>
                               <div className="text-xs text-[#7A6652]">
@@ -1086,6 +1313,260 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                             );
                           })}
                         </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {buildingId === 'lahan_sewa_00' && (() => {
+            const isRented = gameState.rentedGardenExpiryDay > gameState.totalDays;
+            const remainingDays = Math.max(0, gameState.rentedGardenExpiryDay - gameState.totalDays);
+            const availableSeeds = BERRIES.filter((b) => (gameState.bag.seeds[b.id] || 0) > 0);
+            const plantedCount = gameState.rentedGardenPlots.filter((p) => Boolean(p.berryId)).length;
+            const readyCount = gameState.rentedGardenPlots.filter((p) => p.readyToHarvest).length;
+            const unwateredCount = gameState.rentedGardenPlots.filter(
+              (p) => Boolean(p.berryId) && !p.readyToHarvest && !p.watered
+            ).length;
+            const showPlotsGrid = isRented || plantedCount > 0;
+            const selectedPlot =
+              selectedRentedPlotIndex !== null
+                ? gameState.rentedGardenPlots[selectedRentedPlotIndex]
+                : null;
+            const selectedBerry = selectedPlot?.berryId ? BERRY_MAP[selectedPlot.berryId] : null;
+
+            return (
+              <div className="space-y-4">
+                <div
+                  className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    isRented
+                      ? 'bg-[#ECFDF5] border-[#16A34A]/40 text-[#166534]'
+                      : 'bg-[#FEF2F2] border-[#DC2626]/40 text-[#991B1B]'
+                  }`}
+                >
+                  <div>
+                    <div className="text-sm font-bold tabular-nums">
+                      {isRented
+                        ? `Lahan Sewaan Aktif · Sisa ${remainingDays} Hari (Berakhir Hari ke-${gameState.rentedGardenExpiryDay})`
+                        : gameState.rentedGardenExpiryDay > 0
+                          ? 'Masa Sewa Lahan Telah Habis'
+                          : 'Lahan Belum Disewa'}
+                    </div>
+                    <div className="text-xs opacity-90 mt-0.5 tabular-nums">
+                      {isRented
+                        ? `Hari Total ke-${gameState.totalDays} · 40 petak (5×8) di sisi kiri jalan bawah Area 00 dengan hasil panen 2× lipat.`
+                        : plantedCount > 0
+                          ? `${plantedCount} tanaman tersimpan aman (pertumbuhan dijeda sampai sewa diperpanjang)${
+                              readyCount > 0
+                                ? ` · ${readyCount} petak siap panen tetap dapat dipanen sekarang.`
+                                : '.'
+                            }`
+                          : 'Lahan pertanian 5×8 petak (40 petak) di kiri jalan bawah Area 00. Sewa paket di bawah untuk mulai menanam.'}
+                    </div>
+                  </div>
+                  {(isRented || readyCount > 0) && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isRented && (
+                        <button
+                          type="button"
+                          disabled={unwateredCount === 0}
+                          onClick={onWaterAllRentedPlots}
+                          className="px-3 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-45 whitespace-nowrap cursor-pointer tabular-nums"
+                        >
+                          Siram Semua ({unwateredCount})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={readyCount === 0}
+                        onClick={onHarvestAllRentedPlots}
+                        className="px-3 py-2 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] disabled:opacity-45 whitespace-nowrap cursor-pointer tabular-nums"
+                      >
+                        Panen Siap ({readyCount})
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-[#4A3728]">
+                    {isRented ? 'Perpanjang Masa Sewa Lahan:' : 'Pilih Paket Sewa Lahan Pertanian 5×8 Petak:'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {RENTED_FARM_PACKAGES.map((pkg) => {
+                      const canAfford = gameState.coins >= pkg.cost;
+                      return (
+                        <button
+                          key={pkg.id}
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => onRentLand(pkg.days, pkg.cost)}
+                          className="p-3.5 rounded-xl bg-[#4A3728] text-[#FFFBEB] text-left hover:bg-[#3A2B1F] disabled:opacity-45 cursor-pointer space-y-1 transition-colors"
+                        >
+                          <div className="text-sm font-bold text-[#FDE68A]">{pkg.name}</div>
+                          <div className="text-xs font-bold text-white tabular-nums">
+                            Biaya: {pkg.cost.toLocaleString('id-ID')} Koin
+                          </div>
+                          <div className="text-[11px] text-[#E5D8BC]">
+                            {canAfford
+                              ? pkg.description
+                              : `Kurang ${(pkg.cost - gameState.coins).toLocaleString('id-ID')} Koin untuk paket ini.`}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {showPlotsGrid && (
+                  <div className="space-y-3 pt-2 border-t border-[#D9CCB4]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-[#4A3728]">
+                        {isRented
+                          ? '40 Petak Lahan Pertanian Sewaan (Klik petak untuk menanam / merawat)'
+                          : '40 Petak Lahan Tersimpan (Mode Lindung · Hanya Panen Siap)'}
+                      </div>
+                      <div className="text-xs text-[#7A6652]">
+                        Musim: {SEASON_NAMES[gameState.seasonIndex % 4]}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-8 gap-1.5 p-3 rounded-xl bg-[#EFE6D2]/60 border border-[#D9CCB4]">
+                      {gameState.rentedGardenPlots.map((plot) => {
+                        const berry = plot.berryId ? BERRY_MAP[plot.berryId] : null;
+                        const isSelected = selectedRentedPlotIndex === plot.index;
+                        return (
+                          <button
+                            key={plot.index}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              setSelectedRentedPlotIndex(plot.index);
+                            }}
+                            className={`aspect-square rounded-lg border flex flex-col items-center justify-center p-1 text-[10px] transition-colors cursor-pointer relative ${
+                              isSelected
+                                ? 'ring-2 ring-[#D94E41] border-[#D94E41] bg-white shadow-sm'
+                                : plot.readyToHarvest
+                                  ? 'bg-[#2F855A] text-white border-[#276749]'
+                                  : plot.berryId
+                                    ? !isRented
+                                      ? 'bg-[#E5D8BC] border-[#B8A587] text-[#5C4938]'
+                                      : plot.watered
+                                        ? 'bg-[#BAE6FD] border-[#38BDF8] text-[#0369A1]'
+                                        : 'bg-[#FEF08A] border-[#EAB308] text-[#854D0E]'
+                                    : 'bg-[#FFFDF8] border-[#D9CCB4] hover:bg-[#F5EEDC]'
+                            }`}
+                          >
+                            <span className="absolute top-0.5 left-1 text-[8px] opacity-65 tabular-nums">
+                              #{plot.index + 1}
+                            </span>
+                            {berry ? (
+                              <div className="flex flex-col items-center justify-center mt-1">
+                                <span
+                                  className="w-3 h-3 rounded-full mb-0.5 shadow-xs"
+                                  style={renderBerrySwatchStyle(berry.color, berry.dualColor)}
+                                />
+                                <span className="truncate max-w-[36px] font-bold tabular-nums">
+                                  {plot.readyToHarvest
+                                    ? 'Panen'
+                                    : !isRented
+                                      ? 'Jeda'
+                                      : `${Math.floor(plot.progress)}%`}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[9px] text-[#7A6652]/70 font-medium">
+                                {isRented ? 'Kosong' : 'Terkunci'}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedPlot && (
+                      <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-bold text-[#4A3728] tabular-nums">
+                              Petak Sewa #{selectedPlot.index + 1} · {selectedBerry ? selectedBerry.name : 'Tanah Kosong'}
+                            </div>
+                            <div className="text-xs text-[#7A6652] tabular-nums">
+                              {!selectedBerry
+                                ? isRented
+                                  ? 'Pilih bibit di bawah untuk menanam.'
+                                  : 'Perpanjang masa sewa di atas untuk menanam bibit baru.'
+                                : selectedPlot.readyToHarvest
+                                  ? 'Siap dipanen (2× hasil)! Hasil masuk ke Inventori Rumah.'
+                                  : !isRented
+                                    ? `Pertumbuhan dijeda pada ${Math.floor(selectedPlot.progress)}%. Perpanjang sewa untuk melanjutkan.`
+                                    : `Pertumbuhan ${Math.floor(selectedPlot.progress)}% · ${selectedPlot.watered ? 'Sudah Disiram' : 'Perlu Disiram'}`}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isRented && selectedBerry && !selectedPlot.readyToHarvest && !selectedPlot.watered && (
+                              <button
+                                type="button"
+                                onClick={() => onWaterRentedPlot(selectedPlot.index)}
+                                className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] whitespace-nowrap cursor-pointer"
+                              >
+                                Siram Petak
+                              </button>
+                            )}
+                            {selectedPlot.readyToHarvest && (
+                              <button
+                                type="button"
+                                onClick={() => onHarvestRentedPlot(selectedPlot.index)}
+                                className="px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] whitespace-nowrap cursor-pointer"
+                              >
+                                Panen ke Rumah
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isRented && !selectedBerry && (
+                          <div className="space-y-2 pt-2 border-t border-[#D9CCB4]">
+                            <div className="text-xs font-semibold text-[#4A3728]">
+                              Pilih Bibit untuk Ditanam:
+                            </div>
+                            {availableSeeds.length === 0 ? (
+                              <div className="text-xs text-[#7A6652]">
+                                Anda tidak memiliki bibit di Tas. Beli bibit di Poke Market (Area 1A).
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {availableSeeds.map((b) => {
+                                  const qty = gameState.bag.seeds[b.id] || 0;
+                                  return (
+                                    <button
+                                      key={b.id}
+                                      type="button"
+                                      onClick={() => onPlantRentedSeed(selectedPlot.index, b.id)}
+                                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4] hover:bg-[#EFE6D2] text-left cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span
+                                          className="w-3 h-3 rounded-full shrink-0"
+                                          style={renderBerrySwatchStyle(b.color, b.dualColor)}
+                                        />
+                                        <span className="text-xs font-semibold text-[#4A3728] truncate tabular-nums">
+                                          Bibit {b.name} (Stok {qty})
+                                        </span>
+                                      </div>
+                                      <span className="text-xs font-bold text-[#2F855A] shrink-0">
+                                        Tanam
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

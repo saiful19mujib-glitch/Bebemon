@@ -16,9 +16,7 @@ export const PokemonAdStage: React.FC<PokemonAdStageProps> = ({
 
   // Pilih 6 Pokémon acak yang berbeda untuk 6 siklus (masing-masing 5 detik)
   const chosenSpeciesList = useMemo<PokemonSpecies[]>(() => {
-    const pool = REGULAR_POKEMON_LIST.filter((sp) => !sp.summonOnly);
-    // Shuffle pool
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    const shuffled = [...REGULAR_POKEMON_LIST].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, 6);
   }, []);
 
@@ -158,7 +156,7 @@ export const PokemonAdStage: React.FC<PokemonAdStageProps> = ({
       const bob = Math.sin(now * 0.008) * 4.5;
       const spriteSize = Math.max(64, Math.min(108, sp.spriteSize || 76));
 
-      // Aura bos jika berstatus bos
+      // Aura visual jika berstatus kuat/spesial
       if (sp.isBoss) {
         const aura = ctx.createRadialGradient(targetX, groundY - spriteSize * 0.4, 8, targetX, groundY - spriteSize * 0.4, spriteSize * 0.65);
         aura.addColorStop(0, 'rgba(245, 158, 11, 0.45)');
@@ -244,7 +242,6 @@ export const PokemonAdStage: React.FC<PokemonAdStageProps> = ({
         {/* Badge Nama & Spesifikasi Pokémon Aktif (Bawah Tengah) */}
         <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#2B2118]/90 text-white border border-[#4A3728] shadow-lg backdrop-blur-xs max-w-[92%]">
           <span className="text-xs font-bold text-[#FCD34D] truncate">
-            {activeSpecies.isBoss ? 'BOS · ' : ''}
             {activeSpecies.name}
           </span>
           <span className="text-[11px] text-[#D9CCB4] hidden xs:inline">·</span>

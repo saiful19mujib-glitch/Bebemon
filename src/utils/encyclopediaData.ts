@@ -1,25 +1,77 @@
 import { jsPDF } from 'jspdf';
 import {
   AREAS,
-  BERRY_MAP,
+  BASIC_MAX_STAT_LIMIT,
   FUSION_FORM_LIST,
   FUSION_MIN_LEVEL,
-  HYPER_BERRY_ID,
   MAX_HYPER_LEVEL,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
+  MEDIAN_MAX_STAT_LIMIT,
+  MEGA_FORM_SPECS,
   MEGA_MIN_LEVEL,
   POKEMON_SPECIES,
   REGULAR_POKEMON_LIST,
   computeRealPokemonStats,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
+  getTypeBadgeColor,
 } from '../data/gameData';
 import { AreaDef, MoveDef, PokemonSpecies, PokemonType } from '../types/game';
 
-export type EncyclopediaTier = 'ALL' | 'NORMAL' | 'STRONG' | 'MEGA' | 'FUSION' | 'HYPER' | 'AREA_LEVEL';
-type EncyclopediaSubMenuId = Exclude<EncyclopediaTier, 'ALL'>;
+export type EncyclopediaTier =
+  | 'ALL'
+  | 'BASIC'
+  | 'MEDIAN'
+  | 'STRONG'
+  | 'MEGA'
+  | 'FUSION'
+  | 'HYPER'
+  | 'AREA_LEVEL';
+export type EncyclopediaSortOption =
+  | 'DEFAULT'
+  | 'TYPE_ASC'
+  | 'STAT_DESC'
+  | 'STAT_ASC'
+  | 'NAME_ASC'
+  | 'DEX_ASC'
+  | 'STATUS_CAUGHT';
+
+export const POKEMON_TYPE_LIST: PokemonType[] = [
+  'Api',
+  'Air',
+  'Rumput',
+  'Listrik',
+  'Psikis',
+  'Es',
+  'Naga',
+  'Baja',
+  'Hantu',
+  'Terbang',
+  'Tanah',
+  'Serangga',
+  'Racun',
+  'Normal',
+];
+
+export const ENCYCLOPEDIA_SORT_OPTIONS: Array<{
+  id: EncyclopediaSortOption;
+  label: string;
+}> = [
+  { id: 'DEFAULT', label: 'Kategori Asal (Default)' },
+  { id: 'TYPE_ASC', label: 'Jenis / Tipe Pokémon (A–Z)' },
+  { id: 'STAT_DESC', label: 'Total Stat Tertinggi' },
+  { id: 'STAT_ASC', label: 'Total Stat Terendah' },
+  { id: 'NAME_ASC', label: 'Nama Spesies (A–Z)' },
+  { id: 'DEX_ASC', label: 'Nomor Pokédex' },
+  { id: 'STATUS_CAUGHT', label: 'Status (Tertangkap Dulu)' },
+];
 
 export interface EncyclopediaEntry {
   id: string;
+  dexNumber: number;
+  tierRank: number;
+  categoryLabel: 'Basic' | 'Median' | 'Strong' | 'Mega' | 'Fusion';
   title: string;
   subtitle: string;
   maxLevel: number;
@@ -38,7 +90,7 @@ export interface EncyclopediaEntry {
 }
 
 export interface EncyclopediaSection {
-  id: EncyclopediaSubMenuId;
+  id: EncyclopediaTier;
   shortLabel: string;
   title: string;
   note: string;
@@ -47,10 +99,9 @@ export interface EncyclopediaSection {
   totalCount: number;
 }
 
-const NORMAL_STRONG_MAX_LEVEL = MAX_POKEMON_LEVEL; // 80
+const REGULAR_MAX_LEVEL = MAX_POKEMON_LEVEL; // 80
 const MEGA_FUSION_MAX_LEVEL = MAX_MEGA_FUSION_LEVEL; // 85
 const HYPER_MAX_LEVEL = MAX_HYPER_LEVEL; // 90
-const STRONG_LV80_STAT_THRESHOLD = 1030;
 const HYPER_POKEMON_ENTRIES: EncyclopediaEntry[] = [];
 
 const spriteDataUrlCache = new Map<string, string | null>();
@@ -65,14 +116,19 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
 
   const toRegularEntry = (sp: PokemonSpecies): EncyclopediaEntry => {
     const area = AREAS[sp.habitatArea];
-    const maxStats = computeRealPokemonStats(sp.id, NORMAL_STRONG_MAX_LEVEL);
+    const maxStats = computeRealPokemonStats(sp.id, REGULAR_MAX_LEVEL);
     const totalStats = maxStats.maxHp + maxStats.atk + maxStats.def + maxStats.spd;
     const caught = caughtSet.has(sp.id);
+    const categoryLabel = getPokemonCategoryLabel(sp.category);
+    const tierRank = sp.category === 'strong' ? 3 : sp.category === 'median' ? 2 : 1;
     return {
       id: sp.id,
-      title: `#${String(sp.dexNumber).padStart(2, '0')} ${sp.name}`,
-      subtitle: `Maks. Lv.${NORMAL_STRONG_MAX_LEVEL} · Lv. Alam ${sp.recommendedLevel} · Tangkap ${Math.round(sp.catchRate * 100)}%`,
-      maxLevel: NORMAL_STRONG_MAX_LEVEL,
+      dexNumber: sp.dexNumber,
+      tierRank,
+      categoryLabel,
+      title: sp.name,
+      subtitle: `No. ${String(sp.dexNumber).padStart(3, '0')} · Maks. Lv.${REGULAR_MAX_LEVEL} · Lv. Alam ${sp.recommendedLevel}`,
+      maxLevel: REGULAR_MAX_LEVEL,
       types: sp.types,
       spritePath: sp.spritePath,
       description: sp.description,
@@ -90,68 +146,20 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
 
   const regularEntries = REGULAR_POKEMON_LIST.map(toRegularEntry);
 
-  const normalList = regularEntries
-    .filter((entry) => entry.totalStats < STRONG_LV80_STAT_THRESHOLD)
+  const basicList = regularEntries
+    .filter((entry) => entry.categoryLabel === 'Basic')
+    .sort((a, b) => a.totalStats - b.totalStats || a.title.localeCompare(b.title));
+
+  const medianList = regularEntries
+    .filter((entry) => entry.categoryLabel === 'Median')
     .sort((a, b) => a.totalStats - b.totalStats || a.title.localeCompare(b.title));
 
   const strongList = regularEntries
-    .filter((entry) => entry.totalStats >= STRONG_LV80_STAT_THRESHOLD)
+    .filter((entry) => entry.categoryLabel === 'Strong')
     .sort((a, b) => a.totalStats - b.totalStats || a.title.localeCompare(b.title));
 
-  const megaDefs: Array<{
-    id: string;
-    name: string;
-    baseSpeciesId: string;
-    overrideSpeciesId?: string;
-    spritePath: string;
-    description: string;
-  }> = [
-    {
-      id: 'mega_mewtwo_x',
-      name: 'Mega Mewtwo X',
-      baseSpeciesId: 'mewtwo',
-      overrideSpeciesId: 'mega_mewtwo_x',
-      spritePath: '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png',
-      description:
-        'Wujud Mega Mewtwo X dengan kekuatan fisik dan daya serang jarak dekat ekstrem.',
-    },
-    {
-      id: 'mega_mewtwo_y',
-      name: 'Mega Mewtwo Y',
-      baseSpeciesId: 'mewtwo',
-      overrideSpeciesId: 'mega_mewtwo_y',
-      spritePath: '/assets/aistudio/mega_mewtwo_y_152e53b1.png',
-      description:
-        'Wujud Mega Mewtwo Y dengan energi psikis murni serta kecepatan tinggi.',
-    },
-    {
-      id: 'mega_rayquaza',
-      name: 'Mega Rayquaza',
-      baseSpeciesId: 'rayquaza',
-      spritePath: '/assets/aistudio/mega_rayquaza_2cf3cf60.png',
-      description:
-        'Evolusi Mega penguasa langit yang melipatgandakan seluruh kekuatan tempur 1.5×.',
-    },
-    {
-      id: 'primal_groudon',
-      name: 'Primal Groudon',
-      baseSpeciesId: 'groudon',
-      spritePath: '/assets/aistudio/primal_groudan_6158dd74.png',
-      description:
-        'Kebangkitan purba Groudon dengan energi magma membara dan kekuatan 1.5×.',
-    },
-    {
-      id: 'primal_kyogre',
-      name: 'Primal Kyogre',
-      baseSpeciesId: 'kyogre',
-      spritePath: '/assets/aistudio/primal_kyogre_9f1b6e66.png',
-      description:
-        'Kebangkitan purba Kyogre dengan kuasa samudera purba dan kekuatan 1.5×.',
-    },
-  ];
-
-  const megaList: EncyclopediaEntry[] = megaDefs
-    .map((def) => {
+  const megaList: EncyclopediaEntry[] = MEGA_FORM_SPECS
+    .map((def, idx) => {
       const parentSp = POKEMON_SPECIES[def.baseSpeciesId];
       const overrideSp = def.overrideSpeciesId ? POKEMON_SPECIES[def.overrideSpeciesId] : undefined;
       const parentArea = AREAS[parentSp.habitatArea];
@@ -165,10 +173,13 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
 
       return {
         id: def.id,
+        dexNumber: 1000 + idx + 1,
+        tierRank: 4,
+        categoryLabel: 'Mega' as const,
         title: def.name,
         subtitle: `Maks. Lv.${MEGA_FUSION_MAX_LEVEL} · Mega dari ${parentSp.name} (Min. Lv.${MEGA_MIN_LEVEL})`,
         maxLevel: MEGA_FUSION_MAX_LEVEL,
-        types: overrideSp ? overrideSp.types : parentSp.types,
+        types: def.overrideTypes ?? (overrideSp ? overrideSp.types : parentSp.types),
         spritePath: def.spritePath,
         description: overrideSp ? overrideSp.description : def.description,
         hp,
@@ -184,7 +195,7 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     })
     .sort((a, b) => a.totalStats - b.totalStats);
 
-  const fusionList: EncyclopediaEntry[] = FUSION_FORM_LIST.map((form) => {
+  const fusionList: EncyclopediaEntry[] = FUSION_FORM_LIST.map((form, idx) => {
     const ingredientNames = form.requiredSpeciesIds.map(
       (id) => POKEMON_SPECIES[id]?.name || id
     );
@@ -197,6 +208,9 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
 
     return {
       id: `fusion_${form.id}`,
+      dexNumber: 2000 + idx + 1,
+      tierRank: 5,
+      categoryLabel: 'Fusion' as const,
       title: form.name,
       subtitle: `Maks. Lv.${MEGA_FUSION_MAX_LEVEL} · Pengali ${form.statMultiplier.toFixed(2)}× (Bahan Min. Lv.${FUSION_MIN_LEVEL})`,
       maxLevel: MEGA_FUSION_MAX_LEVEL,
@@ -217,27 +231,36 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
 
   const sections: EncyclopediaSection[] = [
     {
-      id: 'NORMAL',
-      shortLabel: '1. Normal',
-      title: '1. Pokémon Normal',
-      note: `Maks. Lv.${NORMAL_STRONG_MAX_LEVEL} · Total Stat < ${STRONG_LV80_STAT_THRESHOLD.toLocaleString('id-ID')}`,
-      fileSlug: 'normal',
-      items: normalList,
-      totalCount: normalList.length,
+      id: 'BASIC',
+      shortLabel: '1. Basic',
+      title: '1. Pokémon Basic',
+      note: `Maks. Lv.${REGULAR_MAX_LEVEL} · Total Stat < ${BASIC_MAX_STAT_LIMIT.toLocaleString('id-ID')}`,
+      fileSlug: 'basic',
+      items: basicList,
+      totalCount: basicList.length,
+    },
+    {
+      id: 'MEDIAN',
+      shortLabel: '2. Median',
+      title: '2. Pokémon Median',
+      note: `Maks. Lv.${REGULAR_MAX_LEVEL} · Total Stat ${BASIC_MAX_STAT_LIMIT.toLocaleString('id-ID')}–${(MEDIAN_MAX_STAT_LIMIT - 1).toLocaleString('id-ID')}`,
+      fileSlug: 'median',
+      items: medianList,
+      totalCount: medianList.length,
     },
     {
       id: 'STRONG',
-      shortLabel: '2. Kuat',
-      title: '2. Pokémon Kuat',
-      note: `Maks. Lv.${NORMAL_STRONG_MAX_LEVEL} · Total Stat ≥ ${STRONG_LV80_STAT_THRESHOLD.toLocaleString('id-ID')}`,
-      fileSlug: 'kuat',
+      shortLabel: '3. Strong',
+      title: '3. Pokémon Strong',
+      note: `Maks. Lv.${REGULAR_MAX_LEVEL} · Total Stat ≥ ${MEDIAN_MAX_STAT_LIMIT.toLocaleString('id-ID')}`,
+      fileSlug: 'strong',
       items: strongList,
       totalCount: strongList.length,
     },
     {
       id: 'MEGA',
-      shortLabel: '3. Mega',
-      title: '3. Pokémon Mega',
+      shortLabel: '4. Mega',
+      title: '4. Pokémon Mega',
       note: `Maks. Lv.${MEGA_FUSION_MAX_LEVEL} · Wujud Mega & Primal (Min. Lv.${MEGA_MIN_LEVEL})`,
       fileSlug: 'mega',
       items: megaList,
@@ -245,8 +268,8 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     },
     {
       id: 'FUSION',
-      shortLabel: '4. Fusion',
-      title: '4. Pokémon Fusion',
+      shortLabel: '5. Fusion',
+      title: '5. Pokémon Fusion',
       note: `Maks. Lv.${MEGA_FUSION_MAX_LEVEL} · Gabungan Spesies (Min. Lv.${FUSION_MIN_LEVEL})`,
       fileSlug: 'fusion',
       items: fusionList,
@@ -254,8 +277,8 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     },
     {
       id: 'HYPER',
-      shortLabel: '5. Hyper',
-      title: '5. Pokémon Hyper',
+      shortLabel: '6. Hyper',
+      title: '6. Pokémon Hyper',
       note: `Maks. Lv.${HYPER_MAX_LEVEL} · Daftar masih dikosongkan`,
       fileSlug: 'hyper',
       items: HYPER_POKEMON_ENTRIES,
@@ -265,7 +288,7 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
       id: 'AREA_LEVEL',
       shortLabel: 'Level di area',
       title: 'Peta Level di Area',
-      note: 'Tampilan daftar 55 Pokémon liar berdasarkan level area (tidak menggandakan total unik)',
+      note: `Tampilan daftar ${REGULAR_POKEMON_LIST.length} Pokémon liar berdasarkan level area (tidak menggandakan total unik)`,
       fileSlug: 'level-di-area',
       items: (() => {
         const uniqueAreas: AreaDef[] = [];
@@ -295,6 +318,9 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
           const caught = caughtSet.has(sp.id);
           areaLevelEntries.push({
             id: `area_lvl_${area.id}_${sp.id}_${spawn.level}`,
+            dexNumber: sp.dexNumber,
+            tierRank: 7,
+            categoryLabel: getPokemonCategoryLabel(sp.category),
             title: `#${String(sp.dexNumber).padStart(2, '0')} ${sp.name}`,
             subtitle: `Area ${area.code} (${area.name}) · Lv.${spawn.level}`,
             maxLevel: spawn.level,
@@ -318,27 +344,167 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     },
   ];
 
-  // Hitung unik 65 spesies (55 Reguler [Normal+Kuat] + 5 Mega + 5 Fusion + Hyper), tanpa menggandakan AREA_LEVEL
+  // Hitung unik seluruh spesies (Reguler [Basic+Median+Strong] + Mega + Fusion + Hyper), tanpa menggandakan AREA_LEVEL
   const totalPokemonEntries =
-    normalList.length +
+    basicList.length +
+    medianList.length +
     strongList.length +
     megaList.length +
     fusionList.length +
     HYPER_POKEMON_ENTRIES.length;
-  const totalSpeciesCategories = 5;
+  const totalSpeciesCategories = 6;
   const areaLevelSection = sections.find((sec) => sec.id === 'AREA_LEVEL');
   const areaLevelCount = areaLevelSection ? areaLevelSection.items.length : 0;
 
   return { sections, totalPokemonEntries, totalSpeciesCategories, areaLevelCount };
 }
 
+function matchesEncyclopediaQuery(
+  sectionTitle: string,
+  item: EncyclopediaEntry,
+  normalizedQuery: string
+): boolean {
+  if (!normalizedQuery) return true;
+  const movesText = item.moves.map((m) => `${m.name} ${m.type}`).join(' ');
+  const haystack = `${sectionTitle} kategori ${item.categoryLabel} ${item.title} ${item.subtitle} ${item.types.join(' ')} ${item.locationOrRule} ${item.description} ${movesText}`.toLowerCase();
+  return haystack.includes(normalizedQuery);
+}
+
+export function sortEncyclopediaEntries(
+  items: EncyclopediaEntry[],
+  sortBy: EncyclopediaSortOption
+): EncyclopediaEntry[] {
+  if (sortBy === 'DEFAULT') return items;
+  return [...items].sort((a, b) => {
+    switch (sortBy) {
+      case 'TYPE_ASC': {
+        const typeA = a.types[0] || '';
+        const typeB = b.types[0] || '';
+        const cmp1 = typeA.localeCompare(typeB, 'id');
+        if (cmp1 !== 0) return cmp1;
+        const secA = a.types[1] || '';
+        const secB = b.types[1] || '';
+        const cmp2 = secA.localeCompare(secB, 'id');
+        if (cmp2 !== 0) return cmp2;
+        return b.totalStats - a.totalStats || a.title.localeCompare(b.title, 'id');
+      }
+      case 'STAT_DESC':
+        return b.totalStats - a.totalStats || a.title.localeCompare(b.title, 'id');
+      case 'STAT_ASC':
+        return a.totalStats - b.totalStats || a.title.localeCompare(b.title, 'id');
+      case 'NAME_ASC':
+        return a.title.localeCompare(b.title, 'id');
+      case 'DEX_ASC':
+        return a.dexNumber - b.dexNumber || a.title.localeCompare(b.title, 'id');
+      case 'STATUS_CAUGHT':
+        if (a.statusActive !== b.statusActive) return a.statusActive ? -1 : 1;
+        return b.totalStats - a.totalStats || a.title.localeCompare(b.title, 'id');
+      default:
+        return 0;
+    }
+  });
+}
+
+export function countEntriesByPokemonType(
+  sections: EncyclopediaSection[],
+  activeTier: EncyclopediaTier,
+  normalizedQuery: string
+): Record<PokemonType, number> {
+  const counts = POKEMON_TYPE_LIST.reduce((acc, t) => {
+    acc[t] = 0;
+    return acc;
+  }, {} as Record<PokemonType, number>);
+
+  const targetSections =
+    activeTier === 'ALL'
+      ? sections.filter((sec) => sec.id !== 'AREA_LEVEL')
+      : sections.filter((sec) => sec.id === activeTier);
+
+  const seen = new Set<string>();
+  for (const sec of targetSections) {
+    for (const item of sec.items) {
+      if (seen.has(item.id)) continue;
+      if (!matchesEncyclopediaQuery(sec.title, item, normalizedQuery)) continue;
+      seen.add(item.id);
+      for (const t of item.types) {
+        if (counts[t] !== undefined) {
+          counts[t] += 1;
+        }
+      }
+    }
+  }
+  return counts;
+}
+
+export function filterAndSortEncyclopediaSections(
+  sections: EncyclopediaSection[],
+  activeTier: EncyclopediaTier,
+  normalizedQuery: string,
+  typeFilter: 'ALL' | PokemonType = 'ALL',
+  sortBy: EncyclopediaSortOption = 'DEFAULT'
+): EncyclopediaSection[] {
+  const targetSections =
+    activeTier === 'ALL'
+      ? sections.filter((sec) => sec.id !== 'AREA_LEVEL')
+      : sections.filter((sec) => sec.id === activeTier);
+
+  const filteredSections = targetSections
+    .map((sec) => {
+      const items = sec.items.filter((item) => {
+        if (typeFilter !== 'ALL' && !item.types.includes(typeFilter)) return false;
+        return matchesEncyclopediaQuery(sec.title, item, normalizedQuery);
+      });
+      return {
+        ...sec,
+        items: sortEncyclopediaEntries(items, sortBy),
+      };
+    })
+    .filter(
+      (sec) =>
+        sec.items.length > 0 ||
+        (activeTier === 'HYPER' && sec.id === 'HYPER' && !normalizedQuery && typeFilter === 'ALL') ||
+        (activeTier === 'ALL' && !normalizedQuery && typeFilter === 'ALL' && sec.id === 'HYPER')
+    );
+
+  // Pada sub-menu Semua Spesies Unik, ketika urutan non-default dipilih, gabungkan seluruh spesies unik menjadi satu daftar terurut
+  if (activeTier === 'ALL' && sortBy !== 'DEFAULT') {
+    const mergedMap = new Map<string, EncyclopediaEntry>();
+    for (const sec of filteredSections) {
+      for (const item of sec.items) {
+        if (!mergedMap.has(item.id)) {
+          mergedMap.set(item.id, item);
+        }
+      }
+    }
+    const sortedAll = sortEncyclopediaEntries(Array.from(mergedMap.values()), sortBy);
+    if (sortedAll.length === 0) return [];
+    const sortLabel =
+      ENCYCLOPEDIA_SORT_OPTIONS.find((opt) => opt.id === sortBy)?.label || 'Terurut';
+    const typeNote = typeFilter === 'ALL' ? 'Semua Tipe' : `Tipe ${typeFilter}`;
+    return [
+      {
+        id: 'ALL',
+        shortLabel: 'Semua Spesies',
+        title: `Semua Spesies Unik · ${sortLabel}`,
+        note: `${typeNote} · Gabungan lintas kategori`,
+        fileSlug: 'semua',
+        items: sortedAll,
+        totalCount: sortedAll.length,
+      },
+    ];
+  }
+
+  return filteredSections;
+}
+
 export const TIER_PDF_LABELS: Record<EncyclopediaTier, { title: string; fileSlug: string }> = {
   ALL: { title: 'Semua Kategori (Lengkap)', fileSlug: 'semua' },
-  NORMAL: { title: '1. Pokémon Normal', fileSlug: 'normal' },
-  STRONG: { title: '2. Pokémon Kuat', fileSlug: 'kuat' },
-  MEGA: { title: '3. Pokémon Mega', fileSlug: 'mega' },
-  FUSION: { title: '4. Pokémon Fusion', fileSlug: 'fusion' },
-  HYPER: { title: '5. Pokémon Hyper', fileSlug: 'hyper' },
+  BASIC: { title: '1. Pokémon Basic', fileSlug: 'basic' },
+  MEDIAN: { title: '2. Pokémon Median', fileSlug: 'median' },
+  STRONG: { title: '3. Pokémon Strong', fileSlug: 'strong' },
+  MEGA: { title: '4. Pokémon Mega', fileSlug: 'mega' },
+  FUSION: { title: '5. Pokémon Fusion', fileSlug: 'fusion' },
+  HYPER: { title: '6. Pokémon Hyper', fileSlug: 'hyper' },
   AREA_LEVEL: { title: 'Level di area', fileSlug: 'level-di-area' },
 };
 
@@ -396,19 +562,41 @@ function sanitizePdfText(input: string): string {
     .replace(/—/g, '-');
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return [74, 55, 40];
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [Number.isNaN(r) ? 74 : r, Number.isNaN(g) ? 55 : g, Number.isNaN(b) ? 40 : b];
+}
+
 export async function exportEncyclopediaSubMenuPdf(params: {
   tier: EncyclopediaTier;
   playerName: string;
   caughtSpeciesIds: string[];
+  typeFilter?: 'ALL' | PokemonType;
+  sortBy?: EncyclopediaSortOption;
+  query?: string;
 }): Promise<string> {
-  const { tier, playerName, caughtSpeciesIds } = params;
-  const { sections, totalPokemonEntries } = buildEncyclopediaCatalog(caughtSpeciesIds);
-  const targetSections =
-    tier === 'ALL'
-      ? sections.filter((section) => section.id !== 'AREA_LEVEL')
-      : sections.filter((section) => section.id === tier);
+  const {
+    tier,
+    playerName,
+    caughtSpeciesIds,
+    typeFilter = 'ALL',
+    sortBy = 'DEFAULT',
+    query = '',
+  } = params;
+  const { sections } = buildEncyclopediaCatalog(caughtSpeciesIds);
+  const targetSections = filterAndSortEncyclopediaSections(
+    sections,
+    tier,
+    query.trim().toLowerCase(),
+    typeFilter,
+    sortBy
+  );
   const meta = TIER_PDF_LABELS[tier];
-  const hyperBerryName = BERRY_MAP[HYPER_BERRY_ID]?.name || 'Cyanmax Berry';
+  const sortMeta = ENCYCLOPEDIA_SORT_OPTIONS.find((opt) => opt.id === sortBy);
 
   // Preload seluruh gambar sprite untuk kategori yang akan diekspor
   const uniquePaths = Array.from(
@@ -437,19 +625,18 @@ export async function exportEncyclopediaSubMenuPdf(params: {
   doc.text(sanitizePdfText(`Ensiklopedia Pokemon - ${meta.title}`), margin + 5, margin + 9);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   const dateStr = new Date().toLocaleDateString('id-ID', {
     day: '2-digit',
     month: 'long',
     year: 'numeric',
   });
-  const countSummary =
-    tier === 'ALL'
-      ? `${totalPokemonEntries} Spesies Unik`
-      : `${targetSections.reduce((sum, s) => sum + s.items.length, 0)} Entri`;
+  const totalExported = targetSections.reduce((sum, s) => sum + s.items.length, 0);
+  const filterPart = typeFilter === 'ALL' ? '' : ` | Tipe: ${typeFilter}`;
+  const sortPart = sortBy === 'DEFAULT' || !sortMeta ? '' : ` | Urut: ${sortMeta.label}`;
   doc.text(
     sanitizePdfText(
-      `Pelatih: ${playerName} | Koleksi: ${caughtSpeciesIds.length}/${REGULAR_POKEMON_LIST.length} Spesies | ${countSummary} | ${dateStr}`
+      `Pelatih: ${playerName} | Koleksi: ${caughtSpeciesIds.length}/${REGULAR_POKEMON_LIST.length} | ${totalExported} Entri${filterPart}${sortPart} | ${dateStr}`
     ),
     margin + 5,
     margin + 16.5
@@ -494,7 +681,7 @@ export async function exportEncyclopediaSubMenuPdf(params: {
       doc.setTextColor(122, 102, 82);
       const emptyNote =
         section.id === 'HYPER'
-          ? `Belum ada spesies Pokemon Hyper terdaftar. Mode Hyper (Maks. Lv.${HYPER_MAX_LEVEL}) aktif via 1x ${hyperBerryName} setelah Mega/Fusion (Lv.${MEGA_FUSION_MAX_LEVEL}).`
+          ? `Belum ada spesies Pokemon Hyper terdaftar. Mode Hyper (Maks. Lv.${HYPER_MAX_LEVEL}) aktif via 1x pakai Hyper Card setelah Mega/Fusion (Lv.${MEGA_FUSION_MAX_LEVEL}).`
           : 'Belum ada spesies Pokemon pada kategori ini saat ini (0 entri).';
       doc.text(sanitizePdfText(emptyNote), margin + 4, y + 8.5);
       y += 18;
@@ -564,16 +751,37 @@ export async function exportEncyclopediaSubMenuPdf(params: {
       const statusText = sanitizePdfText(entry.statusLabel);
       doc.text(statusText, margin + contentWidth - 4 - doc.getTextWidth(statusText), cy);
 
-      // Tipe & Subjudul
+      // Tipe (berwarna jelas) & Subjudul
       cy += 4.5;
-      doc.setFont('helvetica', 'normal');
+      let typeCursorX = textLeft;
+      doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
+      entry.types.forEach((t, tIdx) => {
+        const [r, g, b] = hexToRgb(getTypeBadgeColor(t));
+        doc.setTextColor(r, g, b);
+        const typeLabel = sanitizePdfText(t);
+        doc.text(typeLabel, typeCursorX, cy);
+        typeCursorX += doc.getTextWidth(typeLabel);
+        if (tIdx < entry.types.length - 1) {
+          doc.setTextColor(122, 102, 82);
+          doc.text(' / ', typeCursorX, cy);
+          typeCursorX += doc.getTextWidth(' / ');
+        }
+      });
+      doc.setFont('helvetica', 'normal');
       doc.setTextColor(122, 102, 82);
-      doc.text(
-        sanitizePdfText(`${entry.types.join(' / ')} | ${entry.subtitle}`),
-        textLeft,
-        cy
-      );
+      const sepPrefix = ' | ';
+      doc.text(sepPrefix, typeCursorX, cy);
+      typeCursorX += doc.getTextWidth(sepPrefix);
+      const [cr, cg, cb] = hexToRgb(getPokemonCategoryColor(entry.categoryLabel));
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(cr, cg, cb);
+      const catText = sanitizePdfText(`Kategori ${entry.categoryLabel}`);
+      doc.text(catText, typeCursorX, cy);
+      typeCursorX += doc.getTextWidth(catText);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(122, 102, 82);
+      doc.text(sanitizePdfText(` | ${entry.subtitle}`), typeCursorX, cy);
 
       // Deskripsi
       cy += 4.2;

@@ -10,6 +10,9 @@ import {
   PLAYER_SPEED,
   PLAYER_SPRITE_HEIGHT,
   POKEMON_SPECIES,
+  RENTED_GARDEN_ORIGIN,
+  RENTED_GARDEN_PLOT_COUNT,
+  SHIP_DOCKS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   findNextPortalTowards,
@@ -25,6 +28,7 @@ import {
   GardenPlot,
   OnlinePlayerPresence,
   PortalDef,
+  ShipDockDef,
   TrainerCharacterId,
   WildSpawnDef,
   ZoomLevel,
@@ -76,7 +80,8 @@ interface WorldCanvasProps {
   onSyncPlayerPos: (areaId: AreaId, x: number, y: number) => void;
   onAdvanceTime: (minutesDelta: number, autoHarvestPlots?: number[], autoWaterPlots?: number[]) => void;
   onEnterPortal: (portal: PortalDef) => void;
-  onOpenBuilding: (buildingId: BuildingId) => void;
+  onOpenBuilding: (buildingId: BuildingId, initialPlotIndex?: number) => void;
+  onOpenShipTravel: (dock: ShipDockDef) => void;
   onOpenGardenPlot: (plotIndex: number) => void;
   onForageBerry: (nodeId: string, berryId: string) => void;
   onAutoPlayAction: (action: AutoPlayAction) => void;
@@ -115,6 +120,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   onAdvanceTime,
   onEnterPortal,
   onOpenBuilding,
+  onOpenShipTravel,
   onOpenGardenPlot,
   onForageBerry,
   onAutoPlayAction,
@@ -147,6 +153,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onAdvanceTime,
     onEnterPortal,
     onOpenBuilding,
+    onOpenShipTravel,
     onOpenGardenPlot,
     onForageBerry,
     onAutoPlayAction,
@@ -161,6 +168,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onAdvanceTime,
     onEnterPortal,
     onOpenBuilding,
+    onOpenShipTravel,
     onOpenGardenPlot,
     onForageBerry,
     onAutoPlayAction,
@@ -184,7 +192,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     targetX: null as number | null,
     targetY: null as number | null,
     pendingBuilding: null as BuildingId | null,
+    pendingShip: null as ShipDockDef | null,
     pendingPlot: null as number | null,
+    pendingRentedPlot: null as number | null,
     pendingForage: null as { nodeId: string; berryId: string } | null,
     ripple: null as { x: number; y: number; startedAt: number } | null,
     keys: new Set<string>(),
@@ -258,7 +268,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       sim.targetX = null;
       sim.targetY = null;
       sim.pendingBuilding = null;
+      sim.pendingShip = null;
       sim.pendingPlot = null;
+      sim.pendingRentedPlot = null;
       sim.pendingForage = null;
       sim.prevSteer = null;
       sim.aiStuckAnchor = null;
@@ -283,11 +295,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     });
   }, []);
 
-  // Inisialisasi partikel cuaca (kepadatan tetap untuk peta 2×)
+  // Inisialisasi partikel cuaca (220 slot agar Musim Salju tampil lebat)
   useEffect(() => {
     const sim = simRef.current;
     if (sim.particles.length === 0) {
-      sim.particles = Array.from({ length: 110 }, () => ({
+      sim.particles = Array.from({ length: 220 }, () => ({
         x: Math.random() * WORLD_WIDTH,
         y: Math.random() * WORLD_HEIGHT,
         vx: -18 + Math.random() * 36,
@@ -327,16 +339,18 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             fallbackStart.x,
             fallbackStart.y,
             areaId,
-            staticRects
+            staticRects,
+            sp.speciesId
           )
             ? fallbackStart
-            : pickRandomWildTarget(areaId, fallbackStart.x, fallbackStart.y, staticRects, sp.waypoints);
+            : pickRandomWildTarget(areaId, fallbackStart.x, fallbackStart.y, staticRects, sp.waypoints, sp.speciesId);
           const firstTarget = pickRandomWildTarget(
             areaId,
             safeStart.x,
             safeStart.y,
             staticRects,
-            sp.waypoints
+            sp.waypoints,
+            sp.speciesId
           );
           sim.patrols.set(sp.spawnId, {
             spawn: sp,
@@ -390,13 +404,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             }
           }
 
-          // Update partikel cuaca (selalu hidup untuk atmosfer)
+          // Update partikel cuaca (selalu hidup untuk atmosfer; kepadatan penuh saat Musim Salju)
           const seasonIdx = gs.seasonIndex % 4;
-          for (const p of sim.particles) {
-            const windX = seasonIdx === 3 ? -12 : seasonIdx === 2 ? 22 : 10;
-            const speedY = seasonIdx === 1 ? 14 : seasonIdx === 3 ? 34 : 28;
+          const activeParticleCount =
+            seasonIdx === 3 ? sim.particles.length : Math.min(110, sim.particles.length);
+          for (let i = 0; i < activeParticleCount; i++) {
+            const p = sim.particles[i];
+            const snowSway = seasonIdx === 3 ? Math.sin(now * 0.002 + i * 0.7) * 16 : 0;
+            const windX = (seasonIdx === 3 ? -14 + snowSway : seasonIdx === 2 ? 22 : 10);
+            const speedY = seasonIdx === 1 ? 14 : seasonIdx === 3 ? 38 : 28;
             p.x += (p.vx + windX) * dt;
-            p.y += (p.vy * 0.4 + speedY) * dt;
+            p.y += (p.vy * 0.45 + speedY) * dt;
             p.rot += p.vRot * dt;
             if (p.y > areaH + 20) {
               p.y = -15;
@@ -427,7 +445,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 patrol.x,
                 patrol.y,
                 wanderStaticRects,
-                sp.waypoints
+                sp.waypoints,
+                sp.speciesId
               );
               patrol.targetX = nextTarget.x;
               patrol.targetY = nextTarget.y;
@@ -453,7 +472,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             const nextX = patrol.x + (steerX / steerLen) * Math.min(stepDist, dist);
             const nextY = patrol.y + (steerY / steerLen) * Math.min(stepDist, dist);
 
-            if (isWildWanderPointSafe(nextX, nextY, activeAreaId, wanderStaticRects)) {
+            if (isWildWanderPointSafe(nextX, nextY, activeAreaId, wanderStaticRects, sp.speciesId)) {
               patrol.x = nextX;
               patrol.y = nextY;
             } else {
@@ -462,7 +481,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 patrol.x,
                 patrol.y,
                 wanderStaticRects,
-                sp.waypoints
+                sp.waypoints,
+                sp.speciesId
               );
               patrol.targetX = bounceTarget.x;
               patrol.targetY = bounceTarget.y;
@@ -591,11 +611,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 const dist = Math.hypot(dx, dy);
                 activeClickArriveDist = sim.pendingBuilding
                   ? MAX_INTERACTION_DIST_DOOR - 2
-                  : sim.pendingForage
-                    ? 40
-                    : sim.pendingPlot !== null
-                      ? 22
-                      : 10;
+                  : sim.pendingShip
+                    ? 38
+                    : sim.pendingForage
+                      ? 40
+                      : sim.pendingRentedPlot !== null
+                        ? 34
+                        : sim.pendingPlot !== null
+                          ? 26
+                          : 10;
 
                 if (dist <= activeClickArriveDist) {
                   sim.targetX = null;
@@ -608,11 +632,21 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                     sim.pendingBuilding = null;
                     soundEngine.playClick();
                     callbacksRef.current.onOpenBuilding(bId);
+                  } else if (sim.pendingShip) {
+                    const dock = sim.pendingShip;
+                    sim.pendingShip = null;
+                    soundEngine.playClick();
+                    callbacksRef.current.onOpenShipTravel(dock);
                   } else if (sim.pendingPlot !== null) {
                     const pIdx = sim.pendingPlot;
                     sim.pendingPlot = null;
                     soundEngine.playClick();
                     callbacksRef.current.onOpenGardenPlot(pIdx);
+                  } else if (sim.pendingRentedPlot !== null) {
+                    const rpIdx = sim.pendingRentedPlot;
+                    sim.pendingRentedPlot = null;
+                    soundEngine.playClick();
+                    callbacksRef.current.onOpenBuilding('lahan_sewa_00', rpIdx);
                   } else if (sim.pendingForage) {
                     const fg = sim.pendingForage;
                     sim.pendingForage = null;
@@ -643,7 +677,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.targetX = null;
                       sim.targetY = null;
                       sim.pendingBuilding = null;
+                      sim.pendingShip = null;
                       sim.pendingPlot = null;
+                      sim.pendingRentedPlot = null;
                       sim.pendingForage = null;
                       sim.clickPath = [];
                       sim.clickPathGoalKey = '';
@@ -902,7 +938,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                         sim.targetX = null;
                         sim.targetY = null;
                         sim.pendingBuilding = null;
+                        sim.pendingShip = null;
                         sim.pendingPlot = null;
+                        sim.pendingRentedPlot = null;
                         sim.pendingForage = null;
                         sim.prevSteer = null;
                         sim.aiStuckAnchor = null;
@@ -962,11 +1000,21 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.pendingBuilding = null;
                       soundEngine.playClick();
                       callbacksRef.current.onOpenBuilding(bId);
+                    } else if (sim.pendingShip) {
+                      const dock = sim.pendingShip;
+                      sim.pendingShip = null;
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenShipTravel(dock);
                     } else if (sim.pendingPlot !== null) {
                       const pIdx = sim.pendingPlot;
                       sim.pendingPlot = null;
                       soundEngine.playClick();
                       callbacksRef.current.onOpenGardenPlot(pIdx);
+                    } else if (sim.pendingRentedPlot !== null) {
+                      const rpIdx = sim.pendingRentedPlot;
+                      sim.pendingRentedPlot = null;
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenBuilding('lahan_sewa_00', rpIdx);
                     } else if (sim.pendingForage) {
                       const fg = sim.pendingForage;
                       sim.pendingForage = null;
@@ -1010,7 +1058,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                     sim.targetX = null;
                     sim.targetY = null;
                     sim.pendingBuilding = null;
+                    sim.pendingShip = null;
                     sim.pendingPlot = null;
+                    sim.pendingRentedPlot = null;
                     sim.pendingForage = null;
                     sim.prevSteer = null;
                     sim.aiStuckAnchor = null;
@@ -1098,6 +1148,51 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       callbacksRef.current.onOpenGardenPlot(nearPlot);
                     },
                   };
+                } else {
+                  const nearRented = findNearestRentedGardenPlot(
+                    sim.px,
+                    sim.py,
+                    MAX_INTERACTION_DIST_PLOT
+                  );
+                  if (nearRented !== null) {
+                    const isRented = gs.rentedGardenExpiryDay > gs.totalDays;
+                    const rPlot = gs.rentedGardenPlots[nearRented];
+                    const hasProtectedCrops = gs.rentedGardenPlots.some((p) => Boolean(p.berryId));
+                    const hasReadyCrops = gs.rentedGardenPlots.some((p) => p.readyToHarvest);
+                    const berryName = rPlot?.berryId ? BERRY_MAP[rPlot.berryId]?.name : 'Kosong';
+                    promptKey = `rplot_${nearRented}_${isRented ? 1 : 0}_${rPlot?.readyToHarvest ? 1 : 0}_${hasProtectedCrops ? 1 : 0}_${hasReadyCrops ? 1 : 0}`;
+                    promptObj = {
+                      label: rPlot?.readyToHarvest
+                        ? `Panen Lahan Sewa #${nearRented + 1} · ${berryName} (E / Klik)`
+                        : !isRented
+                          ? hasReadyCrops
+                            ? 'Lahan Sewa Habis · Ada Panen Siap (E / Klik)'
+                            : hasProtectedCrops
+                              ? 'Lahan Sewa Habis · Tanaman Terlindungi (E / Klik)'
+                              : 'Sewa Lahan 5×8 (Belum Disewa · E / Klik)'
+                          : `Kelola Lahan Sewa #${nearRented + 1} · ${berryName} (E / Klik)`,
+                      action: () => {
+                        soundEngine.playClick();
+                        callbacksRef.current.onOpenBuilding('lahan_sewa_00', nearRented);
+                      },
+                    };
+                  }
+                }
+              }
+              if (!promptObj) {
+                const shipDock = SHIP_DOCKS[activeAreaId];
+                if (
+                  shipDock &&
+                  Math.hypot(sim.px - shipDock.boardX, sim.py - shipDock.boardY) <= shipDock.boardRadius
+                ) {
+                  promptKey = `ship_${shipDock.id}`;
+                  promptObj = {
+                    label: shipDock.promptLabel,
+                    action: () => {
+                      soundEngine.playClick();
+                      callbacksRef.current.onOpenShipTravel(shipDock);
+                    },
+                  };
                 }
               }
               if (!promptObj) {
@@ -1174,7 +1269,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             ctx.imageSmoothingQuality = 'high';
             ctx.clearRect(0, 0, viewW, viewH);
 
-            ctx.fillStyle = '#2B2118';
+            ctx.fillStyle = activeAreaId === 'area_underwater' ? '#04152E' : '#2B2118';
             ctx.fillRect(0, 0, viewW, viewH);
 
             // Jika viewport dunia lebih lebar/tinggi dari area aktif, posisikan tengah
@@ -1210,6 +1305,22 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // 1b. Detail Alam, Riak Air Hidup, & Atmosfer Khusus Tiap Scene Area
             drawAreaSceneDetails(ctx, activeAreaId, now, gs.minuteOfDay);
 
+            // 1c. Lapisan Embun & Lapisan Salju Tipis Permukaan saat Musim Dingin (Salju)
+            if (seasonIdx === 3 && activeAreaId !== 'area_underwater' && blitW > 0 && blitH > 0) {
+              drawWinterGroundFrost(
+                ctx,
+                blitX,
+                blitY,
+                blitW,
+                blitH,
+                viewMinX,
+                viewMinY,
+                viewMaxX,
+                viewMaxY,
+                now
+              );
+            }
+
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
@@ -1230,6 +1341,32 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               GARDEN_ORIGIN.y - 10 <= viewMaxY
             ) {
               drawGardenPlots(ctx, gs.gardenPlots, now, gs.seasonIndex);
+            }
+
+            // 3b. Lahan Pertanian Sewaan 5×8 (40 Petak) di Area 00 sebelah kiri jalan di atas rumah
+            const rentedTotalW =
+              RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
+              (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
+              20;
+            const rentedTotalH =
+              RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
+              (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
+              20;
+            if (
+              activeAreaId === 'area_0' &&
+              RENTED_GARDEN_ORIGIN.x - 10 + rentedTotalW >= viewMinX &&
+              RENTED_GARDEN_ORIGIN.x - 10 <= viewMaxX &&
+              RENTED_GARDEN_ORIGIN.y - 28 + rentedTotalH + 28 >= viewMinY &&
+              RENTED_GARDEN_ORIGIN.y - 28 <= viewMaxY
+            ) {
+              const isRentedActive = gs.rentedGardenExpiryDay > gs.totalDays;
+              drawRentedGardenPlots(
+                ctx,
+                gs.rentedGardenPlots,
+                isRentedActive,
+                now,
+                gs.seasonIndex
+              );
             }
 
             // 4. Portal 2 Arah
@@ -1441,11 +1578,22 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             renderQueue.sort((a, b) => a.sortY - b.sortY);
             for (const item of renderQueue) item.draw();
 
-            // 8. Partikel Cuaca Musiman (Semi, Panas, Gugur, Salju)
-            drawSeasonParticles(ctx, sim.particles, seasonIdx);
+            // 8. Partikel Cuaca Musiman atau Partikel Bawah Laut
+            if (activeAreaId === 'area_underwater') {
+              drawUnderwaterParticles(ctx, sim.particles, now);
+            } else {
+              drawSeasonParticles(ctx, sim.particles, seasonIdx);
+              if (seasonIdx === 3 && blitW > 0 && blitH > 0) {
+                drawWinterAtmosphereOverlay(ctx, blitX, blitY, blitW, blitH);
+              }
+            }
 
-            // 9. Pencahayaan Pagi / Senja / Malam
-            drawDayNightOverlay(ctx, gs.minuteOfDay, areaW, areaH);
+            // 9. Pencahayaan Pagi / Senja / Malam atau Pencahayaan Kedalaman Laut
+            if (activeAreaId === 'area_underwater') {
+              drawUnderwaterDepthOverlay(ctx, areaW, areaH);
+            } else {
+              drawDayNightOverlay(ctx, gs.minuteOfDay, areaW, areaH);
+            }
 
             ctx.restore();
 
@@ -1502,6 +1650,39 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       }
     }
 
+    // Cek klik langsung pada Terowongan Bawah Laut (Area 3D <-> Dunia Bawah Laut)
+    if (
+      (sim.areaId === 'area_3d' &&
+        worldX >= 1360 &&
+        worldX <= 1580 &&
+        worldY >= 1025 &&
+        worldY <= 1215) ||
+      (sim.areaId === 'area_underwater' &&
+        worldX >= 20 &&
+        worldX <= 205 &&
+        worldY >= 580 &&
+        worldY <= 770)
+    ) {
+      const targetPortal = AREAS[sim.areaId].portals.find(
+        (p) => p.targetArea === 'area_underwater' || p.targetArea === 'area_3d'
+      );
+      if (targetPortal) {
+        sim.targetX = targetPortal.x;
+        sim.targetY = targetPortal.y;
+        sim.pendingBuilding = null;
+        sim.pendingShip = null;
+        sim.pendingPlot = null;
+        sim.pendingRentedPlot = null;
+        sim.pendingForage = null;
+        sim.clickPath = [];
+        sim.clickPathGoalKey = '';
+        sim.clickStuckAnchor = null;
+        sim.manualOverrideUntil = performance.now() + 1800;
+        sim.ripple = { x: targetPortal.x, y: targetPortal.y, startedAt: performance.now() };
+        return;
+      }
+    }
+
     // Cek klik langsung pada bangunan di area aktif
     for (const b of Object.values(BUILDINGS)) {
       if (
@@ -1519,7 +1700,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         sim.targetX = b.doorX;
         sim.targetY = b.doorY;
         sim.pendingBuilding = b.id;
+        sim.pendingShip = null;
         sim.pendingPlot = null;
+        sim.pendingRentedPlot = null;
         sim.pendingForage = null;
         sim.clickPath = [];
         sim.clickPathGoalKey = '';
@@ -1530,7 +1713,71 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       }
     }
 
-    // Cek klik langsung pada petak kebun di area_0
+    // Cek klik langsung pada kapal penumpang / dermaga di Area 3B & 3C
+    const shipDock = SHIP_DOCKS[sim.areaId];
+    if (shipDock) {
+      const clickedShip =
+        worldX >= shipDock.shipX - 10 &&
+        worldX <= shipDock.shipX + shipDock.shipW + 10 &&
+        worldY >= shipDock.shipY - 12 &&
+        worldY <= shipDock.shipY + shipDock.shipH + 12;
+      const clickedPier = Math.hypot(worldX - shipDock.boardX, worldY - shipDock.boardY) <= 44;
+      if (clickedShip || clickedPier) {
+        if (Math.hypot(sim.px - shipDock.boardX, sim.py - shipDock.boardY) <= shipDock.boardRadius) {
+          soundEngine.playClick();
+          callbacksRef.current.onOpenShipTravel(shipDock);
+          return;
+        }
+        sim.targetX = shipDock.boardX;
+        sim.targetY = shipDock.boardY;
+        sim.pendingShip = shipDock;
+        sim.pendingBuilding = null;
+        sim.pendingPlot = null;
+        sim.pendingRentedPlot = null;
+        sim.pendingForage = null;
+        sim.clickPath = [];
+        sim.clickPathGoalKey = '';
+        sim.clickStuckAnchor = null;
+        sim.manualOverrideUntil = performance.now() + 1800;
+        sim.ripple = { x: shipDock.boardX, y: shipDock.boardY, startedAt: performance.now() };
+        return;
+      }
+    }
+
+    // Cek klik langsung pada Terowongan Bawah Laut (Area 3D <-> Dunia Bawah Laut)
+    if (
+      (sim.areaId === 'area_3d' &&
+        worldX >= 1360 &&
+        worldX <= 1580 &&
+        worldY >= 1025 &&
+        worldY <= 1215) ||
+      (sim.areaId === 'area_underwater' &&
+        worldX >= 20 &&
+        worldX <= 205 &&
+        worldY >= 580 &&
+        worldY <= 770)
+    ) {
+      const targetPortal = AREAS[sim.areaId].portals.find(
+        (p) => p.targetArea === 'area_underwater' || p.targetArea === 'area_3d'
+      );
+      if (targetPortal) {
+        sim.targetX = targetPortal.x;
+        sim.targetY = targetPortal.y;
+        sim.pendingBuilding = null;
+        sim.pendingShip = null;
+        sim.pendingPlot = null;
+        sim.pendingRentedPlot = null;
+        sim.pendingForage = null;
+        sim.clickPath = [];
+        sim.clickPathGoalKey = '';
+        sim.clickStuckAnchor = null;
+        sim.manualOverrideUntil = performance.now() + 1800;
+        sim.ripple = { x: targetPortal.x, y: targetPortal.y, startedAt: performance.now() };
+        return;
+      }
+    }
+
+    // Cek klik langsung pada petak kebun & lahan sewa 5×8 di area_0
     if (sim.areaId === 'area_0') {
       const clickedPlot = hitTestGardenPlot(worldX, worldY);
       if (clickedPlot !== null) {
@@ -1543,7 +1790,37 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         sim.targetX = center.x;
         sim.targetY = center.y;
         sim.pendingPlot = clickedPlot;
+        sim.pendingRentedPlot = null;
         sim.pendingBuilding = null;
+        sim.pendingShip = null;
+        sim.pendingForage = null;
+        sim.clickPath = [];
+        sim.clickPathGoalKey = '';
+        sim.clickStuckAnchor = null;
+        sim.manualOverrideUntil = performance.now() + 1800;
+        sim.ripple = { x: center.x, y: center.y, startedAt: performance.now() };
+        return;
+      }
+
+      const clickedRentedPlot = hitTestRentedGardenPlot(worldX, worldY);
+      if (clickedRentedPlot !== null) {
+        const rect = getRentedGardenPlotRect(clickedRentedPlot);
+        const center = getRentedGardenPlotCenter(clickedRentedPlot);
+        const edgeDist = Math.hypot(
+          sim.px - clamp(sim.px, rect.x, rect.x + rect.w),
+          sim.py - clamp(sim.py, rect.y, rect.y + rect.h)
+        );
+        if (edgeDist <= MAX_INTERACTION_DIST_PLOT) {
+          soundEngine.playClick();
+          callbacksRef.current.onOpenBuilding('lahan_sewa_00', clickedRentedPlot);
+          return;
+        }
+        sim.targetX = center.x;
+        sim.targetY = center.y;
+        sim.pendingRentedPlot = clickedRentedPlot;
+        sim.pendingPlot = null;
+        sim.pendingBuilding = null;
+        sim.pendingShip = null;
         sim.pendingForage = null;
         sim.clickPath = [];
         sim.clickPathGoalKey = '';
@@ -1571,7 +1848,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       sim.targetY = clickedNode.y;
       sim.pendingForage = { nodeId: clickedNode.id, berryId: clickedNode.berryId };
       sim.pendingBuilding = null;
+      sim.pendingShip = null;
       sim.pendingPlot = null;
+      sim.pendingRentedPlot = null;
       sim.clickPath = [];
       sim.clickPathGoalKey = '';
       sim.clickStuckAnchor = null;
@@ -1599,7 +1878,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     );
 
     sim.pendingBuilding = null;
+    sim.pendingShip = null;
     sim.pendingPlot = null;
+    sim.pendingRentedPlot = null;
     sim.pendingForage = null;
     sim.clickPath = [];
     sim.clickPathGoalKey = '';
@@ -1660,6 +1941,75 @@ function findNearestGardenPlot(px: number, py: number, maxDist: number): number 
   return best;
 }
 
+function getRentedGardenPlotRect(index: number) {
+  const col = index % RENTED_GARDEN_ORIGIN.cols;
+  const row = Math.floor(index / RENTED_GARDEN_ORIGIN.cols);
+  const x = RENTED_GARDEN_ORIGIN.x + col * (RENTED_GARDEN_ORIGIN.cellW + RENTED_GARDEN_ORIGIN.gap);
+  const y = RENTED_GARDEN_ORIGIN.y + row * (RENTED_GARDEN_ORIGIN.cellH + RENTED_GARDEN_ORIGIN.gap);
+  return { x, y, w: RENTED_GARDEN_ORIGIN.cellW, h: RENTED_GARDEN_ORIGIN.cellH };
+}
+
+function getRentedGardenPlotCenter(index: number) {
+  const r = getRentedGardenPlotRect(index);
+  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+}
+
+function hitTestRentedGardenPlot(wx: number, wy: number): number | null {
+  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
+    const r = getRentedGardenPlotRect(i);
+    if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+      return i;
+    }
+  }
+
+  const totalW =
+    RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
+    (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
+    20;
+  const totalH =
+    RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
+    (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
+    20;
+  const frameLeft = RENTED_GARDEN_ORIGIN.x - 10;
+  const frameTop = RENTED_GARDEN_ORIGIN.y - 10;
+  const inFrame =
+    wx >= frameLeft && wx <= frameLeft + totalW && wy >= frameTop && wy <= frameTop + totalH;
+  const badgeW = 316;
+  const badgeX = frameLeft + (totalW - badgeW) / 2;
+  const badgeY = RENTED_GARDEN_ORIGIN.y - 26;
+  const inBadge = wx >= badgeX && wx <= badgeX + badgeW && wy >= badgeY && wy <= badgeY + 24;
+
+  if (!inFrame && !inBadge) return null;
+
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
+    const c = getRentedGardenPlotCenter(i);
+    const d = Math.hypot(wx - c.x, wy - c.y);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function findNearestRentedGardenPlot(px: number, py: number, maxDist: number): number | null {
+  let best: number | null = null;
+  let bestD = maxDist;
+  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
+    const r = getRentedGardenPlotRect(i);
+    const nearestX = clamp(px, r.x, r.x + r.w);
+    const nearestY = clamp(py, r.y, r.y + r.h);
+    const d = Math.hypot(px - nearestX, py - nearestY);
+    if (d <= bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function findNearestReadyForageNode(
   nodes: ForageNodeDef[],
   cooldowns: Record<string, number>,
@@ -1701,15 +2051,15 @@ function getSellableBerryCount(gs: GameStateData): number {
     const qty = v || 0;
     if (qty <= 0) continue;
     const b = BERRY_MAP[id];
-    if (!b || b.category === 'spesial' || b.summonOnly) continue;
+    if (!b) continue;
     count += qty;
   }
-  // Sisakan maksimal 3 Berry pemulih (oran/sitrus) di Tas untuk pertarungan; Berry Max tidak dijual otomatis
+  // Sisakan maksimal 3 Berry pemulih (oran/sitrus) di Tas untuk pertarungan
   let healReserveLeft = 3;
   for (const [id, qty] of Object.entries(gs.bag.berries)) {
     if (!qty || qty <= 0) continue;
     const b = BERRY_MAP[id];
-    if (!b || b.category === 'spesial' || b.summonOnly) continue;
+    if (!b) continue;
     if ((id === 'oran' || id === 'sitrus') && healReserveLeft > 0) {
       const keep = Math.min(qty, healReserveLeft);
       healReserveLeft -= keep;
@@ -1740,6 +2090,17 @@ function planAutoPlayStep(
   px: number,
   py: number
 ): AutoPlayPlan {
+  // Pulau Area 3C terpisah oleh samudera dan hanya diakses lewat kapal berbayar manual
+  if (activeAreaId === 'area_3c') {
+    return {
+      status: 'Di Pulau Area 3C · Gunakan kapal untuk kembali',
+      destArea: 'area_3c',
+      destX: px,
+      destY: py,
+      arrivalRadius: 40,
+    };
+  }
+
   const readyPlot = gs.gardenPlots.find((p) => p.readyToHarvest && p.berryId);
   const unwateredPlot = gs.gardenPlots.find((p) => p.berryId && !p.readyToHarvest && !p.watered);
   const emptyPlot = gs.gardenPlots.find((p) => !p.berryId);
@@ -1810,11 +2171,13 @@ function planAutoPlayStep(
     };
   }
 
-  // 4. Foraging Berry liar di seluruh 7 area
+  // 4. Foraging Berry liar di seluruh area daratan yang terhubung portal
   let bestNode: ForageNodeDef | null = null;
   let bestScore = Infinity;
   for (const areaObj of Object.values(AREAS)) {
+    if (areaObj.id === 'area_3c') continue;
     const hopDist = getAreaHopDistance(activeAreaId, areaObj.id);
+    if (!Number.isFinite(hopDist)) continue;
     for (const node of areaObj.forageNodes) {
       if ((gs.forageCooldowns[node.id] || 0) > 0) continue;
       const localDist =
@@ -1985,7 +2348,7 @@ function drawAreaSceneDetails(
   }
 
   // 3. Detail Khusus Area 3A (Pantai & Pelabuhan): Lentera Pelabuhan
-  if (areaId === 'area_3') {
+  if (areaId === 'area_3a') {
     drawWarmLanterns(
       ctx,
       [
@@ -2103,6 +2466,168 @@ function drawAreaSceneDetails(
           : `rgba(56, 189, 248, ${alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(dx, dy, 2.2 + (1 - life) * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Riak laut di sekitar kapal dermaga selatan Area 3B & lingkaran pendar boarding
+    const ship3B = SHIP_DOCKS.area_3b;
+    if (ship3B) {
+      const dockPulse = 0.55 + 0.45 * Math.sin(now * 0.0045);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(0.55 + dockPulse * 0.35).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(ship3B.boardX, ship3B.boardY, 24 + dockPulse * 4, 13 + dockPulse * 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let w = 0; w < 3; w++) {
+        const wy = ship3B.shipY + ship3B.shipH - 6 + w * 9;
+        const wxShift = Math.sin(now * 0.003 + w * 1.4) * 8;
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.34 - w * 0.08).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(ship3B.shipX + 20 + wxShift, wy);
+        ctx.lineTo(ship3B.shipX + ship3B.shipW - 22 + wxShift, wy);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 4B. Detail Khusus Area 3C (Pulau Menara Samudera): Kilau Ombak Mengelilingi Pulau & Dermaga Barat
+  if (areaId === 'area_3c') {
+    const islandWaves = [
+      { x: 135, y: 260 },
+      { x: 165, y: 690 },
+      { x: 145, y: 1710 },
+      { x: 175, y: 2290 },
+      { x: 2220, y: 310 },
+      { x: 2255, y: 880 },
+      { x: 2210, y: 1490 },
+      { x: 2245, y: 2150 },
+      { x: 640, y: 112 },
+      { x: 1200, y: 98 },
+      { x: 1760, y: 118 },
+      { x: 660, y: 2585 },
+      { x: 1210, y: 2595 },
+      { x: 1790, y: 2575 },
+    ];
+    for (let i = 0; i < islandWaves.length; i++) {
+      const sp = islandWaves[i];
+      const waveOffset = Math.sin(now * 0.0022 + i * 1.15) * 16;
+      const alpha = 0.24 + 0.24 * Math.sin(now * 0.0034 + i * 1.5);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sp.x + waveOffset - 22, sp.y);
+      ctx.quadraticCurveTo(sp.x + waveOffset, sp.y - 6, sp.x + waveOffset + 22, sp.y);
+      ctx.stroke();
+    }
+
+    const ship3C = SHIP_DOCKS.area_3c;
+    if (ship3C) {
+      const dockPulse = 0.55 + 0.45 * Math.sin(now * 0.0045);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(0.55 + dockPulse * 0.35).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(ship3C.boardX, ship3C.boardY, 24 + dockPulse * 4, 13 + dockPulse * 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let w = 0; w < 3; w++) {
+        const wy = ship3C.shipY + ship3C.shipH - 6 + w * 9;
+        const wxShift = Math.sin(now * 0.003 + w * 1.4) * 8;
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.34 - w * 0.08).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(ship3C.shipX + 18 + wxShift, wy);
+        ctx.lineTo(ship3C.shipX + ship3C.shipW - 18 + wxShift, wy);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 4C. Detail Khusus Area 3D (Tanjung Bukit & Samudera): Ombak Laut Lepas 3/4 Area & Pendar Terowongan Bawah Laut
+  if (areaId === 'area_3d') {
+    const seaWaves = [
+      { x: 240, y: 220 },
+      { x: 760, y: 310 },
+      { x: 420, y: 740 },
+      { x: 890, y: 890 },
+      { x: 310, y: 1240 },
+      { x: 820, y: 1480 },
+      { x: 460, y: 1840 },
+      { x: 1290, y: 1710 },
+      { x: 1960, y: 1580 },
+      { x: 960, y: 2180 },
+      { x: 1820, y: 2260 },
+      { x: 2140, y: 1920 },
+    ];
+    for (let i = 0; i < seaWaves.length; i++) {
+      const sw = seaWaves[i];
+      const waveOffset = Math.sin(now * 0.002 + i * 1.1) * 18;
+      const alpha = 0.22 + 0.22 * Math.sin(now * 0.0032 + i * 1.4);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sw.x + waveOffset - 24, sw.y);
+      ctx.quadraticCurveTo(sw.x + waveOffset, sw.y - 7, sw.x + waveOffset + 24, sw.y);
+      ctx.stroke();
+    }
+
+    // Lingkaran penanda masuk Terowongan Bawah Laut di ujung tanjung
+    const tunPulse = 0.55 + 0.45 * Math.sin(now * 0.004);
+    ctx.strokeStyle = `rgba(34, 211, 238, ${(0.45 + tunPulse * 0.35).toFixed(2)})`;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(1470, 1195, 34 + tunPulse * 6, 18 + tunPulse * 3, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 4D. Detail Khusus Scene Terpisah Dunia Bawah Laut: Berkas Cahaya Permukaan, Kaustik & Gelembung Naik
+  if (areaId === 'area_underwater') {
+    // Berkas cahaya matahari menembus permukaan air dari atas
+    for (let r = 0; r < 6; r++) {
+      const baseX = 220 + r * 390 + Math.sin(now * 0.0005 + r) * 32;
+      const rayGrad = ctx.createLinearGradient(baseX, 0, baseX + 160, 1080);
+      rayGrad.addColorStop(0, 'rgba(125, 211, 252, 0.16)');
+      rayGrad.addColorStop(0.6, 'rgba(56, 189, 248, 0.06)');
+      rayGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(baseX - 45, 0);
+      ctx.lineTo(baseX + 75, 0);
+      ctx.lineTo(baseX + 260, 1120);
+      ctx.lineTo(baseX + 60, 1120);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Denyut aura biru-pirus di pusat plaza reruntuhan kuno
+    const sanctumPulse = 0.8 + 0.2 * Math.sin(now * 0.0025);
+    const sanctumAura = ctx.createRadialGradient(1200, 675, 16, 1200, 675, 210 * sanctumPulse);
+    sanctumAura.addColorStop(0, 'rgba(45, 212, 191, 0.22)');
+    sanctumAura.addColorStop(0.55, 'rgba(56, 189, 248, 0.11)');
+    sanctumAura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = sanctumAura;
+    ctx.beginPath();
+    ctx.arc(1200, 675, 210 * sanctumPulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gelembung udara naik di beberapa titik terumbu & terowongan kembali
+    for (let b = 0; b < 24; b++) {
+      const life = (now * 0.00022 + b / 24) % 1;
+      const anchorX = 140 + ((b * 173) % (WORLD_WIDTH - 260));
+      const baseY = 260 + ((b * 197) % (WORLD_HEIGHT - 320));
+      const bx = anchorX + Math.sin(life * 7 + b * 1.3) * 14;
+      const by = baseY - life * 165;
+      const alpha = Math.sin(life * Math.PI) * 0.62;
+      const radius = 2.6 + (b % 3) * 1.4;
+      ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(bx, by, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(224, 242, 254, ${(alpha * 0.35).toFixed(2)})`;
       ctx.fill();
     }
   }
@@ -2282,13 +2807,179 @@ function drawGardenPlots(
       // Petak kosong bersih tanpa keterangan angka
     }
 
-    // Nuansa musim salju tipis di tepi petak
+    // Nuansa musim salju di tepi petak kebun
     if (seasonIndex === 3) {
-      ctx.fillStyle = 'rgba(235, 248, 255, 0.25)';
-      roundRect(ctx, r.x, r.y, r.w, 3, 2);
+      ctx.fillStyle = 'rgba(240, 249, 255, 0.5)';
+      roundRect(ctx, r.x, r.y, r.w, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.28)';
+      roundRect(ctx, r.x, r.y, 3, r.h, 2);
       ctx.fill();
     }
   }
+  ctx.restore();
+}
+
+function drawRentedGardenPlots(
+  ctx: CanvasRenderingContext2D,
+  plots: GardenPlot[],
+  isRented: boolean,
+  now: number,
+  seasonIndex: number
+) {
+  const totalW =
+    RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
+    (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
+    20;
+  const totalH =
+    RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
+    (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
+    20;
+
+  ctx.save();
+  // Pagar kayu cokelat-emas untuk Lahan Sewa 5×8 (40 petak)
+  ctx.fillStyle = isRented ? 'rgba(120, 74, 24, 0.94)' : 'rgba(92, 64, 40, 0.92)';
+  roundRect(ctx, RENTED_GARDEN_ORIGIN.x - 10, RENTED_GARDEN_ORIGIN.y - 10, totalW, totalH, 9);
+  ctx.fill();
+
+  ctx.fillStyle = isRented ? '#F5E7C4' : '#E2D4B5';
+  roundRect(ctx, RENTED_GARDEN_ORIGIN.x - 7, RENTED_GARDEN_ORIGIN.y - 7, totalW - 6, totalH - 6, 7);
+  ctx.fill();
+
+  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
+    const plot = plots[i];
+    const r = getRentedGardenPlotRect(i);
+
+    ctx.fillStyle = !isRented
+      ? '#8A6748'
+      : plot?.watered
+        ? '#6B4423'
+        : '#9C6B3F';
+    roundRect(ctx, r.x, r.y, r.w, r.h, 4);
+    ctx.fill();
+
+    ctx.strokeStyle = !isRented
+      ? '#5B4028'
+      : plot?.readyToHarvest
+        ? '#2F855A'
+        : '#5B3A1E';
+    ctx.lineWidth = plot?.readyToHarvest && isRented ? 1.8 : 1;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(42, 24, 10, 0.28)';
+    ctx.lineWidth = 0.9;
+    for (let g = 8; g < r.h - 4; g += 7) {
+      ctx.beginPath();
+      ctx.moveTo(r.x + 4, r.y + g);
+      ctx.lineTo(r.x + r.w - 4, r.y + g);
+      ctx.stroke();
+    }
+
+    if (plot?.berryId) {
+      const berry = BERRY_MAP[plot.berryId];
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2 - 2.5;
+      ctx.save();
+      if (!isRented && !plot.readyToHarvest) {
+        ctx.globalAlpha = 0.72;
+      }
+
+      if (plot.readyToHarvest) {
+        const bounce = Math.sin(now * 0.005 + i) * 1.2;
+        ctx.fillStyle = '#2F855A';
+        ctx.beginPath();
+        ctx.arc(cx, cy + bounce, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#38A169';
+        ctx.beginPath();
+        ctx.arc(cx - 3, cy - 1.5 + bounce, 4.2, 0, Math.PI * 2);
+        ctx.arc(cx + 3, cy - 1.2 + bounce, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        [
+          { dx: -2.8, dy: 0.8, useDual: false },
+          { dx: 2.8, dy: 1.1, useDual: true },
+          { dx: 0, dy: -2.8, useDual: false },
+        ].forEach((bOff) => {
+          ctx.fillStyle =
+            bOff.useDual && berry?.dualColor ? berry.dualColor : berry?.color || '#D94E41';
+          ctx.beginPath();
+          ctx.arc(cx + bOff.dx, cy + bOff.dy + bounce, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.beginPath();
+          ctx.arc(cx + bOff.dx - 0.6, cy + bOff.dy + bounce - 0.6, 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (plot.progress >= 45) {
+        ctx.fillStyle = '#38A169';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 0.5, 6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#68D391';
+        ctx.beginPath();
+        ctx.ellipse(cx - 3, cy + 0.5, 3.2, 2.0, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(cx + 3, cy + 0.5, 3.2, 2.0, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (isRented && !plot.watered && !plot.readyToHarvest) {
+        ctx.fillStyle = '#60A5FA';
+        ctx.beginPath();
+        ctx.arc(r.x + r.w - 5, r.y + 5, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (!isRented && !plot.readyToHarvest) {
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(r.x + r.w - 5, r.y + 5, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (!isRented) {
+      // Lapisan tipis terkunci pada petak kosong sebelum disewa
+      ctx.fillStyle = 'rgba(43, 33, 24, 0.18)';
+      roundRect(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 3);
+      ctx.fill();
+    }
+
+    if (seasonIndex === 3) {
+      ctx.fillStyle = 'rgba(240, 249, 255, 0.5)';
+      roundRect(ctx, r.x, r.y, r.w, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.28)';
+      roundRect(ctx, r.x, r.y, 3, r.h, 2);
+      ctx.fill();
+    }
+  }
+
+  // Papan label di atas pagar agar mudah dikenali
+  const hasReadyCrop = plots.some((p) => p.readyToHarvest);
+  const hasProtectedCrop = plots.some((p) => Boolean(p.berryId));
+  const badgeLabel = isRented
+    ? 'LAHAN SEWA 5×8 · AKTIF (KLIK / E)'
+    : hasReadyCrop
+      ? 'LAHAN SEWA 5×8 · ADA PANEN SIAP (KLIK / E)'
+      : hasProtectedCrop
+        ? 'LAHAN SEWA 5×8 · SEWA HABIS (TERLINDUNGI)'
+        : 'LAHAN SEWA 5×8 · BELUM DISEWA (KLIK / E)';
+  const badgeW = isRented ? 228 : hasReadyCrop || hasProtectedCrop ? 316 : 296;
+  const badgeH = 22;
+  const badgeX = RENTED_GARDEN_ORIGIN.x - 10 + (totalW - badgeW) / 2;
+  const badgeY = RENTED_GARDEN_ORIGIN.y - 26;
+  ctx.fillStyle = isRented ? '#2F855A' : hasReadyCrop ? '#B45309' : '#92400E';
+  roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 6);
+  ctx.fill();
+  ctx.strokeStyle = '#FEF3C7';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FFFBEB';
+  ctx.fillText(badgeLabel, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5);
+
   ctx.restore();
 }
 
@@ -2337,6 +3028,15 @@ function drawForageBush(
   ctx.arc(-4, -9, 6.5, 0, Math.PI * 2);
   ctx.arc(5, -7, 6, 0, Math.PI * 2);
   ctx.fill();
+
+  if (seasonIndex === 3) {
+    // Aksen salju tipis menempel di pucuk semak
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+    ctx.beginPath();
+    ctx.ellipse(-3, -13, 6.5, 2.8, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(6, -10.5, 5.2, 2.4, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (ready) {
     // 3 Buah Berry liar matang
@@ -2816,13 +3516,81 @@ function drawOnlineTrainer(
   ctx.restore();
 }
 
+function drawWinterGroundFrost(
+  ctx: CanvasRenderingContext2D,
+  blitX: number,
+  blitY: number,
+  blitW: number,
+  blitH: number,
+  viewMinX: number,
+  viewMinY: number,
+  viewMaxX: number,
+  viewMaxY: number,
+  now: number
+) {
+  ctx.save();
+  // Sapuan dingin halus di seluruh permukaan daratan
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.16)';
+  ctx.fillRect(blitX, blitY, blitW, blitH);
+
+  // Hamparan salju tipis & kilau kristal es di grid dunia sekitar viewport
+  const step = 160;
+  const startCol = Math.max(0, Math.floor(viewMinX / step));
+  const endCol = Math.ceil(viewMaxX / step);
+  const startRow = Math.max(0, Math.floor(viewMinY / step));
+  const endRow = Math.ceil(viewMaxY / step);
+
+  for (let row = startRow; row <= endRow; row++) {
+    for (let col = startCol; col <= endCol; col++) {
+      const seed = ((col * 73856093) ^ (row * 19349663)) >>> 0;
+      const ox = col * step + (seed % 110) + 20;
+      const oy = row * step + ((seed >> 7) % 110) + 20;
+      const rx = 20 + (seed % 28);
+      const ry = 10 + ((seed >> 4) % 12);
+
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(ox, oy, rx, ry, ((seed % 7) - 3) * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (seed % 3 === 0) {
+        const twinkle = 0.25 + 0.55 * Math.abs(Math.sin(now * 0.0025 + seed));
+        ctx.fillStyle = `rgba(255, 255, 255, ${twinkle.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(ox + 6, oy - 3, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawWinterAtmosphereOverlay(
+  ctx: CanvasRenderingContext2D,
+  blitX: number,
+  blitY: number,
+  blitW: number,
+  blitH: number
+) {
+  ctx.save();
+  const mist = ctx.createLinearGradient(0, blitY, 0, blitY + blitH);
+  mist.addColorStop(0, 'rgba(224, 242, 254, 0.16)');
+  mist.addColorStop(0.45, 'rgba(186, 230, 253, 0.05)');
+  mist.addColorStop(1, 'rgba(224, 242, 254, 0.12)');
+  ctx.fillStyle = mist;
+  ctx.fillRect(blitX, blitY, blitW, blitH);
+  ctx.restore();
+}
+
 function drawSeasonParticles(
   ctx: CanvasRenderingContext2D,
   particles: WeatherParticle[],
   seasonIndex: number
 ) {
   ctx.save();
-  for (const p of particles) {
+  const limit = seasonIndex === 3 ? particles.length : Math.min(110, particles.length);
+  for (let i = 0; i < limit; i++) {
+    const p = particles[i];
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.rot);
@@ -2847,11 +3615,35 @@ function drawSeasonParticles(
       ctx.ellipse(0, 0, ps, ps * 0.55, 0.3, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Salju: butiran salju putih
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(0, 0, ps * 0.65, 0, Math.PI * 2);
-      ctx.fill();
+      // Salju: kombinasi kristal es 6-cabang & butiran salju lembut berpendar
+      if (i % 3 === 0) {
+        const arm = ps * 0.95;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const angle = (k * Math.PI) / 3;
+          const dx = Math.cos(angle) * arm;
+          const dy = Math.sin(angle) * arm;
+          ctx.moveTo(-dx, -dy);
+          ctx.lineTo(dx, dy);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+        ctx.beginPath();
+        ctx.arc(0, 0, ps * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 0, ps * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -2892,6 +3684,47 @@ function drawDayNightOverlay(
     ctx.fillRect(0, 0, areaWidth, areaHeight);
     ctx.restore();
   }
+}
+
+function drawUnderwaterParticles(
+  ctx: CanvasRenderingContext2D,
+  particles: WeatherParticle[],
+  now: number
+) {
+  ctx.save();
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const shimmer = 0.45 + 0.55 * Math.abs(Math.sin(now * 0.002 + i));
+    ctx.globalAlpha = Math.min(0.85, p.alpha * shimmer);
+    const radius = Math.max(1.4, p.size * 0.48);
+    if (i % 3 === 0) {
+      ctx.strokeStyle = '#BAE6FD';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius + 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = i % 2 === 0 ? '#5EEAD4' : '#7DD3FC';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawUnderwaterDepthOverlay(
+  ctx: CanvasRenderingContext2D,
+  areaWidth = WORLD_WIDTH,
+  areaHeight = WORLD_HEIGHT
+) {
+  ctx.save();
+  const depthTint = ctx.createLinearGradient(0, 0, 0, areaHeight);
+  depthTint.addColorStop(0, 'rgba(14, 116, 144, 0.06)');
+  depthTint.addColorStop(1, 'rgba(3, 15, 38, 0.24)');
+  ctx.fillStyle = depthTint;
+  ctx.fillRect(0, 0, areaWidth, areaHeight);
+  ctx.restore();
 }
 
 function roundRect(

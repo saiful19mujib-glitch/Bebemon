@@ -1,21 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   Coins,
-  Gift,
   Tv,
   X,
-  CheckCircle2,
-  AlertCircle,
   Clock,
   Sparkles,
-  Eye,
-  EyeOff,
+  Check,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
   AD_DURATION_SEC,
   AD_REWARD_COINS,
-  getGiftCodeRewardRangeLabel,
 } from '../data/gameData';
 import { GameStateData } from '../types/game';
 import { PokemonAdStage } from './PokemonAdStage';
@@ -23,22 +18,32 @@ import { PokemonAdStage } from './PokemonAdStage';
 interface CodeAdModalProps {
   gameState: GameStateData;
   onClose: () => void;
-  onRedeemGiftCode: (code: string) => { ok: boolean; message: string };
   onCompleteSimulatedAd: () => void;
 }
 
 export const CodeAdModal: React.FC<CodeAdModalProps> = ({
   gameState,
   onClose,
-  onRedeemGiftCode,
   onCompleteSimulatedAd,
 }) => {
-  const [giftInput, setGiftInput] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [giftStatus, setGiftStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
 
   const [adState, setAdState] = useState<'IDLE' | 'WATCHING' | 'REWARDED'>('IDLE');
   const [secondsLeft, setSecondsLeft] = useState<number>(AD_DURATION_SEC);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const AD_COOLDOWN_MS = 15 * 60 * 1000; // 15 menit
+  const lastWatched = gameState.lastAdWatchedTimestamp || 0;
+  const elapsed = nowMs - lastWatched;
+  const remMs = Math.max(0, AD_COOLDOWN_MS - elapsed);
+  const canWatch = remMs === 0;
+  const remMin = Math.floor(remMs / 60000);
+  const remSec = Math.floor((remMs % 60000) / 1000);
 
   // Timer 30 detik untuk iklan animasi Pokémon
   useEffect(() => {
@@ -59,6 +64,7 @@ export const CodeAdModal: React.FC<CodeAdModalProps> = ({
   }, [adState, secondsLeft, onCompleteSimulatedAd]);
 
   const handleStartAd = () => {
+    if (!canWatch) return;
     soundEngine.playClick();
     setSecondsLeft(AD_DURATION_SEC);
     setAdState('WATCHING');
@@ -79,14 +85,14 @@ export const CodeAdModal: React.FC<CodeAdModalProps> = ({
         <div className="flex items-center justify-between gap-3 px-5 py-4 bg-[#EFE6D2] border-b border-[#D9CCB4]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] flex items-center justify-center shrink-0">
-              <Gift className="w-5 h-5 text-[#D94E41]" />
+              <Tv className="w-5 h-5 text-[#D97706]" />
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-base sm:text-lg font-bold text-[#4A3728] truncate">
-                Menu Kode &amp; Iklan
+                Menu Iklan Pokémon
               </h2>
               <p className="text-xs text-[#7A6652] truncate">
-                Klaim koin gratis lewat kode hadiah atau tonton iklan Pokémon bergerak
+                Tonton iklan simulasi Pokémon bergerak untuk mendapatkan koin gratis
               </p>
             </div>
           </div>
@@ -112,74 +118,7 @@ export const CodeAdModal: React.FC<CodeAdModalProps> = ({
 
         {/* Konten Modal */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-          {/* BAGIAN 1: KODE HADIAH RAHASIA */}
-          <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#4A3728]">
-                <Gift className="w-4 h-4 text-[#D94E41]" />
-                <span>Tukar Kode Hadiah</span>
-              </div>
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#D94E41]/10 text-[#D94E41] border border-[#D94E41]/20 tabular-nums">
-                {getGiftCodeRewardRangeLabel()}
-              </span>
-            </div>
 
-            <p className="text-xs text-[#7A6652] leading-relaxed">
-              Masukkan kode rahasia resmi untuk mendapatkan{' '}
-              <strong className="text-[#D94E41]">{getGiftCodeRewardRangeLabel()}</strong> (1× klaim per kode per save).
-            </p>
-
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={giftInput}
-                  onChange={(e) => setGiftInput(e.target.value.trim())}
-                  placeholder="Ketik kode rahasia..."
-                  className="w-full pl-3 pr-10 py-2 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4] text-sm text-[#4A3728] placeholder-[#A08C75] focus:outline-none focus:ring-2 focus:ring-[#D94E41]/40"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setShowPassword((prev) => !prev);
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7A6652] hover:text-[#4A3728] p-1 cursor-pointer transition-colors"
-                  title={showPassword ? 'Sembunyikan kode' : 'Lihat kode'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  const res = onRedeemGiftCode(giftInput.trim());
-                  setGiftStatus({ ok: res.ok, msg: res.message });
-                }}
-                className="px-4 py-2 rounded-lg bg-[#D94E41] text-white text-xs font-semibold hover:bg-[#C03E32] cursor-pointer whitespace-nowrap transition-colors"
-              >
-                Klaim Kode
-              </button>
-            </div>
-
-            {giftStatus && (
-              <div
-                className={`flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold ${
-                  giftStatus.ok
-                    ? 'bg-[#2F855A]/10 text-[#2F855A] border border-[#2F855A]/25'
-                    : 'bg-[#D94E41]/10 text-[#D94E41] border border-[#D94E41]/25'
-                }`}
-              >
-                {giftStatus.ok ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                <span>{giftStatus.msg}</span>
-              </div>
-            )}
-          </div>
 
           {/* BAGIAN 2: IKLAN ANIMASI POKEMON 30 DETIK (DAPAT 1.000 KOIN) */}
           <div className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] shadow-xs space-y-3">
@@ -213,10 +152,19 @@ export const CodeAdModal: React.FC<CodeAdModalProps> = ({
                 <button
                   type="button"
                   onClick={handleStartAd}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                  disabled={!canWatch}
+                  className={`w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors ${
+                    canWatch
+                      ? 'bg-[#D97706] hover:bg-[#B45309] text-white cursor-pointer'
+                      : 'bg-[#D9CCB4] text-[#7A6652] cursor-not-allowed'
+                  }`}
                 >
                   <Tv className="w-4 h-4" />
-                  <span>Tonton Iklan Pokémon 30 Detik (+{AD_REWARD_COINS.toLocaleString('id-ID')} Koin)</span>
+                  <span>
+                    {canWatch
+                      ? `Tonton Iklan Pokémon 30 Detik (+${AD_REWARD_COINS.toLocaleString('id-ID')} Koin)`
+                      : `Tunggu ${remMin}m ${remSec}s Lagi (Coating 15 Menit)`}
+                  </span>
                 </button>
               </div>
             )}
@@ -265,7 +213,7 @@ export const CodeAdModal: React.FC<CodeAdModalProps> = ({
             {adState === 'REWARDED' && (
               <div className="p-4 rounded-xl bg-[#2F855A]/10 border border-[#2F855A]/30 text-center space-y-2.5">
                 <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#2F855A]/20 text-[#2F855A]">
-                  <CheckCircle2 className="w-6 h-6" />
+                  <Check className="w-6 h-6" />
                 </div>
                 <div>
                   <h4 className="font-bold text-sm text-[#2F855A]">

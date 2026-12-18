@@ -18,11 +18,12 @@ import {
   LeaderboardModal,
   PlayerChallengeModal,
 } from './components/PvpModals';
+import { QAndTModal } from './components/QAndTModal';
 import { ScreenTransitionWrapper } from './components/ScreenTransitionWrapper';
+import { ShipTravelModal } from './components/ShipTravelModal';
 import { SideDrawers } from './components/SideDrawers';
 import { StarterSelectScreen } from './components/StarterSelectScreen';
 import { TitleScreen } from './components/TitleScreen';
-import { TournamentScene } from './components/TournamentScene';
 import { WorldCanvas, AutoPlayAction } from './components/WorldCanvas';
 import { WorldMapModal } from './components/WorldMapModal';
 import { auth, signInWithGooglePopup, signOutFirebase } from './firebase';
@@ -38,6 +39,15 @@ import {
 } from './services/cloudService';
 import { pvpSocket, serializeTeamForCoop, serializeTeamForPvp } from './services/pvpSocket';
 import {
+  ackTradeSettlements,
+  cancelTradeListing,
+  createTradeListing,
+  fetchTradeState,
+  respondTradeOffer,
+  submitTradeOffer,
+  withdrawTradeOffer,
+} from './services/tradeService';
+import {
   claimTournamentPrize,
   fetchTournamentSnapshot,
   forfeitTournamentMatch,
@@ -48,6 +58,11 @@ import {
 } from './services/tournamentService';
 import { TOURNAMENT_ENTRY_FEE } from './shared/tournamentRules';
 import {
+  TRADE_CATEGORY_LABELS,
+  getTradeCategoryForSpecies,
+  isFusionSpeciesId,
+} from './shared/tradeRules';
+import {
   AD_REWARD_COINS,
   AREAS,
   BERRIES,
@@ -55,16 +70,18 @@ import {
   BUILDINGS,
   DAYS_PER_SEASON,
   FUSION_FORMS,
-  GIFT_CODES,
+  IMPROVE_CARDS,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
+  MIN_POKEMON_LEVEL,
   POKE_BALLS,
   POKEMON_SPECIES,
   StarterSpeciesId,
   createInitialGameState,
   createPokemonInstance,
-  consumeMaxBerries,
+  normalizePokemonInstance,
 } from './data/gameData';
+import { claimQuestReward, incrementQuestProgress, syncQuestState } from './data/quests';
 import {
   ActiveBattleState,
   ActiveModal,
@@ -78,13 +95,18 @@ import {
   DuelInvite,
   FusionFormId,
   GameStateData,
+  ImproveCardId,
   OnlinePlayerPresence,
+  PokemonInstance,
   PortalDef,
   PvpBattleState,
   SaveSlotSummary,
   SeasonId,
+  ShipDockDef,
   SpeedMultiplier,
   TournamentSessionSnapshot,
+  TradeListing,
+  TradeSettlement,
   TrainerCharacterId,
   TrainerProfile,
   WildSpawnDef,
@@ -159,9 +181,14 @@ export default function App() {
   const [tournamentBusy, setTournamentBusy] = useState<boolean>(false);
   const [tournamentActionBusy, setTournamentActionBusy] = useState<boolean>(false);
   const [tournamentError, setTournamentError] = useState<string | null>(null);
+  const [tradeListings, setTradeListings] = useState<TradeListing[]>([]);
+  const [tradeBusy, setTradeBusy] = useState<boolean>(false);
+  const [tradeError, setTradeError] = useState<string | null>(null);
 
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
+  const activeModalRef = useRef(activeModal);
+  activeModalRef.current = activeModal;
   const trainerProfileRef = useRef(trainerProfile);
   trainerProfileRef.current = trainerProfile;
   const authUserRef = useRef(authUser);
@@ -172,9 +199,11 @@ export default function App() {
   coopBattleRef.current = coopBattle;
   const recordedPvpRoomRef = useRef<string | null>(null);
   const recordedCoopRoomRef = useRef<string | null>(null);
+  const recordedTournamentQuestRoomRef = useRef<string | null>(null);
   const coopEncounterPendingRef = useRef<number>(0);
   const lastMoveSyncAtRef = useRef<number>(0);
   const lastSnapshotKeyRef = useRef<string>('');
+  const processedSettlementIdsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -183,6 +212,91 @@ export default function App() {
       setToastMessage(null);
     }, 3200);
   }, []);
+
+  const applyAndAckTradeSettlements = useCallback(
+    (settlements: TradeSettlement[], overrideNotice?: string) => {
+      if (!Array.isArray(settlements) || settlements.length === 0) return;
+      const fresh = settlements.filter(
+        (s) => s.settlementId && !processedSettlementIdsRef.current.has(s.settlementId)
+      );
+      if (fresh.length === 0) return;
+
+      for (const s of fresh) {
+        processedSettlementIdsRef.current.add(s.settlementId);
+      }
+
+      let hasPositiveGain = false;
+      setGameState((prev) => {
+        let nextCoins = prev.coins;
+        let nextTeam = [...prev.team];
+        let nextStorage = [...prev.storage];
+        let nextCaught = [...prev.caughtSpeciesIds];
+
+        for (const s of fresh) {
+          if (typeof s.coinsDelta === 'number' && s.coinsDelta !== 0) {
+            nextCoins = Math.max(0, nextCoins + s.coinsDelta);
+            if (s.coinsDelta > 0) hasPositiveGain = true;
+          }
+          if (s.pokemon) {
+            hasPositiveGain = true;
+            const normalized = normalizePokemonInstance(s.pokemon);
+            const alreadyOwned =
+              nextTeam.some((p) => p.uid === normalized.uid) ||
+              nextStorage.some((p) => p.uid === normalized.uid);
+            if (!alreadyOwned) {
+              if (nextTeam.length < 6) {
+                nextTeam = [...nextTeam, normalized];
+              } else {
+                nextStorage = [...nextStorage, normalized];
+              }
+            }
+            if (!nextCaught.includes(normalized.speciesId)) {
+              nextCaught = [...nextCaught, normalized.speciesId];
+            }
+          }
+        }
+
+        const next: GameStateData = {
+          ...prev,
+          coins: nextCoins,
+          team: nextTeam,
+          storage: nextStorage,
+          caughtSpeciesIds: nextCaught,
+        };
+        if (prev.slotIndex) {
+          try {
+            saveGameToSlot(prev.slotIndex, next);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return next;
+      });
+
+      if (hasPositiveGain) {
+        soundEngine.playHarvest();
+      } else {
+        soundEngine.playClick();
+      }
+      const msg = overrideNotice || fresh[fresh.length - 1]?.message;
+      if (msg) showToast(msg);
+
+      void ackTradeSettlements(fresh.map((s) => s.settlementId)).catch(() => {});
+    },
+    [showToast]
+  );
+
+  const handleRefreshTrade = useCallback(async () => {
+    if (!authUserRef.current) return;
+    setTradeError(null);
+    try {
+      const snap = await fetchTradeState();
+      setTradeListings(snap.listings);
+      applyAndAckTradeSettlements(snap.pendingSettlements);
+    } catch (err) {
+      setTradeError(err instanceof Error ? err.message : 'Gagal memuat etalase Trade.');
+    }
+  }, [applyAndAckTradeSettlements]);
 
   // Sinkronkan kelas root html.smartphone-mode & simpan preferensi ke browser
   useEffect(() => {
@@ -250,6 +364,8 @@ export default function App() {
         setPvpBattle(null);
         setCoopParty(null);
         setCoopBattle(null);
+        setTradeListings([]);
+        setTradeError(null);
         pvpSocket.disconnect();
         return;
       }
@@ -270,6 +386,7 @@ export default function App() {
         ]);
         setTrainerProfile(profile);
         setCloudSaves(saves);
+        void handleRefreshTrade();
 
         pvpSocket.connect(async () => {
           const current = auth.currentUser;
@@ -473,7 +590,7 @@ export default function App() {
               for (const caughtSpec of ev.state.self.caughtEnemies) {
                 const inst = createPokemonInstance(
                   caughtSpec.speciesId,
-                  caughtSpec.level || 30,
+                  MIN_POKEMON_LEVEL,
                   caughtSpec.areaId,
                   prev.totalDays
                 );
@@ -491,9 +608,10 @@ export default function App() {
               if (levelMsg) {
                 showToast(levelMsg);
               } else if (caughtNames.length > 0) {
-                showToast(`Berhasil menangkap ${caughtNames.join(' & ')} dalam Tim Battle!`);
+                showToast(`Berhasil menangkap ${caughtNames.join(' & ')} (Lv.10) dalam Tim Battle!`);
               }
 
+              const caughtCount = ev.state.self.caughtEnemies.length;
               return {
                 ...prev,
                 autoPlay: false,
@@ -504,6 +622,10 @@ export default function App() {
                 storage: finalStorage,
                 caughtSpeciesIds: caughtIds,
                 bag: { ...prev.bag, balls: nextBalls },
+                quests: incrementQuestProgress(prev.quests, prev.totalDays, {
+                  battle_win: 1,
+                  ...(caughtCount > 0 ? { catch_pokemon: caughtCount } : {}),
+                }),
               };
             });
           }
@@ -523,6 +645,14 @@ export default function App() {
             const prof = trainerProfileRef.current;
             if (u && prof) {
               const didWin = ev.state.winnerUid === u.uid;
+              if (didWin) {
+                setGameState((prev) => ({
+                  ...prev,
+                  quests: incrementQuestProgress(prev.quests, prev.totalDays, {
+                    battle_win: 1,
+                  }),
+                }));
+              }
               const gs = gameStateRef.current;
               const lead =
                 gs.team.find((p) => p.uid === gs.activePokemonUid) || gs.team[0];
@@ -550,10 +680,20 @@ export default function App() {
             }
           }
           break;
+        case 'trade_sync':
+          setTradeListings(ev.listings);
+          break;
+        case 'trade_settled':
+          applyAndAckTradeSettlements(ev.settlements, ev.notice);
+          break;
+        case 'trade_notice':
+          soundEngine.playClick();
+          showToast(ev.message);
+          break;
       }
     });
     return () => unsubWs();
-  }, [showToast]);
+  }, [showToast, applyAndAckTradeSettlements]);
 
   // Sinkronkan perubahan tim & identitas ke presence online & profil publik
   useEffect(() => {
@@ -858,6 +998,177 @@ export default function App() {
     showToast('Tim Battle Co-op dibubarkan.');
   }, [showToast]);
 
+  const handleCreateTradeListing = useCallback(
+    async (pokemon: PokemonInstance, source: 'team' | 'storage') => {
+      if (tradeBusy || !authUserRef.current) return;
+      const gs = gameStateRef.current;
+      if (isFusionSpeciesId(pokemon.speciesId) || !getTradeCategoryForSpecies(pokemon.speciesId)) {
+        setTradeError('Pokémon Fusion tidak dapat diperjualbelikan di Trade.');
+        return;
+      }
+      if (pokemon.uid === gs.workerPokemonUid) {
+        setTradeError('Pokémon pekerja kebun harus diistirahatkan dahulu sebelum dijual.');
+        return;
+      }
+      if (source === 'team' && gs.team.length <= 1) {
+        setTradeError('Minimal 1 Pokémon harus tetap berada di tim utama.');
+        return;
+      }
+
+      setTradeBusy(true);
+      setTradeError(null);
+      try {
+        const sellerName =
+          gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
+        const res = await createTradeListing(pokemon, sellerName);
+        setGameState((prev) => {
+          const nextTeam = prev.team.filter((p) => p.uid !== pokemon.uid);
+          const nextStorage = prev.storage.filter((p) => p.uid !== pokemon.uid);
+          const safeTeam = nextTeam.length > 0 ? nextTeam : prev.team;
+          const nextActive =
+            safeTeam.some((p) => p.uid === prev.activePokemonUid)
+              ? prev.activePokemonUid
+              : safeTeam[0]?.uid || prev.activePokemonUid;
+          const next: GameStateData = {
+            ...prev,
+            team: safeTeam,
+            storage: nextStorage,
+            activePokemonUid: nextActive,
+          };
+          if (prev.slotIndex) {
+            try {
+              saveGameToSlot(prev.slotIndex, next);
+            } catch {
+              // ignore storage errors
+            }
+          }
+          return next;
+        });
+        setTradeListings(res.snapshot.listings);
+        applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
+        const catLabel = TRADE_CATEGORY_LABELS[res.listing.category];
+        showToast(`${res.listing.speciesName} (${catLabel}) dipajang di Etalase Trade!`);
+      } catch (err) {
+        setTradeError(err instanceof Error ? err.message : 'Gagal memajang Pokémon ke Trade.');
+      } finally {
+        setTradeBusy(false);
+      }
+    },
+    [tradeBusy, applyAndAckTradeSettlements, showToast]
+  );
+
+  const handleCancelTradeListing = useCallback(
+    async (listingId: string) => {
+      if (tradeBusy || !authUserRef.current) return;
+      setTradeBusy(true);
+      setTradeError(null);
+      try {
+        const res = await cancelTradeListing(listingId);
+        setTradeListings(res.snapshot.listings);
+        applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
+      } catch (err) {
+        setTradeError(err instanceof Error ? err.message : 'Gagal menarik Pokémon dari Trade.');
+      } finally {
+        setTradeBusy(false);
+      }
+    },
+    [tradeBusy, applyAndAckTradeSettlements]
+  );
+
+  const handleSubmitTradeOffer = useCallback(
+    async (listingId: string, offerCoins: number) => {
+      if (tradeBusy || !authUserRef.current) return;
+      const gs = gameStateRef.current;
+      const listing = tradeListings.find((l) => l.listingId === listingId);
+      if (!listing) return;
+      const prevOffer = listing.offers.find((o) => o.buyerUid === authUserRef.current?.uid);
+      const totalCost = Math.max(0, Math.floor(offerCoins)) + listing.adminFee;
+      const neededDelta = totalCost - (prevOffer?.totalReserved ?? 0);
+      if (neededDelta > gs.coins) {
+        setTradeError(
+          `Koin tidak cukup (butuh tambahan ${neededDelta.toLocaleString('id-ID')} Koin).`
+        );
+        return;
+      }
+
+      setTradeBusy(true);
+      setTradeError(null);
+      try {
+        const buyerName =
+          gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
+        const res = await submitTradeOffer(listingId, Math.max(0, Math.floor(offerCoins)), buyerName);
+        if (res.deltaReserved !== 0) {
+          setGameState((prev) => {
+            const next: GameStateData = {
+              ...prev,
+              coins: Math.max(0, prev.coins - res.deltaReserved),
+            };
+            if (prev.slotIndex) {
+              try {
+                saveGameToSlot(prev.slotIndex, next);
+              } catch {
+                // ignore storage errors
+              }
+            }
+            return next;
+          });
+        }
+        setTradeListings(res.snapshot.listings);
+        applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
+        showToast(
+          `Tawaran ${res.offer.offerCoins.toLocaleString('id-ID')} Koin dikirim (+Admin ${res.offer.adminFee.toLocaleString('id-ID')} Koin)!`
+        );
+      } catch (err) {
+        setTradeError(err instanceof Error ? err.message : 'Gagal mengirim tawaran.');
+      } finally {
+        setTradeBusy(false);
+      }
+    },
+    [tradeBusy, tradeListings, applyAndAckTradeSettlements, showToast]
+  );
+
+  const handleWithdrawTradeOffer = useCallback(
+    async (listingId: string, offerId: string) => {
+      if (tradeBusy || !authUserRef.current) return;
+      setTradeBusy(true);
+      setTradeError(null);
+      try {
+        const res = await withdrawTradeOffer(listingId, offerId);
+        setTradeListings(res.snapshot.listings);
+        applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
+      } catch (err) {
+        setTradeError(err instanceof Error ? err.message : 'Gagal membatalkan tawaran.');
+      } finally {
+        setTradeBusy(false);
+      }
+    },
+    [tradeBusy, applyAndAckTradeSettlements]
+  );
+
+  const handleRespondTradeOffer = useCallback(
+    async (listingId: string, offerId: string, action: 'ACCEPT' | 'REJECT') => {
+      if (tradeBusy || !authUserRef.current) return;
+      setTradeBusy(true);
+      setTradeError(null);
+      try {
+        const res = await respondTradeOffer(listingId, offerId, action);
+        setTradeListings(res.snapshot.listings);
+        applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
+      } catch (err) {
+        setTradeError(err instanceof Error ? err.message : 'Gagal memproses tawaran.');
+      } finally {
+        setTradeBusy(false);
+      }
+    },
+    [tradeBusy, applyAndAckTradeSettlements]
+  );
+
+  useEffect(() => {
+    if (activeModal?.type === 'LEADERBOARD' && authUser) {
+      void handleRefreshTrade();
+    }
+  }, [activeModal?.type, authUser, handleRefreshTrade]);
+
   // Turnamen PvP 6v6 vs AI
   const tournamentParticipantId = getOrCreateTournamentParticipantId(authUser?.uid || null);
 
@@ -1029,6 +1340,25 @@ export default function App() {
     });
   }, []);
 
+  const handleTournamentBattleResult = useCallback(
+    (res: { battleState: PvpBattleState; progress?: GameStateData['tournamentProgress'] }) => {
+      setPvpBattle(res.battleState);
+      applyTournamentProgressUpdate(res.progress);
+      if (
+        res.battleState.phase === 'ENDED' &&
+        res.battleState.winnerUid === tournamentParticipantId &&
+        res.battleState.roomId !== recordedTournamentQuestRoomRef.current
+      ) {
+        recordedTournamentQuestRoomRef.current = res.battleState.roomId;
+        setGameState((prev) => ({
+          ...prev,
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { battle_win: 1 }),
+        }));
+      }
+    },
+    [applyTournamentProgressUpdate, tournamentParticipantId]
+  );
+
   // Sinkronisasi posisi dari WorldCanvas
   const handleSyncPlayerPos = useCallback((areaId: AreaId, x: number, y: number) => {
     setGameState((prev) => {
@@ -1076,11 +1406,9 @@ export default function App() {
           if (berry) {
             const waterMult = updated.watered ? 2.0 : 1.0;
             const seasonMult =
-              berry.category === 'spesial'
-                ? 1.0
-                : !berry.preferredSeason || berry.preferredSeason === currentSeasonId
-                  ? 1.5
-                  : 0.9;
+              !berry.preferredSeason || berry.preferredSeason === currentSeasonId
+                ? 1.5
+                : 0.9;
             const gainPct = (minutesDelta / berry.growthMinutes) * 100 * waterMult * seasonMult;
             const nextProg = Math.min(100, updated.progress + gainPct);
             updated = {
@@ -1106,16 +1434,33 @@ export default function App() {
         return updated;
       });
 
-      let nextForageCooldowns = prev.forageCooldowns;
-      if (minutesDelta > 0 && Object.keys(prev.forageCooldowns).length > 0) {
-        nextForageCooldowns = {};
-        for (const [nodeId, rem] of Object.entries(prev.forageCooldowns)) {
-          const nextRem = rem - minutesDelta;
-          if (nextRem > 0.01) {
-            nextForageCooldowns[nodeId] = nextRem;
+      const isRentedActive = prev.rentedGardenExpiryDay > totalDays;
+      const nextRentedPlots = prev.rentedGardenPlots.map((plot) => {
+        let updated = plot;
+        if (!isRentedActive) return updated;
+
+        if (updated.berryId && !updated.readyToHarvest && minutesDelta > 0) {
+          const berry = BERRY_MAP[updated.berryId];
+          if (berry) {
+            const waterMult = updated.watered ? 2.0 : 1.0;
+            const seasonMult =
+              !berry.preferredSeason || berry.preferredSeason === currentSeasonId
+                ? 1.5
+                : 0.9;
+            const gainPct = (minutesDelta / berry.growthMinutes) * 100 * waterMult * seasonMult;
+            const nextProg = Math.min(100, updated.progress + gainPct);
+            updated = {
+              ...updated,
+              progress: nextProg,
+              readyToHarvest: nextProg >= 100,
+            };
           }
         }
-      }
+        return updated;
+      });
+
+      const dayChanged = totalDays !== prev.totalDays;
+      const nextForageCooldowns = dayChanged ? {} : prev.forageCooldowns;
 
       return {
         ...prev,
@@ -1124,8 +1469,10 @@ export default function App() {
         totalDays,
         seasonIndex,
         gardenPlots: nextPlots,
+        rentedGardenPlots: nextRentedPlots,
         forageCooldowns: nextForageCooldowns,
         homeInventory: nextHome,
+        quests: dayChanged ? syncQuestState(prev.quests, totalDays) : prev.quests,
       };
     },
     []
@@ -1169,9 +1516,67 @@ export default function App() {
     [showToast]
   );
 
-  const handleOpenBuilding = useCallback((buildingId: BuildingId) => {
-    setActiveModal({ type: 'BUILDING', buildingId });
+  const handleOpenBuilding = useCallback(
+    (buildingId: BuildingId, initialPlotIndex?: number) => {
+      setActiveModal({ type: 'BUILDING', buildingId, initialPlotIndex });
+    },
+    []
+  );
+
+  const handleOpenShipTravel = useCallback((dock: ShipDockDef) => {
+    soundEngine.playClick();
+    setActiveModal({
+      type: 'SHIP_TRAVEL',
+      fromArea: dock.fromArea,
+      toArea: dock.toArea,
+      targetX: dock.targetX,
+      targetY: dock.targetY,
+      fareCoins: dock.fareCoins,
+      routeTitle: dock.routeTitle,
+    });
   }, []);
+
+  const handleConfirmShipTravel = useCallback(() => {
+    if (activeModal?.type !== 'SHIP_TRAVEL') return;
+    const { toArea, targetX, targetY, fareCoins } = activeModal;
+    const current = gameStateRef.current;
+    if (current.coins < fareCoins) {
+      soundEngine.playClick();
+      showToast(`Koin tidak cukup! Butuh ${fareCoins.toLocaleString('id-ID')} Koin untuk naik kapal.`);
+      return;
+    }
+
+    setAreaOnlinePlayers([]);
+    setGameState((prev) => {
+      if (prev.coins < fareCoins) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - fareCoins,
+        areaId: toArea,
+        playerX: targetX,
+        playerY: targetY,
+      };
+    });
+
+    if (authUserRef.current) {
+      const lead = current.team.find((p) => p.uid === current.activePokemonUid) || current.team[0];
+      pvpSocket.send({
+        type: 'presence:move',
+        areaId: toArea,
+        x: targetX,
+        y: targetY,
+        facing: 'down',
+        displayName: current.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih',
+        characterId: current.characterId || 'ash',
+        activeSpeciesId: lead?.speciesId || 'celebi',
+      });
+    }
+
+    setProximityPrompt(null);
+    setActiveModal(null);
+    soundEngine.playClick();
+    showToast(`Berlayar menuju ${AREAS[toArea].name} (-${fareCoins.toLocaleString('id-ID')} Koin)`);
+  }, [activeModal, showToast]);
 
   const handleOpenGardenPlot = useCallback((plotIndex: number) => {
     setActiveModal({ type: 'GARDEN_PLOT', plotIndex });
@@ -1181,22 +1586,16 @@ export default function App() {
     (nodeId: string, berryId: string) => {
       setGameState((prev) => {
         if ((prev.forageCooldowns[nodeId] || 0) > 0) return prev;
-        const areaNode =
-          AREAS[prev.areaId]?.forageNodes.find((n) => n.id === nodeId) ||
-          Object.values(AREAS)
-            .flatMap((a) => a.forageNodes)
-            .find((n) => n.id === nodeId);
-        const respawn = areaNode?.respawnMinutes ?? 160;
         const berryName = BERRY_MAP[berryId]?.name || 'Berry';
         soundEngine.playHarvest();
         if (!prev.autoPlay) {
-          showToast(`Memetik 1× ${berryName} dari semak liar!`);
+          showToast(`Memetik 1× ${berryName} dari semak liar! (Tumbuh lagi besok)`);
         }
         return {
           ...prev,
           forageCooldowns: {
             ...prev.forageCooldowns,
-            [nodeId]: respawn,
+            [nodeId]: 1,
           },
           bag: {
             ...prev.bag,
@@ -1205,6 +1604,7 @@ export default function App() {
               [berryId]: (prev.bag.berries[berryId] || 0) + 1,
             },
           },
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { forage_berry: 1 }),
         };
       });
     },
@@ -1230,6 +1630,7 @@ export default function App() {
               ? { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false }
               : p
           ),
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
         };
       }
 
@@ -1242,6 +1643,7 @@ export default function App() {
           gardenPlots: prev.gardenPlots.map((p) =>
             p.index === action.plotIndex ? { ...p, watered: true } : p
           ),
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
         };
       }
 
@@ -1273,6 +1675,7 @@ export default function App() {
               [chosenId]: prev.bag.seeds[chosenId] - 1,
             },
           },
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
         };
       }
 
@@ -1320,7 +1723,7 @@ export default function App() {
         for (const [id, qty] of Object.entries(nextHome)) {
           if (!qty || qty <= 0) continue;
           const b = BERRY_MAP[id];
-          if (!b || b.category === 'spesial' || b.summonOnly) continue;
+          if (!b) continue;
           earned += b.berrySellPrice * qty;
           nextHome[id] = 0;
         }
@@ -1330,7 +1733,7 @@ export default function App() {
         for (const [id, qty] of Object.entries(nextBagBerries)) {
           if (!qty || qty <= 0) continue;
           const b = BERRY_MAP[id];
-          if (!b || b.category === 'spesial' || b.summonOnly) continue;
+          if (!b) continue;
           let sellQty = qty;
           if ((id === 'oran' || id === 'sitrus') && healReserveLeft > 0) {
             const keep = Math.min(qty, healReserveLeft);
@@ -1438,8 +1841,8 @@ export default function App() {
         },
         pendingAction: null,
         logMessage: isUncatchable
-          ? `${sp.isBoss ? 'Bos Markas ' : 'Penjaga Markas '}${sp.name} Lv.${spawn.level} menghadang! (Tidak dapat ditangkap)`
-          : `${sp.isBoss ? 'Bos Legendaris ' : ''}${sp.name} Lv.${spawn.level} menghadang!`,
+          ? `${sp.name} Lv.${spawn.level} menghadang! (Tidak dapat ditangkap)`
+          : `${sp.name} Lv.${spawn.level} menghadang!`,
         floatingDamage: null,
       });
 
@@ -1471,6 +1874,7 @@ export default function App() {
             ...prev.bag,
             seeds: { ...prev.bag.seeds, [berryId]: prev.bag.seeds[berryId] - 1 },
           },
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
         };
       });
       showToast(`Menanam bibit ${BERRY_MAP[berryId].name} di Petak #${plotIndex + 1}.`);
@@ -1480,12 +1884,17 @@ export default function App() {
 
   const handleWaterPlot = useCallback((plotIndex: number) => {
     soundEngine.playClick();
-    setGameState((prev) => ({
-      ...prev,
-      gardenPlots: prev.gardenPlots.map((p) =>
-        p.index === plotIndex && p.berryId ? { ...p, watered: true } : p
-      ),
-    }));
+    setGameState((prev) => {
+      const target = prev.gardenPlots[plotIndex];
+      if (!target || !target.berryId || target.readyToHarvest || target.watered) return prev;
+      return {
+        ...prev,
+        gardenPlots: prev.gardenPlots.map((p) =>
+          p.index === plotIndex ? { ...p, watered: true } : p
+        ),
+        quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
+      };
+    });
   }, []);
 
   const handleHarvestPlot = useCallback(
@@ -1507,6 +1916,7 @@ export default function App() {
               ? { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false }
               : p
           ),
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
         };
       });
     },
@@ -1515,12 +1925,22 @@ export default function App() {
 
   const handleWaterAllPlots = useCallback(() => {
     soundEngine.playClick();
-    setGameState((prev) => ({
-      ...prev,
-      gardenPlots: prev.gardenPlots.map((p) =>
-        p.berryId && !p.readyToHarvest ? { ...p, watered: true } : p
-      ),
-    }));
+    setGameState((prev) => {
+      let wateredCount = 0;
+      const nextPlots = prev.gardenPlots.map((p) => {
+        if (p.berryId && !p.readyToHarvest && !p.watered) {
+          wateredCount += 1;
+          return { ...p, watered: true };
+        }
+        return p;
+      });
+      if (wateredCount === 0) return prev;
+      return {
+        ...prev,
+        gardenPlots: nextPlots,
+        quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: wateredCount }),
+      };
+    });
     showToast('Semua petak aktif telah disiram.');
   }, [showToast]);
 
@@ -1540,7 +1960,180 @@ export default function App() {
         soundEngine.playHarvest();
         showToast(`Memanen ${count} petak (2× hasil) ke Inventori Rumah!`);
       }
-      return { ...prev, homeInventory: nextHome, gardenPlots: nextPlots };
+      return {
+        ...prev,
+        homeInventory: nextHome,
+        gardenPlots: nextPlots,
+        quests:
+          count > 0
+            ? incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: count })
+            : prev.quests,
+      };
+    });
+  }, [showToast]);
+
+  // Aksi Lahan Sewa Pertanian 5x8 di Area 00
+  const handleRentLand = useCallback(
+    (days: number, cost: number) => {
+      soundEngine.playClick();
+      setGameState((prev) => {
+        if (prev.coins < cost) {
+          showToast('Koin tidak cukup untuk menyewa lahan!');
+          return prev;
+        }
+        const currentExpiry = prev.rentedGardenExpiryDay > prev.totalDays ? prev.rentedGardenExpiryDay : prev.totalDays;
+        const nextExpiry = currentExpiry + days;
+        showToast(`Berhasil menyewa lahan pertanian selama ${days} hari (-${cost.toLocaleString('id-ID')} Koin)!`);
+        return {
+          ...prev,
+          coins: prev.coins - cost,
+          rentedGardenExpiryDay: nextExpiry,
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handlePlantRentedSeed = useCallback(
+    (plotIndex: number, berryId: string) => {
+      soundEngine.playClick();
+      setGameState((prev) => {
+        if (prev.rentedGardenExpiryDay <= prev.totalDays) {
+          showToast('Masa sewa lahan sudah habis. Perpanjang sewa terlebih dahulu!');
+          return prev;
+        }
+        const berry = BERRY_MAP[berryId];
+        if (!berry || (prev.bag.seeds[berryId] || 0) <= 0) {
+          showToast('Stok bibit di Tas tidak mencukupi!');
+          return prev;
+        }
+        const targetPlot = prev.rentedGardenPlots[plotIndex];
+        if (!targetPlot || targetPlot.berryId) return prev;
+        const nextPlots = prev.rentedGardenPlots.map((p) =>
+          p.index === plotIndex
+            ? { ...p, berryId, progress: 0, watered: false, readyToHarvest: false }
+            : p
+        );
+        showToast(`Menanam bibit ${berry.name} di Petak Sewa #${plotIndex + 1}.`);
+        return {
+          ...prev,
+          rentedGardenPlots: nextPlots,
+          bag: {
+            ...prev.bag,
+            seeds: { ...prev.bag.seeds, [berryId]: prev.bag.seeds[berryId] - 1 },
+          },
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleWaterRentedPlot = useCallback(
+    (plotIndex: number) => {
+      soundEngine.playClick();
+      setGameState((prev) => {
+        if (prev.rentedGardenExpiryDay <= prev.totalDays) {
+          showToast('Masa sewa lahan sudah habis. Perpanjang sewa untuk merawat tanaman!');
+          return prev;
+        }
+        const targetPlot = prev.rentedGardenPlots[plotIndex];
+        if (!targetPlot || !targetPlot.berryId || targetPlot.readyToHarvest || targetPlot.watered) {
+          return prev;
+        }
+        return {
+          ...prev,
+          rentedGardenPlots: prev.rentedGardenPlots.map((p) =>
+            p.index === plotIndex ? { ...p, watered: true } : p
+          ),
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleHarvestRentedPlot = useCallback(
+    (plotIndex: number) => {
+      setGameState((prev) => {
+        const plot = prev.rentedGardenPlots[plotIndex];
+        if (!plot || !plot.readyToHarvest || !plot.berryId) return prev;
+        const berryName = BERRY_MAP[plot.berryId]?.name || 'Berry';
+        soundEngine.playHarvest();
+        showToast(`Panen 2× ${berryName} dari Petak Sewa masuk ke Inventori Rumah!`);
+        return {
+          ...prev,
+          homeInventory: {
+            ...prev.homeInventory,
+            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + 2,
+          },
+          rentedGardenPlots: prev.rentedGardenPlots.map((p) =>
+            p.index === plotIndex
+              ? { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false }
+              : p
+          ),
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: 1 }),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleWaterAllRentedPlots = useCallback(() => {
+    soundEngine.playClick();
+    setGameState((prev) => {
+      if (prev.rentedGardenExpiryDay <= prev.totalDays) {
+        showToast('Masa sewa lahan sudah habis. Perpanjang sewa terlebih dahulu!');
+        return prev;
+      }
+      let wateredCount = 0;
+      const nextPlots = prev.rentedGardenPlots.map((p) => {
+        if (p.berryId && !p.readyToHarvest && !p.watered) {
+          wateredCount += 1;
+          return { ...p, watered: true };
+        }
+        return p;
+      });
+      if (wateredCount === 0) {
+        showToast('Tidak ada petak sewa aktif yang perlu disiram.');
+        return prev;
+      }
+      showToast(`Menyiram ${wateredCount} petak sewa aktif.`);
+      return {
+        ...prev,
+        rentedGardenPlots: nextPlots,
+        quests: incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: wateredCount }),
+      };
+    });
+  }, [showToast]);
+
+  const handleHarvestAllRentedPlots = useCallback(() => {
+    setGameState((prev) => {
+      let count = 0;
+      const nextHome = { ...prev.homeInventory };
+      const nextPlots = prev.rentedGardenPlots.map((p) => {
+        if (p.readyToHarvest && p.berryId) {
+          nextHome[p.berryId] = (nextHome[p.berryId] || 0) + 2;
+          count += 1;
+          return { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
+        }
+        return p;
+      });
+      if (count > 0) {
+        soundEngine.playHarvest();
+        showToast(`Memanen ${count} petak sewa (2× hasil) ke Inventori Rumah!`);
+      } else {
+        showToast('Belum ada tanaman siap panen di Lahan Sewa.');
+      }
+      return {
+        ...prev,
+        homeInventory: nextHome,
+        rentedGardenPlots: nextPlots,
+        quests:
+          count > 0
+            ? incrementQuestProgress(prev.quests, prev.totalDays, { farm_action: count })
+            : prev.quests,
+      };
     });
   }, [showToast]);
 
@@ -1561,7 +2154,7 @@ export default function App() {
       });
       showToast(
         skipToMorning
-          ? 'Tidur nyenyak hingga pagi 07:00! Tim pulih penuh & kebun bertumbuh.'
+          ? 'Tidur nyenyak hingga pagi 07:00! Tim pulih penuh, kebun & semak Berry liar bertumbuh.'
           : 'HP seluruh tim Pokémon pulih sepenuhnya!'
       );
     },
@@ -1596,37 +2189,15 @@ export default function App() {
     [showToast]
   );
 
-  const handleRedeemGiftCode = useCallback(
-    (code: string) => {
-      const normalizedCode = code.trim().toLowerCase();
-      const rewardCoins = normalizedCode ? GIFT_CODES[normalizedCode] : undefined;
-      if (!rewardCoins) {
-        return { ok: false, message: 'Kode hadiah tidak valid.' };
-      }
-      const alreadyRedeemed = gameState.redeemedCodes.some(
-        (savedCode) => savedCode.trim().toLowerCase() === normalizedCode
-      );
-      if (alreadyRedeemed) {
-        return { ok: false, message: 'Kode rahasia ini sudah pernah diklaim sebelumnya.' };
-      }
-      soundEngine.playLevelUp();
-      setGameState((prev) => ({
-        ...prev,
-        coins: prev.coins + rewardCoins,
-        redeemedCodes: [...prev.redeemedCodes, normalizedCode],
-      }));
-      showToast(`Kode rahasia berhasil! +${rewardCoins.toLocaleString('id-ID')} Koin.`);
-      return {
-        ok: true,
-        message: `Berhasil! +${rewardCoins.toLocaleString('id-ID')} Koin ditambahkan.`,
-      };
-    },
-    [gameState.redeemedCodes, showToast]
-  );
+
 
   const handleCompleteSimulatedAd = useCallback(() => {
     soundEngine.playHarvest();
-    setGameState((prev) => ({ ...prev, coins: prev.coins + AD_REWARD_COINS }));
+    setGameState((prev) => ({
+      ...prev,
+      coins: prev.coins + AD_REWARD_COINS,
+      lastAdWatchedTimestamp: Date.now(),
+    }));
     showToast(`Iklan selesai! +${AD_REWARD_COINS.toLocaleString('id-ID')} Koin diterima.`);
   }, [showToast]);
 
@@ -1714,7 +2285,7 @@ export default function App() {
 
   const handleBuyBerry = useCallback((berryId: string, qty: number) => {
     const b = BERRY_MAP[berryId];
-    if (!b || b.berryBuyPrice <= 0 || b.summonOnly) return;
+    if (!b || b.berryBuyPrice <= 0) return;
     soundEngine.playClick();
     setGameState((prev) => {
       const cost = b.berryBuyPrice * qty;
@@ -1748,6 +2319,39 @@ export default function App() {
       };
     });
   }, []);
+
+  const handleBuyImproveCard = useCallback(
+    (cardId: ImproveCardId, qty: number) => {
+      const card = IMPROVE_CARDS[cardId];
+      const buyQty = Math.max(1, Math.floor(qty));
+      if (!card) return;
+      const cost = card.buyPrice * buyQty;
+      if (gameStateRef.current.coins < cost) {
+        showToast(`Koin tidak cukup untuk membeli ${card.name} (${cost.toLocaleString('id-ID')} Koin).`);
+        return;
+      }
+      soundEngine.playClick();
+      const addedUses = card.usesPerCard * buyQty;
+      setGameState((prev) => {
+        if (prev.coins < cost) return prev;
+        return {
+          ...prev,
+          coins: prev.coins - cost,
+          bag: {
+            ...prev.bag,
+            cards: {
+              fusion_card: prev.bag.cards?.fusion_card || 0,
+              mega_card: prev.bag.cards?.mega_card || 0,
+              hyper_card: prev.bag.cards?.hyper_card || 0,
+              [cardId]: (prev.bag.cards?.[cardId] || 0) + addedUses,
+            },
+          },
+        };
+      });
+      showToast(`Membeli ${buyQty}× ${card.name} (+${addedUses}× pakai).`);
+    },
+    [showToast]
+  );
 
   const handleTrainPokemonExp = useCallback(
     (uid: string, expGain: number, costCoins: number) => {
@@ -1789,7 +2393,23 @@ export default function App() {
           ...prev,
           coins: prev.coins - costCoins,
           team: nextTeam,
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, { train_exp: 1 }),
         };
+      });
+    },
+    [showToast]
+  );
+
+  const handleClaimQuest = useCallback(
+    (questId: string) => {
+      setGameState((prev) => {
+        const result = claimQuestReward(prev, questId);
+        if (!result) return prev;
+        soundEngine.playHarvest();
+        showToast(
+          `Hadiah "${result.quest.title}" diklaim! +${result.quest.reward.coins.toLocaleString('id-ID')} Koin`
+        );
+        return result.nextState;
       });
     },
     [showToast]
@@ -1836,7 +2456,7 @@ export default function App() {
   const handleUseBerryOnPokemon = useCallback(
     (berryId: string, pokemonUid: string) => {
       const berry = BERRY_MAP[berryId];
-      if (!berry || berry.healAmount <= 0 || berry.summonOnly) return;
+      if (!berry || berry.healAmount <= 0) return;
       soundEngine.playHeal();
       setGameState((prev) => {
         if ((prev.bag.berries[berryId] || 0) <= 0) return prev;
@@ -1898,7 +2518,7 @@ export default function App() {
       const berry = BERRY_MAP[berryId];
       const active =
         gameState.team.find((p) => p.uid === gameState.activePokemonUid) || gameState.team[0];
-      if (!berry || berry.healAmount <= 0 || berry.summonOnly) return active.hp;
+      if (!berry || berry.healAmount <= 0) return active.hp;
       const newHp = Math.min(active.maxHp, active.hp + berry.healAmount);
       soundEngine.playHeal();
       setGameState((prev) => ({
@@ -1931,14 +2551,19 @@ export default function App() {
     }));
   }, []);
 
-  const handleConsumeMaxBerries = useCallback((berryId: string, count: number) => {
-    soundEngine.playHeal();
+  const handleConsumeImproveCard = useCallback((cardId: ImproveCardId) => {
     setGameState((prev) => ({
       ...prev,
       bag: {
         ...prev.bag,
-        berries: consumeMaxBerries(prev.bag.berries, berryId, count),
+        cards: {
+          fusion_card: prev.bag.cards?.fusion_card || 0,
+          mega_card: prev.bag.cards?.mega_card || 0,
+          hyper_card: prev.bag.cards?.hyper_card || 0,
+          [cardId]: Math.max(0, (prev.bag.cards?.[cardId] || 0) - 1),
+        },
       },
+      quests: incrementQuestProgress(prev.quests, prev.totalDays, { use_improve: 1 }),
     }));
   }, []);
 
@@ -1994,7 +2619,7 @@ export default function App() {
         if (result.outcome === 'CAUGHT' && result.caughtEnemy) {
           const caught = createPokemonInstance(
             result.caughtEnemy.speciesId,
-            result.caughtEnemy.level || 30,
+            MIN_POKEMON_LEVEL,
             result.caughtEnemy.caughtArea,
             prev.totalDays
           );
@@ -2014,8 +2639,8 @@ export default function App() {
           const spName = POKEMON_SPECIES[result.caughtEnemy.speciesId].name;
           showToast(
             finalTeam.length <= 6 && prev.team.length < 6
-              ? `${spName} bergabung ke Tim!`
-              : `${spName} disimpan ke Kotak Penyimpanan!`
+              ? `${spName} (Lv.10) bergabung ke Tim!`
+              : `${spName} (Lv.10) disimpan ke Kotak Penyimpanan!`
           );
         }
 
@@ -2027,6 +2652,10 @@ export default function App() {
           team: finalTeam,
           storage: finalStorage,
           caughtSpeciesIds: caughtIds,
+          quests: incrementQuestProgress(prev.quests, prev.totalDays, {
+            battle_win: 1,
+            ...(result.outcome === 'CAUGHT' ? { catch_pokemon: 1 } : {}),
+          }),
         };
       });
     },
@@ -2042,7 +2671,7 @@ export default function App() {
             ? battle || pvpBattle || coopBattle
               ? 'PAUSED'
               : 'EXPLORING'
-            : screen === 'TOURNAMENT' || screen === 'ENCYCLOPEDIA'
+            : screen === 'ENCYCLOPEDIA'
             ? 'PAUSED'
             : 'TITLE'
         }
@@ -2052,6 +2681,7 @@ export default function App() {
         onAdvanceTime={handleAdvanceTime}
         onEnterPortal={handleEnterPortal}
         onOpenBuilding={handleOpenBuilding}
+        onOpenShipTravel={handleOpenShipTravel}
         onOpenGardenPlot={handleOpenGardenPlot}
         onForageBerry={handleForageBerry}
         onAutoPlayAction={handleAutoPlayAction}
@@ -2059,7 +2689,7 @@ export default function App() {
         onTriggerWildEncounter={handleTriggerWildEncounter}
         onProximityChange={setProximityPrompt}
         activeModal={activeModal}
-        onlinePlayers={(screen === 'PLAYING' || screen === 'TOURNAMENT') && authUser ? areaOnlinePlayers : []}
+        onlinePlayers={screen === 'PLAYING' && authUser ? areaOnlinePlayers : []}
         onClickOnlinePlayer={(player) => {
           soundEngine.playClick();
           setSelectedOnlinePlayer(player);
@@ -2184,11 +2814,6 @@ export default function App() {
               setGameState((prev) => ({ ...prev, speedMultiplier: speed }))
             }
             onOpenModal={setActiveModal}
-            onOpenTournament={() => {
-              setActiveModal(null);
-              setScreen('TOURNAMENT');
-              void handleRefreshTournament();
-            }}
             onOpenEncyclopedia={() => {
               setActiveModal(null);
               setScreen('ENCYCLOPEDIA');
@@ -2201,22 +2826,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'TOURNAMENT' && !pvpBattle && (
-          <TournamentScene
-            tournamentParticipantId={tournamentParticipantId}
-            playerCoins={gameState.coins}
-            playerTeamCount={gameState.team.length}
-            tournamentSnapshot={tournamentSnapshot}
-            tournamentLoading={tournamentLoading}
-            tournamentBusy={tournamentBusy}
-            tournamentError={tournamentError}
-            onRefreshTournament={() => void handleRefreshTournament()}
-            onRegisterTournament={() => void handleRegisterTournament()}
-            onStartTournamentMatch={() => void handleStartTournamentMatch()}
-            onClaimTournamentPrize={(sid) => void handleClaimTournamentPrize(sid)}
-            onBackToWorld={() => setScreen('PLAYING')}
-          />
-        )}
+
 
         {screen === 'ENCYCLOPEDIA' && !pvpBattle && (
           <EncyclopediaScene
@@ -2230,6 +2840,7 @@ export default function App() {
       {screen === 'PLAYING' && activeModal?.type === 'BUILDING' && (
         <BuildingModals
           buildingId={activeModal.buildingId}
+          initialPlotIndex={activeModal.initialPlotIndex}
           gameState={gameState}
           onClose={() => setActiveModal(null)}
           onHealAndSleep={handleHealAndSleep}
@@ -2242,9 +2853,16 @@ export default function App() {
           onSellBall={handleSellBall}
           onBuyBerry={handleBuyBerry}
           onSellBerry={handleSellBerry}
+          onBuyImproveCard={handleBuyImproveCard}
           onTrainPokemonExp={handleTrainPokemonExp}
           onSetActivePokemon={handleSetActivePokemon}
           onSwapTeamStorage={handleSwapTeamStorage}
+          onRentLand={handleRentLand}
+          onPlantRentedSeed={handlePlantRentedSeed}
+          onWaterRentedPlot={handleWaterRentedPlot}
+          onHarvestRentedPlot={handleHarvestRentedPlot}
+          onWaterAllRentedPlots={handleWaterAllRentedPlots}
+          onHarvestAllRentedPlots={handleHarvestAllRentedPlots}
         />
       )}
 
@@ -2252,9 +2870,11 @@ export default function App() {
       {screen === 'PLAYING' &&
         activeModal &&
         activeModal.type !== 'BUILDING' &&
+        activeModal.type !== 'SHIP_TRAVEL' &&
         activeModal.type !== 'LEADERBOARD' &&
         activeModal.type !== 'CODE_AD' &&
-        activeModal.type !== 'WORLD_MAP' && (
+        activeModal.type !== 'WORLD_MAP' &&
+        activeModal.type !== 'Q_AND_T' && (
           <SideDrawers
             modal={activeModal}
             gameState={gameState}
@@ -2292,26 +2912,35 @@ export default function App() {
           />
         )}
 
-      {/* Modal Papan Peringkat & Pemain Online */}
+      {/* Modal Connect: Trade Pokémon & Pemain Online */}
       {screen === 'PLAYING' && activeModal?.type === 'LEADERBOARD' && (
         <LeaderboardModal
-          initialTab={activeModal.initialTab || 'RANK'}
+          initialTab={activeModal.initialTab || 'TRADE'}
           currentUid={authUser?.uid || null}
+          gameState={gameState}
           onlinePlayers={globalOnlinePlayers}
           canChallenge={Boolean(authUser && !battle && !pvpBattle && !coopBattle)}
           inCoopParty={Boolean(coopParty)}
+          tradeListings={tradeListings}
+          tradeBusy={tradeBusy}
+          tradeError={tradeError}
+          onRefreshTrade={() => void handleRefreshTrade()}
+          onCreateTradeListing={(poke, src) => void handleCreateTradeListing(poke, src)}
+          onCancelTradeListing={(lid) => void handleCancelTradeListing(lid)}
+          onSubmitTradeOffer={(lid, coins) => void handleSubmitTradeOffer(lid, coins)}
+          onWithdrawTradeOffer={(lid, oid) => void handleWithdrawTradeOffer(lid, oid)}
+          onRespondTradeOffer={(lid, oid, act) => void handleRespondTradeOffer(lid, oid, act)}
           onChallengePlayer={handleChallengePlayer}
           onInviteCoopPlayer={handleInviteCoop}
           onClose={() => setActiveModal(null)}
         />
       )}
 
-      {/* Modal Menu Kode & Iklan */}
+      {/* Modal Menu Iklan Pokémon */}
       {screen === 'PLAYING' && activeModal?.type === 'CODE_AD' && (
         <CodeAdModal
           gameState={gameState}
           onClose={() => setActiveModal(null)}
-          onRedeemGiftCode={handleRedeemGiftCode}
           onCompleteSimulatedAd={handleCompleteSimulatedAd}
         />
       )}
@@ -2323,6 +2952,39 @@ export default function App() {
           characterId={gameState.characterId}
           playerName={gameState.playerName}
           caughtSpeciesIds={gameState.caughtSpeciesIds}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* Modal Q and T (Quest & Turnamen) */}
+      {screen === 'PLAYING' && activeModal?.type === 'Q_AND_T' && (
+        <QAndTModal
+          gameState={gameState}
+          initialTab={activeModal.initialTab || 'QUEST'}
+          tournamentParticipantId={tournamentParticipantId}
+          tournamentSnapshot={tournamentSnapshot}
+          tournamentLoading={tournamentLoading}
+          tournamentBusy={tournamentBusy}
+          tournamentError={tournamentError}
+          hasClaimableTournamentPrize={Boolean(tournamentSnapshot?.claimableSession)}
+          onClaimQuest={handleClaimQuest}
+          onRefreshTournament={() => void handleRefreshTournament()}
+          onRegisterTournament={() => void handleRegisterTournament()}
+          onStartTournamentMatch={() => void handleStartTournamentMatch()}
+          onClaimTournamentPrize={(sid) => void handleClaimTournamentPrize(sid)}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* Modal Pelayaran Kapal Area 3B <-> Area 3C */}
+      {screen === 'PLAYING' && activeModal?.type === 'SHIP_TRAVEL' && (
+        <ShipTravelModal
+          fromArea={activeModal.fromArea}
+          toArea={activeModal.toArea}
+          fareCoins={activeModal.fareCoins}
+          routeTitle={activeModal.routeTitle}
+          playerCoins={gameState.coins}
+          onConfirm={handleConfirmShipTravel}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -2357,7 +3019,7 @@ export default function App() {
           onConsumeBall={handleConsumeBall}
           onUseBerryInBattle={handleUseBerryInBattle}
           onConsumeBerryOnly={handleConsumeBerryOnly}
-          onConsumeMaxBerries={handleConsumeMaxBerries}
+          onConsumeImproveCard={handleConsumeImproveCard}
           onSwitchActivePokemon={handleSetActivePokemon}
           onFinishBattle={handleFinishBattle}
         />
@@ -2379,8 +3041,7 @@ export default function App() {
                 action: { kind: 'MOVE', moveIndex },
               })
                 .then((res) => {
-                  setPvpBattle(res.battleState);
-                  applyTournamentProgressUpdate(res.progress);
+                  handleTournamentBattleResult(res);
                 })
                 .catch((err) => {
                   showToast(err instanceof Error ? err.message : 'Gagal mengirim aksi.');
@@ -2404,8 +3065,7 @@ export default function App() {
                 action: { kind: 'SWITCH', targetIndex },
               })
                 .then((res) => {
-                  setPvpBattle(res.battleState);
-                  applyTournamentProgressUpdate(res.progress);
+                  handleTournamentBattleResult(res);
                 })
                 .catch((err) => {
                   showToast(err instanceof Error ? err.message : 'Gagal mengganti Pokémon.');
@@ -2431,8 +3091,7 @@ export default function App() {
               })
                 .then((res) => {
                   handleConsumeBerryOnly(berryId);
-                  setPvpBattle(res.battleState);
-                  applyTournamentProgressUpdate(res.progress);
+                  handleTournamentBattleResult(res);
                 })
                 .catch((err) => {
                   showToast(err instanceof Error ? err.message : 'Gagal menggunakan Berry.');
@@ -2447,11 +3106,11 @@ export default function App() {
               action: { kind: 'USE_BERRY', berryId },
             });
           }}
-          onActivateImprove={(payload, berryCost) => {
-            if (berryCost) {
-              const owned = gameStateRef.current.bag.berries[berryCost.berryId] || 0;
-              if (owned < berryCost.count) {
-                showToast('Stok Max Berry tidak mencukupi.');
+          onActivateImprove={(payload, costs) => {
+            if (costs?.cardId) {
+              const cardUses = gameStateRef.current.bag.cards?.[costs.cardId] || 0;
+              if (cardUses < 1) {
+                showToast(`${IMPROVE_CARDS[costs.cardId].name} habis! Beli di Poke Center & Mart.`);
                 return;
               }
             }
@@ -2464,11 +3123,10 @@ export default function App() {
                 action: payload,
               })
                 .then((res) => {
-                  if (berryCost) {
-                    handleConsumeMaxBerries(berryCost.berryId, berryCost.count);
+                  if (costs?.cardId) {
+                    handleConsumeImproveCard(costs.cardId);
                   }
-                  setPvpBattle(res.battleState);
-                  applyTournamentProgressUpdate(res.progress);
+                  handleTournamentBattleResult(res);
                 })
                 .catch((err) => {
                   showToast(err instanceof Error ? err.message : 'Gagal mengaktifkan Improve.');
@@ -2476,8 +3134,8 @@ export default function App() {
                 .finally(() => setTournamentActionBusy(false));
               return;
             }
-            if (berryCost) {
-              handleConsumeMaxBerries(berryCost.berryId, berryCost.count);
+            if (costs?.cardId) {
+              handleConsumeImproveCard(costs.cardId);
             }
             pvpSocket.send({
               type: 'pvp:action',
@@ -2494,8 +3152,7 @@ export default function App() {
                 participantId: tournamentParticipantId,
               })
                 .then((res) => {
-                  setPvpBattle(res.battleState);
-                  applyTournamentProgressUpdate(res.progress);
+                  handleTournamentBattleResult(res);
                 })
                 .catch(() => {})
                 .finally(() => setTournamentActionBusy(false));
@@ -2545,14 +3202,16 @@ export default function App() {
               action: { kind: 'USE_BERRY', berryId },
             });
           }}
-          onActivateImprove={(payload, berryCost) => {
-            if (berryCost) {
-              const owned = gameStateRef.current.bag.berries[berryCost.berryId] || 0;
-              if (owned < berryCost.count) {
-                showToast('Stok Max Berry tidak mencukupi.');
+          onActivateImprove={(payload, costs) => {
+            if (costs?.cardId) {
+              const cardUses = gameStateRef.current.bag.cards?.[costs.cardId] || 0;
+              if (cardUses < 1) {
+                showToast(`${IMPROVE_CARDS[costs.cardId].name} habis! Beli di Poke Center & Mart.`);
                 return;
               }
-              handleConsumeMaxBerries(berryCost.berryId, berryCost.count);
+            }
+            if (costs?.cardId) {
+              handleConsumeImproveCard(costs.cardId);
             }
             pvpSocket.send({
               type: 'coop:action',

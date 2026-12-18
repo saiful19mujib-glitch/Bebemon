@@ -1,4 +1,5 @@
 import { TrainerCharacterId } from '../types/game';
+import { FUSION_FORM_LIST, MEGA_FORM_SPECS } from '../data/gameData';
 
 const imageCache = new Map<string, HTMLImageElement | HTMLCanvasElement>();
 const pendingLoads = new Map<string, Promise<HTMLImageElement | HTMLCanvasElement>>();
@@ -745,13 +746,8 @@ const WORLD_TILESET_3_PATH = '/assets/aistudio/tileset-3_964fe895.png';
 const WORLD_TILESET_4_PATH = '/assets/aistudio/tileset-4_4b3cb7f2.png';
 const WORLD_TILESET_5_PATH = '/assets/aistudio/tileset-5_a54a7d87.png';
 
-const MEGA_SPRITE_PATHS = [
-  '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png',
-  '/assets/aistudio/mega_mewtwo_y_152e53b1.png',
-  '/assets/aistudio/primal_groudan_6158dd74.png',
-  '/assets/aistudio/primal_kyogre_9f1b6e66.png',
-  '/assets/aistudio/mega_rayquaza_2cf3cf60.png',
-];
+const MEGA_SPRITE_PATHS = MEGA_FORM_SPECS.map((m) => m.spritePath);
+const FUSION_SPRITE_PATHS = FUSION_FORM_LIST.map((f) => f.spritePath);
 
 let mapsPreloaded = false;
 
@@ -764,8 +760,11 @@ export function preloadWorldMaps(): void {
   void loadSpriteAsset(WORLD_TILESET_3_PATH, false);
   void loadSpriteAsset(WORLD_TILESET_4_PATH, false);
   void loadSpriteAsset(WORLD_TILESET_5_PATH, false);
-  // Muat sprite Mega/Primal agar siap tampil seketika saat transformasi di pertarungan
+  // Muat sprite Mega/Primal & Fusion agar siap tampil seketika saat transformasi di pertarungan
   MEGA_SPRITE_PATHS.forEach((path) => {
+    void loadSpriteAsset(path, false);
+  });
+  FUSION_SPRITE_PATHS.forEach((path) => {
     void loadSpriteAsset(path, false);
   });
   // Muat sprite karakter utama

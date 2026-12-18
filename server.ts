@@ -7,11 +7,17 @@ import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   BERRY_MAP,
+  POKEMON_SPECIES,
 } from './src/data/gameData';
+import {
+  getTradeAdminFee,
+  getTradeCategoryForSpecies,
+} from './src/shared/tradeRules';
 import {
   BALL_CATCH_INFO,
   buildCoopWildEnemy,
   buildRandomTournamentAiTeam,
+  getCatchProbability,
   pickRandomAreaWildSpecies,
 } from './src/shared/coopCatalog';
 import {
@@ -50,6 +56,7 @@ import {
   MoveDef,
   OnlinePlayerPresence,
   PlayerTournamentSessionProgress,
+  PokemonInstance,
   PvpBattleActionPayload,
   PvpBattlePokemon,
   PvpBattleState,
@@ -58,10 +65,30 @@ import {
   TournamentClaimableSession,
   TournamentParticipant,
   TournamentSessionSnapshot,
+  TradeListing,
+  TradeOffer,
+  TradeSettlement,
   TrainerCharacterId,
 } from './src/types/game';
 
-const PORT = Number(process.env.PORT) || 3000;
+function parseCliArgs() {
+  const args = process.argv.slice(2);
+  let port = Number(process.env.PORT) || 3000;
+  let host = process.env.HOST || '0.0.0.0';
+  for (let i = 0; i < args.length; i++) {
+    if ((args[i] === '--port' || args[i] === '-p') && args[i + 1]) {
+      const p = Number(args[i + 1]);
+      if (!isNaN(p) && p > 0) port = p;
+      i++;
+    } else if ((args[i] === '--host' || args[i] === '-h') && args[i + 1]) {
+      host = args[i + 1];
+      i++;
+    }
+  }
+  return { port, host };
+}
+
+const { port: PORT, host: HOST } = parseCliArgs();
 const TURN_TIMEOUT_MS = 25000;
 const INVITE_TIMEOUT_MS = 20000;
 
@@ -976,8 +1003,9 @@ function resolveCoopTurn(room: CoopRoom) {
     }
 
     const hpRatio = targetEnemy.hp / Math.max(1, targetEnemy.maxHp);
-    const threshold = BALL_CATCH_INFO[ballId]?.catchThreshold ?? 0.1;
-    if (hpRatio <= threshold) {
+    const chance = getCatchProbability(ballId, hpRatio);
+    const roll = Math.random();
+    if (chance > 0 && roll < chance) {
       targetEnemy.status = 'CAUGHT';
       targetEnemy.hp = 0;
       targetEnemy.caughtByUid = m.uid;
@@ -1226,7 +1254,7 @@ async function startServer() {
   const app = express();
   app.use(express.json());
 
-  app.get('/api/health', (_req, res) => {
+  app.get(['/health', '/healthz', '/api/health'], (_req, res) => {
     res.json({ ok: true, onlineCount: players.size });
   });
 
@@ -2037,6 +2065,467 @@ async function startServer() {
     res.json({ archives });
   });
 
+  // =========================================================================
+  // PASAR TRADE POKÉMON ANTAR PEMAIN (ESCROW & SETTLEMENT ENGINE)
+  // =========================================================================
+  const TRADE_STORE_PATH = path.resolve(process.cwd(), '.trade-store.json');
+
+  interface TradeStoreData {
+    listings: TradeListing[];
+    settlements: TradeSettlement[];
+  }
+
+  function loadTradeStore(): TradeStoreData {
+    try {
+      if (fs.existsSync(TRADE_STORE_PATH)) {
+        const raw = fs.readFileSync(TRADE_STORE_PATH, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<TradeStoreData>;
+        return {
+          listings: Array.isArray(parsed.listings) ? parsed.listings : [],
+          settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [],
+        };
+      }
+    } catch (err) {
+      console.error('Failed to load trade store:', err);
+    }
+    return { listings: [], settlements: [] };
+  }
+
+  const tradeStore: TradeStoreData = loadTradeStore();
+
+  function saveTradeStore() {
+    try {
+      fs.writeFileSync(TRADE_STORE_PATH, JSON.stringify(tradeStore), 'utf8');
+    } catch (err) {
+      console.error('Failed to save trade store:', err);
+    }
+  }
+
+  function sanitizeTradePokemon(raw: unknown): {
+    pokemon: PokemonInstance;
+    speciesName: string;
+    category: 'basic' | 'median' | 'strong';
+  } | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const p = raw as Partial<PokemonInstance>;
+    const speciesId = String(p.speciesId || '').trim().slice(0, 40);
+    const category = getTradeCategoryForSpecies(speciesId);
+    const species = POKEMON_SPECIES[speciesId];
+    if (!category || !species) return null;
+
+    const uid = String(p.uid || '').trim().slice(0, 80);
+    if (!uid) return null;
+
+    const level = Math.max(1, Math.min(80, Math.round(Number(p.level) || 10)));
+    const maxHp = Math.max(20, Math.min(5000, Math.round(Number(p.maxHp) || species.baseHp)));
+    const hp = Math.max(0, Math.min(maxHp, Math.round(p.hp !== undefined ? Number(p.hp) : maxHp)));
+    const atk = Math.max(5, Math.min(3000, Math.round(Number(p.atk) || species.baseAtk)));
+    const def = Math.max(5, Math.min(3000, Math.round(Number(p.def) || species.baseDef)));
+    const spd = Math.max(5, Math.min(3000, Math.round(Number(p.spd) || species.baseSpd)));
+    const exp = Math.max(0, Math.round(Number(p.exp) || 0));
+    const nextExp = Math.max(10, Math.round(Number(p.nextExp) || 100));
+    const nickname = typeof p.nickname === 'string' && p.nickname.trim() ? p.nickname.trim().slice(0, 30) : undefined;
+
+    return {
+      pokemon: {
+        uid,
+        speciesId,
+        ...(nickname ? { nickname } : {}),
+        level,
+        hp,
+        maxHp,
+        atk,
+        def,
+        spd,
+        exp,
+        nextExp,
+        ...(typeof p.caughtAtDay === 'number' ? { caughtAtDay: Math.max(1, Math.round(p.caughtAtDay)) } : {}),
+        ...(typeof p.caughtArea === 'string' ? { caughtArea: p.caughtArea as AreaId } : {}),
+      },
+      speciesName: species.name,
+      category,
+    };
+  }
+
+  function getTradeSnapshotForUid(uid: string) {
+    return {
+      listings: tradeStore.listings,
+      pendingSettlements: tradeStore.settlements.filter((s) => s.recipientUid === uid),
+    };
+  }
+
+  function broadcastTradeUpdate(affectedUids: string[] = [], noticeByUid: Record<string, string> = {}) {
+    const affectedSet = new Set(affectedUids);
+    for (const p of players.values()) {
+      sendJson(p.ws, {
+        type: 'trade:sync',
+        listings: tradeStore.listings,
+      });
+      if (affectedSet.has(p.uid)) {
+        const settlements = tradeStore.settlements.filter((s) => s.recipientUid === p.uid);
+        sendJson(p.ws, {
+          type: 'trade:settled',
+          settlements,
+          notice: noticeByUid[p.uid],
+        });
+      }
+    }
+  }
+
+  async function requireFirebaseAuth(req: express.Request, res: express.Response): Promise<{ uid: string; name: string } | null> {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      res.status(401).json({ error: 'Token login diperlukan untuk fitur Trade.' });
+      return null;
+    }
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      return {
+        uid: decoded.uid,
+        name: String(decoded.name || decoded.email?.split('@')[0] || 'Pelatih').slice(0, 30),
+      };
+    } catch {
+      res.status(401).json({ error: 'Sesi login tidak valid. Silakan masuk ulang.' });
+      return null;
+    }
+  }
+
+  app.get('/api/trade/state', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+    res.json(getTradeSnapshotForUid(authed.uid));
+  });
+
+  app.post('/api/trade/listings', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+
+    const sanitized = sanitizeTradePokemon(req.body?.pokemon);
+    if (!sanitized) {
+      res.status(400).json({
+        error: 'Pokémon tidak valid atau merupakan Pokémon Fusion yang tidak dapat diperjualbelikan.',
+      });
+      return;
+    }
+
+    const myListingsCount = tradeStore.listings.filter((l) => l.sellerUid === authed.uid).length;
+    if (myListingsCount >= 12) {
+      res.status(400).json({ error: 'Maksimal 12 Pokémon dapat dipajang di etalase secara bersamaan.' });
+      return;
+    }
+
+    if (tradeStore.listings.some((l) => l.pokemon.uid === sanitized.pokemon.uid && l.sellerUid === authed.uid)) {
+      res.status(400).json({ error: 'Pokémon ini sudah terpajang di etalase Trade.' });
+      return;
+    }
+
+    const sellerName =
+      String(req.body?.sellerName || authed.name || 'Pelatih').trim().slice(0, 30) || 'Pelatih';
+    const adminFee = getTradeAdminFee(sanitized.category);
+
+    const listing: TradeListing = {
+      listingId: `trd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sellerUid: authed.uid,
+      sellerName,
+      pokemon: sanitized.pokemon,
+      speciesName: sanitized.speciesName,
+      category: sanitized.category,
+      adminFee,
+      createdAt: Date.now(),
+      offers: [],
+    };
+
+    tradeStore.listings.unshift(listing);
+    saveTradeStore();
+    broadcastTradeUpdate();
+    res.json({ listing, snapshot: getTradeSnapshotForUid(authed.uid) });
+  });
+
+  app.delete('/api/trade/listings/:listingId', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+
+    const listingId = String(req.params.listingId || '');
+    const idx = tradeStore.listings.findIndex((l) => l.listingId === listingId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Etalase Trade tidak ditemukan atau sudah selesai.' });
+      return;
+    }
+
+    const listing = tradeStore.listings[idx];
+    if (listing.sellerUid !== authed.uid) {
+      res.status(403).json({ error: 'Anda tidak berhak membatalkan penjualan pemain lain.' });
+      return;
+    }
+
+    tradeStore.listings.splice(idx, 1);
+
+    const affectedUids = [authed.uid];
+    const noticeByUid: Record<string, string> = {};
+    const now = Date.now();
+
+    tradeStore.settlements.push({
+      settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      recipientUid: authed.uid,
+      kind: 'DELIVER_POKEMON',
+      coinsDelta: 0,
+      pokemon: listing.pokemon,
+      message: `${listing.speciesName} Lv.${listing.pokemon.level} dikembalikan dari etalase Trade.`,
+      createdAt: now,
+    });
+
+    for (const offer of listing.offers) {
+      affectedUids.push(offer.buyerUid);
+      noticeByUid[offer.buyerUid] = `${listing.speciesName} ditarik penjual. ${offer.totalReserved.toLocaleString('id-ID')} Koin dikembalikan.`;
+      tradeStore.settlements.push({
+        settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+        recipientUid: offer.buyerUid,
+        kind: 'REFUND_COINS',
+        coinsDelta: offer.totalReserved,
+        message: noticeByUid[offer.buyerUid],
+        createdAt: now,
+      });
+    }
+
+    saveTradeStore();
+    broadcastTradeUpdate(affectedUids, noticeByUid);
+    res.json({ snapshot: getTradeSnapshotForUid(authed.uid) });
+  });
+
+  app.post('/api/trade/listings/:listingId/offers', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+
+    const listingId = String(req.params.listingId || '');
+    const listing = tradeStore.listings.find((l) => l.listingId === listingId);
+    if (!listing) {
+      res.status(404).json({ error: 'Pokémon sudah terjual atau ditarik dari etalase.' });
+      return;
+    }
+    if (listing.sellerUid === authed.uid) {
+      res.status(400).json({ error: 'Anda tidak dapat menawar Pokémon Anda sendiri.' });
+      return;
+    }
+
+    const rawOffer = Number(req.body?.offerCoins);
+    if (!Number.isFinite(rawOffer) || rawOffer < 0) {
+      res.status(400).json({ error: 'Harga penawaran minimal 0 Koin.' });
+      return;
+    }
+
+    const offerCoins = Math.min(1_000_000_000, Math.floor(rawOffer));
+    const adminFee = listing.adminFee;
+    const totalReserved = offerCoins + adminFee;
+    const buyerName =
+      String(req.body?.buyerName || authed.name || 'Pelatih').trim().slice(0, 30) || 'Pelatih';
+    const now = Date.now();
+
+    const existingOffer = listing.offers.find((o) => o.buyerUid === authed.uid);
+    const prevReserved = existingOffer ? existingOffer.totalReserved : 0;
+    const deltaReserved = totalReserved - prevReserved;
+
+    let offer: TradeOffer;
+    if (existingOffer) {
+      existingOffer.offerCoins = offerCoins;
+      existingOffer.adminFee = adminFee;
+      existingOffer.totalReserved = totalReserved;
+      existingOffer.buyerName = buyerName;
+      existingOffer.updatedAt = now;
+      offer = existingOffer;
+    } else {
+      offer = {
+        offerId: `off_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        listingId: listing.listingId,
+        buyerUid: authed.uid,
+        buyerName,
+        offerCoins,
+        adminFee,
+        totalReserved,
+        createdAt: now,
+        updatedAt: now,
+      };
+      listing.offers.push(offer);
+    }
+
+    saveTradeStore();
+    broadcastTradeUpdate();
+
+    const sellerOnline = players.get(listing.sellerUid);
+    if (sellerOnline) {
+      sendJson(sellerOnline.ws, {
+        type: 'trade:notice',
+        message: `${buyerName} menawar ${listing.speciesName} Anda sebesar ${offerCoins.toLocaleString('id-ID')} Koin!`,
+      });
+    }
+
+    res.json({
+      offer,
+      deltaReserved,
+      snapshot: getTradeSnapshotForUid(authed.uid),
+    });
+  });
+
+  app.delete('/api/trade/listings/:listingId/offers/:offerId', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+
+    const listingId = String(req.params.listingId || '');
+    const offerId = String(req.params.offerId || '');
+    const listing = tradeStore.listings.find((l) => l.listingId === listingId);
+    if (!listing) {
+      res.status(404).json({ error: 'Listing Trade sudah tidak tersedia.' });
+      return;
+    }
+
+    const offerIdx = listing.offers.findIndex((o) => o.offerId === offerId);
+    if (offerIdx < 0) {
+      res.status(404).json({ error: 'Penawaran tidak ditemukan.' });
+      return;
+    }
+
+    const offer = listing.offers[offerIdx];
+    if (offer.buyerUid !== authed.uid) {
+      res.status(403).json({ error: 'Anda tidak dapat membatalkan penawaran pemain lain.' });
+      return;
+    }
+
+    listing.offers.splice(offerIdx, 1);
+    const now = Date.now();
+    tradeStore.settlements.push({
+      settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      recipientUid: authed.uid,
+      kind: 'REFUND_COINS',
+      coinsDelta: offer.totalReserved,
+      message: `Penawaran ${listing.speciesName} dibatalkan. ${offer.totalReserved.toLocaleString('id-ID')} Koin dikembalikan.`,
+      createdAt: now,
+    });
+
+    saveTradeStore();
+    broadcastTradeUpdate([authed.uid]);
+    res.json({ snapshot: getTradeSnapshotForUid(authed.uid) });
+  });
+
+  app.post('/api/trade/listings/:listingId/offers/:offerId/respond', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+
+    const listingId = String(req.params.listingId || '');
+    const offerId = String(req.params.offerId || '');
+    const action = String(req.body?.action || '').toUpperCase();
+    if (action !== 'ACCEPT' && action !== 'REJECT') {
+      res.status(400).json({ error: 'Aksi tidak valid.' });
+      return;
+    }
+
+    const listingIdx = tradeStore.listings.findIndex((l) => l.listingId === listingId);
+    if (listingIdx < 0) {
+      res.status(404).json({ error: 'Etalase Trade sudah selesai atau tidak ditemukan.' });
+      return;
+    }
+
+    const listing = tradeStore.listings[listingIdx];
+    if (listing.sellerUid !== authed.uid) {
+      res.status(403).json({ error: 'Hanya penjual yang dapat menerima atau menolak tawaran.' });
+      return;
+    }
+
+    const offerIdx = listing.offers.findIndex((o) => o.offerId === offerId);
+    if (offerIdx < 0) {
+      res.status(404).json({ error: 'Penawaran sudah ditarik oleh pembeli.' });
+      return;
+    }
+
+    const chosenOffer = listing.offers[offerIdx];
+    const now = Date.now();
+    const affectedUids: string[] = [];
+    const noticeByUid: Record<string, string> = {};
+
+    if (action === 'REJECT') {
+      listing.offers.splice(offerIdx, 1);
+      affectedUids.push(chosenOffer.buyerUid);
+      const rejectMsg = `Penawaran Anda untuk ${listing.speciesName} ditolak penjual. ${chosenOffer.totalReserved.toLocaleString('id-ID')} Koin dikembalikan.`;
+      noticeByUid[chosenOffer.buyerUid] = rejectMsg;
+      tradeStore.settlements.push({
+        settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+        recipientUid: chosenOffer.buyerUid,
+        kind: 'REFUND_COINS',
+        coinsDelta: chosenOffer.totalReserved,
+        message: rejectMsg,
+        createdAt: now,
+      });
+
+      saveTradeStore();
+      broadcastTradeUpdate(affectedUids, noticeByUid);
+      res.json({ snapshot: getTradeSnapshotForUid(authed.uid) });
+      return;
+    }
+
+    // ACCEPT: Selesaikan transaksi secara atomik
+    tradeStore.listings.splice(listingIdx, 1);
+    affectedUids.push(listing.sellerUid, chosenOffer.buyerUid);
+
+    const sellerMsg = `${listing.speciesName} terjual ke ${chosenOffer.buyerName}! Anda menerima +${chosenOffer.offerCoins.toLocaleString('id-ID')} Koin.`;
+    noticeByUid[listing.sellerUid] = sellerMsg;
+    tradeStore.settlements.push({
+      settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      recipientUid: listing.sellerUid,
+      kind: 'PAYOUT_COINS',
+      coinsDelta: chosenOffer.offerCoins,
+      message: sellerMsg,
+      createdAt: now,
+    });
+
+    const buyerMsg = `Penawaran diterima! ${listing.speciesName} Lv.${listing.pokemon.level} berhasil dibeli (Biaya Admin ${listing.adminFee.toLocaleString('id-ID')} Koin).`;
+    noticeByUid[chosenOffer.buyerUid] = buyerMsg;
+    tradeStore.settlements.push({
+      settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      recipientUid: chosenOffer.buyerUid,
+      kind: 'DELIVER_POKEMON',
+      coinsDelta: 0,
+      pokemon: listing.pokemon,
+      message: buyerMsg,
+      createdAt: now,
+    });
+
+    for (const otherOffer of listing.offers) {
+      if (otherOffer.offerId === chosenOffer.offerId) continue;
+      affectedUids.push(otherOffer.buyerUid);
+      const refundMsg = `${listing.speciesName} terjual ke penawar lain. ${otherOffer.totalReserved.toLocaleString('id-ID')} Koin dikembalikan.`;
+      noticeByUid[otherOffer.buyerUid] = refundMsg;
+      tradeStore.settlements.push({
+        settlementId: `stl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+        recipientUid: otherOffer.buyerUid,
+        kind: 'REFUND_COINS',
+        coinsDelta: otherOffer.totalReserved,
+        message: refundMsg,
+        createdAt: now,
+      });
+    }
+
+    saveTradeStore();
+    broadcastTradeUpdate(affectedUids, noticeByUid);
+    res.json({ snapshot: getTradeSnapshotForUid(authed.uid) });
+  });
+
+  app.post('/api/trade/settlements/ack', async (req, res) => {
+    const authed = await requireFirebaseAuth(req, res);
+    if (!authed) return;
+
+    const ids = Array.isArray(req.body?.settlementIds)
+      ? req.body.settlementIds.map(String)
+      : [];
+    if (ids.length > 0) {
+      const idSet = new Set(ids);
+      tradeStore.settlements = tradeStore.settlements.filter(
+        (s) => !(s.recipientUid === authed.uid && idSet.has(s.settlementId))
+      );
+      saveTradeStore();
+    }
+
+    res.json(getTradeSnapshotForUid(authed.uid));
+  });
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -2113,6 +2602,11 @@ async function startServer() {
 
           players.set(uid, player);
           sendJson(ws, { type: 'auth:ok', uid, onlineCount: players.size });
+          sendJson(ws, { type: 'trade:sync', listings: tradeStore.listings });
+          const pendingTradeSettlements = tradeStore.settlements.filter((s) => s.recipientUid === uid);
+          if (pendingTradeSettlements.length > 0) {
+            sendJson(ws, { type: 'trade:settled', settlements: pendingTradeSettlements });
+          }
           broadcastAreaPresence(player.areaId);
           broadcastGlobalOnlineList();
 
@@ -2537,7 +3031,7 @@ async function startServer() {
             member.activeIndex,
             member.improve
           ).pokemon;
-          if (!berry || berry.summonOnly || berry.healAmount <= 0 || !stageActive || stageActive.hp <= 0) {
+          if (!berry || berry.healAmount <= 0 || !stageActive || stageActive.hp <= 0) {
             return;
           }
           member.pendingAction = { kind: 'USE_BERRY', berryId };
@@ -2700,7 +3194,7 @@ async function startServer() {
             side.activeIndex,
             side.improve
           ).pokemon;
-          if (!berry || berry.summonOnly || berry.healAmount <= 0 || !stageActive || stageActive.hp <= 0) {
+          if (!berry || berry.healAmount <= 0 || !stageActive || stageActive.hp <= 0) {
             return;
           }
           side.pendingAction = { kind: 'USE_BERRY', berryId };
@@ -2825,8 +3319,8 @@ async function startServer() {
     });
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Dunia Pokemon server running at http://0.0.0.0:${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`Dunia Pokemon server running at http://${HOST}:${PORT}`);
   });
 }
 

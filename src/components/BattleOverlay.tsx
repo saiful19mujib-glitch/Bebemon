@@ -16,15 +16,18 @@ import {
   FUSION_FORM_LIST,
   FUSION_FORMS,
   FUSION_MIN_LEVEL,
-  HYPER_BERRY_COST,
-  HYPER_BERRY_ID,
   MAX_POKEMON_LEVEL,
+  MEGA_ELIGIBLE_SPECIES_COUNT,
   MEGA_MIN_LEVEL,
   POKE_BALLS,
   POKEMON_LEVEL_STEP,
   POKEMON_SPECIES,
   canMegaEvolve,
   createFusionPokemonInstance,
+  getMegaDisplayInfo,
+  getPokemonCategoryBySpeciesId,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
   getTypeBadgeColor,
   matchFusionRecipes,
 } from '../data/gameData';
@@ -33,6 +36,7 @@ import {
   BallId,
   FusionFormId,
   GameStateData,
+  ImproveCardId,
   MoveDef,
   PokemonInstance,
 } from '../types/game';
@@ -47,6 +51,7 @@ import {
   calculateCatchAttempt,
   calculateMoveDamage,
 } from '../utils/battleLogic';
+import { getCatchProbability } from '../shared/coopCatalog';
 import { FaintingVisualCue } from './FaintingVisualCue';
 
 interface BattleOverlayProps {
@@ -57,7 +62,7 @@ interface BattleOverlayProps {
   onConsumeBall: (ballId: BallId) => void;
   onUseBerryInBattle: (berryId: string) => number; // returns new player HP
   onConsumeBerryOnly: (berryId: string) => void;
-  onConsumeMaxBerries: (berryId: string, count: number) => void;
+  onConsumeImproveCard: (cardId: ImproveCardId) => void;
   onSwitchActivePokemon: (uid: string) => void;
   onFinishBattle: (result: {
     outcome: 'WIN' | 'LOSE' | 'CAUGHT' | 'FLED';
@@ -75,7 +80,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   onConsumeBall,
   onUseBerryInBattle,
   onConsumeBerryOnly,
-  onConsumeMaxBerries,
+  onConsumeImproveCard,
   onSwitchActivePokemon,
   onFinishBattle,
 }) => {
@@ -124,32 +129,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         }
       : playerPoke;
 
-  const megaDisplayInfo = {
-    name:
-      playerPoke.speciesId === 'mewtwo'
-        ? battle.improve.megaForm === 'x'
-          ? 'Mega Mewtwo X'
-          : 'Mega Mewtwo Y'
-        : playerPoke.speciesId === 'groudon'
-        ? 'Primal Groudon'
-        : playerPoke.speciesId === 'kyogre'
-        ? 'Primal Kyogre'
-        : playerPoke.speciesId === 'rayquaza'
-        ? 'Mega Rayquaza'
-        : `Mega ${playerSp.name}`,
-    spritePath:
-      playerPoke.speciesId === 'mewtwo'
-        ? battle.improve.megaForm === 'x'
-          ? '/assets/aistudio/mega_mewtwo_x_1bbe2d29.png'
-          : '/assets/aistudio/mega_mewtwo_y_152e53b1.png'
-        : playerPoke.speciesId === 'groudon'
-        ? '/assets/aistudio/primal_groudan_6158dd74.png'
-        : playerPoke.speciesId === 'kyogre'
-        ? '/assets/aistudio/primal_kyogre_9f1b6e66.png'
-        : playerPoke.speciesId === 'rayquaza'
-        ? '/assets/aistudio/mega_rayquaza_2cf3cf60.png'
-        : playerSp.spritePath,
-  };
+  const megaDisplayInfo = getMegaDisplayInfo(
+    playerPoke.speciesId,
+    playerSp.name,
+    playerSp.spritePath,
+    battle.improve.megaForm,
+    playerSp.types
+  );
 
   const stagePlayerDisplay: {
     name: string;
@@ -171,7 +157,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           name: battle.improve.hyperActive
             ? `Hyper ${megaDisplayInfo.name}`
             : megaDisplayInfo.name,
-          types: playerSp.types,
+          types: megaDisplayInfo.types ?? playerSp.types,
           spritePath: megaDisplayInfo.spritePath,
           moves: playerSp.moves,
         }
@@ -461,11 +447,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   playerPokeRef.current.level < MAX_POKEMON_LEVEL &&
                   playerPokeRef.current.exp + expGain >= playerPokeRef.current.nextExp,
               },
-              logMessage: `Luar biasa! ${enemySp.name} resmi bergabung (+${expGain} EXP, +${coinGain} Koin).`,
+              logMessage: `Luar biasa! ${enemySp.name} resmi bergabung di Lv.10 (+${expGain} EXP, +${coinGain} Koin).`,
             });
           } else {
             // Lolos dari bola -> lawan langsung menyerang!
-            triggerEnemyAttack(b.enemy, stagePlayerPokeRef.current, b);
+            const failMsg = (b.pendingAction.chance ?? 0) > 0
+              ? `Oh tidak! ${enemySp.name} melepaskan diri dari ${POKE_BALLS[b.pendingAction.ballId].name}! (${Math.round((b.pendingAction.chance ?? 0) * 100)}% Peluang)`
+              : `HP ${enemySp.name} masih di atas batas tangkap! ${enemySp.name} menepis ${POKE_BALLS[b.pendingAction.ballId].name} (0% Peluang)!`;
+            triggerEnemyAttack(b.enemy, stagePlayerPokeRef.current, {
+              ...b,
+              logMessage: failMsg,
+            });
           }
         } else if (b.phase === 'IMPROVE_ANIM' && b.pendingAction?.kind === 'IMPROVE') {
           const act = b.pendingAction;
@@ -605,6 +597,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     onConsumeBall(ballId);
     soundEngine.playBallThrow();
     const attempt = calculateCatchAttempt(battle.enemy, ballId, enemyUncatchable);
+    const chancePct = Math.round(attempt.chance * 100);
 
     onUpdateBattle({
       ...battle,
@@ -617,10 +610,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         ballId,
         caught: attempt.caught,
         guaranteedLowHp: attempt.guaranteedLowHp,
+        chance: attempt.chance,
       },
       logMessage: attempt.guaranteedLowHp
-        ? `HP ${enemySp.name} sangat rendah! Melempar ${POKE_BALLS[ballId].name} (100% Tangkap)...`
-        : `Melempar ${POKE_BALLS[ballId].name} ke arah ${enemySp.name}...`,
+        ? `HP ${enemySp.name} sangat kritis! Melempar ${POKE_BALLS[ballId].name} (100% Tangkap)...`
+        : chancePct > 0
+        ? `Melempar ${POKE_BALLS[ballId].name} ke arah ${enemySp.name} (${chancePct}% Peluang)...`
+        : `Melempar ${POKE_BALLS[ballId].name} ke ${enemySp.name} (HP masih tinggi · 0% Peluang)...`,
     });
   };
 
@@ -695,12 +691,16 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     () => ownedRoster.filter((item) => item.pokemon.level >= FUSION_MIN_LEVEL).length,
     [ownedRoster]
   );
-  const cyanmaxCount = gameState.bag.berries[HYPER_BERRY_ID] || 0;
+  const megaCardUses = gameState.bag.cards?.mega_card || 0;
+  const fusionCardUses = gameState.bag.cards?.fusion_card || 0;
+  const hyperCardUses = gameState.bag.cards?.hyper_card || 0;
   const hyperBaseReady =
     battle.improve.megaActive ||
     Boolean(battle.improve.fusionActive && battle.improve.fusionPokemon && battle.improve.fusionFormId);
   const hyperCanActivate =
-    !battle.improve.hyperActive && hyperBaseReady && cyanmaxCount >= HYPER_BERRY_COST;
+    !battle.improve.hyperActive &&
+    hyperBaseReady &&
+    hyperCardUses >= 1;
 
   const handleActivateMega = (form: 'x' | 'y' | 'primal' | 'mega' = 'mega') => {
     if (
@@ -709,18 +709,19 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
       battle.improve.hyperActive ||
       stageMode !== 'NORMAL' ||
       !megaEligible ||
-      !megaLevelOk
+      !megaLevelOk ||
+      megaCardUses < 1
     ) {
       return;
     }
-    const formName =
-      form === 'x'
-        ? 'Mega Mewtwo X'
-        : form === 'y'
-        ? 'Mega Mewtwo Y'
-        : form === 'primal'
-        ? `Primal ${playerSp.name}`
-        : `Mega ${playerSp.name}`;
+    onConsumeImproveCard('mega_card');
+    const formName = getMegaDisplayInfo(
+      playerPoke.speciesId,
+      playerSp.name,
+      playerSp.spritePath,
+      form,
+      playerSp.types
+    ).name;
     const boostedLevel = playerPoke.level + POKEMON_LEVEL_STEP;
 
     soundEngine.playImproveCharge(1);
@@ -779,6 +780,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
       battle.phase !== 'PLAYER_CHOICE' ||
       battle.improve.fusionActive ||
       battle.improve.hyperActive ||
+      fusionCardUses < 1 ||
       !activeFusionPreview ||
       selectedFusionPokemon.length < 2 ||
       selectedFusionPokemon.length > 5 ||
@@ -786,6 +788,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     ) {
       return;
     }
+    onConsumeImproveCard('fusion_card');
     const fusedInstance = createFusionPokemonInstance(activeFusionPreview, selectedFusionPokemon);
     const ingredientNames = selectedFusionPokemon.map(
       (p) => POKEMON_SPECIES[p.speciesId].name
@@ -819,8 +822,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     if (battle.phase !== 'PLAYER_CHOICE' || !hyperCanActivate) {
       return;
     }
-    onConsumeMaxBerries(HYPER_BERRY_ID, HYPER_BERRY_COST);
-    const cyanmaxName = BERRY_MAP[HYPER_BERRY_ID]?.name || 'Cyanmax Berry';
+    onConsumeImproveCard('hyper_card');
     const nextHyperLevel = stagePlayerPoke.level + POKEMON_LEVEL_STEP;
     const hyperName = `Hyper ${stagePlayerDisplay.name}`;
     soundEngine.playImproveCharge(1);
@@ -838,9 +840,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           ...battle.improve,
           hyperActive: true,
         },
-        completionLog: `⚡ HYPER AKTIF! ${hyperName} (Lv.${nextHyperLevel}) menggabungkan kekuatan Fusion & Mega dengan 1× ${cyanmaxName}!`,
+        completionLog: `⚡ HYPER AKTIF! ${hyperName} (Lv.${nextHyperLevel}) menggabungkan kekuatan Fusion & Mega dengan Hyper Card!`,
       },
-      logMessage: `Mengaktifkan Hyper (${stagePlayerDisplay.name} → ${hyperName} Lv.${nextHyperLevel}) dengan ${cyanmaxName}... (5 detik)`,
+      logMessage: `Mengaktifkan Hyper (${stagePlayerDisplay.name} → ${hyperName} Lv.${nextHyperLevel}) dengan Hyper Card... (5 detik)`,
     });
   };
 
@@ -1057,8 +1059,25 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   Lv.{stagePlayerPoke.level}
                 </span>
               </div>
-              <div className="mt-1 flex items-center justify-between text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
-                <span className="truncate">{stagePlayerDisplay.types.join(' / ')}</span>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
+                {(() => {
+                  const playerStageCatLabel = battle.improve.fusionActive
+                    ? 'Fusion'
+                    : battle.improve.megaActive
+                    ? 'Mega'
+                    : getPokemonCategoryLabel(getPokemonCategoryBySpeciesId(playerPoke.speciesId));
+                  return (
+                    <span className="truncate">
+                      {stagePlayerDisplay.types.join(' / ')} ·{' '}
+                      <span
+                        className="font-bold"
+                        style={{ color: getPokemonCategoryColor(playerStageCatLabel) }}
+                      >
+                        {playerStageCatLabel}
+                      </span>
+                    </span>
+                  );
+                })()}
                 <span className="shrink-0">
                   HP {displayedPlayerHp}/{stagePlayerPoke.maxHp}
                 </span>
@@ -1286,16 +1305,28 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             <div className="w-72 sm:w-96 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl p-2.5 shadow-sm ml-auto">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-xs sm:text-sm font-bold text-[#4A3728] truncate">
-                  {enemySp.isBoss ? 'BOS · ' : ''}
                   {enemySp.name}
                 </span>
                 <span className="text-xs font-bold text-[#D94E41] tabular-nums shrink-0">
                   Lv.{battle.enemy.level}
                 </span>
               </div>
-              <div className="mt-1 flex items-center justify-between text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
-                <span>{enemySp.types.join(' / ')}</span>
-                <span>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
+                {(() => {
+                  const enemyCatLabel = getPokemonCategoryLabel(enemySp.category);
+                  return (
+                    <span className="truncate">
+                      {enemySp.types.join(' / ')} ·{' '}
+                      <span
+                        className="font-bold"
+                        style={{ color: getPokemonCategoryColor(enemyCatLabel) }}
+                      >
+                        {enemyCatLabel}
+                      </span>
+                    </span>
+                  );
+                })()}
+                <span className="shrink-0">
                   HP {displayedEnemyHp}/{battle.enemy.maxHp}
                 </span>
               </div>
@@ -1454,7 +1485,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       battle.improve.hyperActive ||
                       stageMode !== 'NORMAL' ||
                       !megaEligible ||
-                      !megaLevelOk
+                      !megaLevelOk ||
+                      megaCardUses < 1
                     }
                     onClick={() => {
                       soundEngine.playClick();
@@ -1471,39 +1503,43 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-sm font-bold text-[#4A3728]">1. Mega</span>
                       <span
-                        className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap ${
+                        className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
                           battle.improve.megaActive
                             ? 'bg-[#2F855A]'
-                            : megaEligible && megaLevelOk && stageMode === 'NORMAL'
+                            : megaEligible && megaLevelOk && stageMode === 'NORMAL' && megaCardUses >= 1
                             ? 'bg-[#D97706]'
                             : 'bg-[#7A6652]'
                         }`}
                       >
                         {battle.improve.megaActive
                           ? `+${POKEMON_LEVEL_STEP} Lv · 1.5×`
+                          : megaCardUses < 1
+                          ? 'Butuh Mega Card'
                           : !megaEligible
-                          ? '4 Legenda'
+                          ? `${MEGA_ELIGIBLE_SPECIES_COUNT} Spesies`
                           : !megaLevelOk
                           ? `Min. Lv.${MEGA_MIN_LEVEL}`
                           : playerPoke.speciesId === 'mewtwo'
-                          ? `Pilih X/Y (+${POKEMON_LEVEL_STEP} Lv)`
-                          : `Lv.${playerPoke.level + POKEMON_LEVEL_STEP}`}
+                          ? `Pilih X/Y (${megaCardUses}×)`
+                          : `Lv.${playerPoke.level + POKEMON_LEVEL_STEP} (${megaCardUses}×)`}
                       </span>
                     </div>
-                    <div className="text-xs text-[#7A6652] mt-1">
-                      {!megaEligible
-                        ? `Khusus Mewtwo, Rayquaza, Groudon, atau Kyogre (Min. Lv.${MEGA_MIN_LEVEL}).`
+                    <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
+                      {megaCardUses < 1
+                        ? 'Mega Card habis (0×). Beli di Poke Center & Mart (38.000 Koin · 10× pakai).'
+                        : !megaEligible
+                        ? `Khusus Mewtwo, Rayquaza, Groudon, Kyogre, Charizard, Blaziken, Metagross, Gallade, Gardevoir, Gengar, Starmie, Lucario, Scizor, Steelix, atau Alakazam (Sisa Mega Card: ${megaCardUses}×).`
                         : !megaLevelOk
                         ? `${playerSp.name} butuh minimal Lv.${MEGA_MIN_LEVEL} (saat ini Lv.${playerPoke.level}).`
                         : playerPoke.speciesId === 'mewtwo'
-                        ? `Ubah Mewtwo ke Mega Mewtwo X atau Y (Lv.${playerPoke.level} → Lv.${playerPoke.level + POKEMON_LEVEL_STEP}, 1.5× kekuatan)!`
-                        : `Ubah ${playerSp.name} ke Mega/Primal (Lv.${playerPoke.level} → Lv.${playerPoke.level + POKEMON_LEVEL_STEP}) dengan kekuatan 1.5×!`}
+                        ? `Ubah Mewtwo ke Mega Mewtwo X atau Y (pakai 1× Mega Card, sisa ${megaCardUses}×)!`
+                        : `Ubah ${playerSp.name} ke ${megaDisplayInfo.name} (Lv.${playerPoke.level} → Lv.${playerPoke.level + POKEMON_LEVEL_STEP}) · Sisa Mega Card: ${megaCardUses}×.`}
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    disabled={battle.improve.fusionActive || battle.improve.hyperActive}
+                    disabled={battle.improve.fusionActive || battle.improve.hyperActive || fusionCardUses < 1}
                     onClick={() => {
                       soundEngine.playClick();
                       setImproveView('FUSION');
@@ -1513,19 +1549,25 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-sm font-bold text-[#4A3728]">2. Fusion</span>
                       <span
-                        className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap ${
+                        className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
                           battle.improve.fusionActive
                             ? 'bg-[#2F855A]'
-                            : fusionEligibleCount >= 2
+                            : fusionCardUses >= 1 && fusionEligibleCount >= 2
                             ? 'bg-[#7C3AED]'
                             : 'bg-[#7A6652]'
                         }`}
                       >
-                        {battle.improve.fusionActive ? `+${POKEMON_LEVEL_STEP} Lv Aktif` : `Min. Lv.${FUSION_MIN_LEVEL}`}
+                        {battle.improve.fusionActive
+                          ? `+${POKEMON_LEVEL_STEP} Lv Aktif`
+                          : fusionCardUses < 1
+                          ? 'Butuh Fusion Card'
+                          : `Kartu: ${fusionCardUses}×`}
                       </span>
                     </div>
-                    <div className="text-xs text-[#7A6652] mt-1">
-                      Gabung 2–5 Pokémon (min. Lv.{FUSION_MIN_LEVEL}). Level hasil naik +{POKEMON_LEVEL_STEP} (mis. Lv.80 → Lv.85).
+                    <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
+                      {fusionCardUses < 1
+                        ? 'Fusion Card habis (0×). Beli di Poke Center & Mart (25.000 Koin · 10× pakai).'
+                        : `Gabung 2–5 Pokémon (min. Lv.${FUSION_MIN_LEVEL}) pakai 1× Fusion Card (Sisa: ${fusionCardUses}×).`}
                     </div>
                   </button>
 
@@ -1540,7 +1582,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         3. Hyper
                       </span>
                       <span
-                        className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap ${
+                        className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
                           battle.improve.hyperActive
                             ? 'bg-[#2F855A]'
                             : hyperCanActivate
@@ -1550,15 +1592,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       >
                         {battle.improve.hyperActive
                           ? 'Hyper Aktif'
+                          : hyperCardUses < 1
+                          ? 'Butuh Hyper Card'
                           : !hyperBaseReady
                           ? 'Butuh Mega/Fusion'
-                          : cyanmaxCount < HYPER_BERRY_COST
-                          ? 'Butuh Cyanmax'
-                          : 'Aktifkan Hyper'}
+                          : `Kartu: ${hyperCardUses}×`}
                       </span>
                     </div>
-                    <div className="text-xs text-[#7A6652] mt-1">
-                      Gabungan Fusion &amp; Mega (+{POKEMON_LEVEL_STEP} Lv lagi) menggunakan {HYPER_BERRY_COST}× Cyanmax Berry (Stok: {cyanmaxCount}×).
+                    <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
+                      {hyperCardUses < 1
+                        ? 'Hyper Card habis (0×). Beli di Poke Center & Mart (50.000 Koin · 10× pakai).'
+                        : `Gabungan Fusion & Mega (+${POKEMON_LEVEL_STEP} Lv) pakai 1× Hyper Card (Sisa: ${hyperCardUses}×).`}
                     </div>
                   </button>
                 </div>
@@ -1581,8 +1625,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button
                       type="button"
+                      disabled={megaCardUses < 1}
                       onClick={() => handleActivateMega('x')}
-                      className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D97706] text-left flex items-center gap-3 transition-colors cursor-pointer"
+                      className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D97706] disabled:opacity-50 disabled:cursor-not-allowed text-left flex items-center gap-3 transition-colors cursor-pointer"
                     >
                       <img
                         src="/assets/aistudio/mega_mewtwo_x_1bbe2d29.png"
@@ -1596,8 +1641,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={megaCardUses < 1}
                       onClick={() => handleActivateMega('y')}
-                      className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D97706] text-left flex items-center gap-3 transition-colors cursor-pointer"
+                      className="p-4 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D97706] disabled:opacity-50 disabled:cursor-not-allowed text-left flex items-center gap-3 transition-colors cursor-pointer"
                     >
                       <img
                         src="/assets/aistudio/mega_mewtwo_y_152e53b1.png"
@@ -1757,6 +1803,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     <button
                       type="button"
                       disabled={
+                        fusionCardUses < 1 ||
                         !activeFusionPreview ||
                         selectedFusionPokemon.length < 2 ||
                         selectedFusionPokemon.length > 5 ||
@@ -1784,26 +1831,53 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     {(Object.keys(POKE_BALLS) as BallId[]).map((ballId) => {
                       const b = POKE_BALLS[ballId];
                       const qty = gameState.bag.balls[ballId] || 0;
+                      const enemyHpRatio = battle.enemy.hp / Math.max(1, battle.enemy.maxHp);
+                      const chance = enemyUncatchable ? 0 : getCatchProbability(ballId, enemyHpRatio);
+                      const chancePct = Math.round(chance * 100);
+
                       return (
                         <button
                           key={ballId}
                           type="button"
                           disabled={qty <= 0 || enemyUncatchable}
                           onClick={() => handleThrowBall(ballId)}
-                          className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left"
+                          className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left transition-colors"
                         >
                           <div className="flex items-center gap-2">
                             <img
                               src={b.spritePath}
                               alt={b.name}
                               referrerPolicy="no-referrer"
-                              className="w-5 h-5 object-contain shrink-0"
+                              className="w-6 h-6 object-contain shrink-0"
                             />
-                            <span className="text-xs font-semibold text-[#4A3728]">{b.name}</span>
+                            <div>
+                              <div className="text-xs font-semibold text-[#4A3728]">{b.name}</div>
+                              <div className="text-[10px] text-[#7A6652]">Stok: {qty}</div>
+                            </div>
                           </div>
-                          <span className="text-xs font-bold text-[#D94E41] tabular-nums">
-                            {enemyUncatchable ? 'Terkunci' : `Stok: ${qty}`}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {enemyUncatchable ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
+                                Terkunci
+                              </span>
+                            ) : chancePct >= 100 ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                100% Tangkap
+                              </span>
+                            ) : chancePct >= 50 ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                                50% Peluang
+                              </span>
+                            ) : chancePct > 0 ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                                {chancePct}% Peluang
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-100 text-stone-500">
+                                0% (HP &gt; {ballId === 'poke_ball' ? '2,5%' : '7,5%'})
+                              </span>
+                            )}
+                          </div>
                         </button>
                       );
                     })}
@@ -1813,15 +1887,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   <div className="space-y-1.5 max-h-56 overflow-y-auto parchment-scroll">
                     <div className="text-xs font-bold text-[#7A6652]">Gunakan Berry</div>
                     {BERRIES.filter(
-                      (b) => !b.summonOnly && b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
+                      (b) => b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
                     ).length === 0 ? (
                       <div className="text-xs text-[#7A6652] p-2">
                         Tidak ada Berry penyembuh di Tas.
                       </div>
                     ) : (
                       BERRIES.filter(
-                        (b) =>
-                          !b.summonOnly && b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
+                        (b) => b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
                       ).map((b) => (
                         <button
                           key={b.id}

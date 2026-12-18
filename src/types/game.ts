@@ -3,12 +3,16 @@ export type AreaId =
   | 'area_1'
   | 'area_1b'
   | 'area_1c'
+  | 'area_1d'
   | 'area_2a'
   | 'area_2b'
   | 'area_2c'
   | 'area_2d'
-  | 'area_3'
+  | 'area_3a'
   | 'area_3b'
+  | 'area_3c'
+  | 'area_3d'
+  | 'area_underwater'
   | 'area_4a'
   | 'area_4b'
   | 'area_4c'
@@ -55,9 +59,12 @@ export type BuildingId =
   | 'poke_center_mart'
   | 'poke_center_mart_2d'
   | 'poke_training_center'
-  | 'poke_training_center_2b';
+  | 'poke_training_center_2b'
+  | 'lahan_sewa_00';
 
 export type BallId = 'poke_ball' | 'ultra_ball' | 'master_ball';
+
+export type ImproveCardId = 'fusion_card' | 'mega_card' | 'hyper_card';
 
 export interface MoveDef {
   id: string;
@@ -68,10 +75,13 @@ export interface MoveDef {
   description: string;
 }
 
+export type PokemonCategory = 'basic' | 'median' | 'strong';
+
 export interface PokemonSpecies {
   id: string;
   dexNumber: number;
   name: string;
+  category: PokemonCategory;
   types: PokemonType[];
   spritePath: string;
   spriteSize: number; // Ukuran proporsional di kanvas dunia (px)
@@ -86,7 +96,6 @@ export interface PokemonSpecies {
   habitatArea: AreaId;
   recommendedLevel: number;
   isBoss?: boolean;
-  summonOnly?: boolean;
   uncatchable?: boolean;
   description: string;
 }
@@ -107,7 +116,7 @@ export interface PokemonInstance {
   caughtArea?: AreaId;
 }
 
-export type BerryCategory = 'alam' | 'musiman' | 'spesial';
+export type BerryCategory = 'alam' | 'musiman';
 
 export interface BerryDef {
   id: string;
@@ -121,7 +130,6 @@ export interface BerryDef {
   healAmount: number;
   color: string;
   dualColor?: string;
-  summonOnly?: boolean;
   description: string;
 }
 
@@ -143,6 +151,26 @@ export interface PortalDef {
   targetY: number;
   label: string;
   directionHint: string;
+}
+
+export interface ShipDockDef {
+  id: string;
+  fromArea: AreaId;
+  toArea: AreaId;
+  targetX: number;
+  targetY: number;
+  boardX: number;
+  boardY: number;
+  boardRadius: number;
+  shipX: number;
+  shipY: number;
+  shipW: number;
+  shipH: number;
+  facing: 'east' | 'west';
+  fareCoins: number;
+  label: string;
+  promptLabel: string;
+  routeTitle: string;
 }
 
 interface SignpostDef {
@@ -212,6 +240,7 @@ interface BagInventory {
   balls: Record<BallId, number>;
   berries: Record<string, number>;
   seeds: Record<string, number>;
+  cards: Record<ImproveCardId, number>;
 }
 
 export interface GameStateData {
@@ -234,14 +263,58 @@ export interface GameStateData {
   storage: PokemonInstance[];
   workerPokemonUid: string | null;
   gardenPlots: GardenPlot[];
-  forageCooldowns: Record<string, number>; // nodeId -> sisa menit game hingga tumbuh ulang
+  rentedGardenPlots: GardenPlot[];
+  rentedGardenExpiryDay: number;
+  forageCooldowns: Record<string, number>; // nodeId -> > 0 jika sudah dipetik hari ini (reset tiap ganti hari)
   bag: BagInventory;
   homeInventory: Record<string, number>; // Hasil panen 2x masuk Inventori Rumah
   redeemedCodes: string[];
   caughtSpeciesIds: string[];
   tournamentProgress?: PlayerTournamentSessionProgress | null;
   claimedTournamentSessions?: string[];
+  quests?: QuestState;
+  lastAdWatchedTimestamp?: number;
   savedAt: string;
+}
+
+export type QuestPeriod = 'daily' | 'weekly' | 'seasonal';
+
+export type QuestMetric =
+  | 'forage_berry'
+  | 'catch_pokemon'
+  | 'farm_action'
+  | 'battle_win'
+  | 'train_exp'
+  | 'use_improve';
+
+export interface QuestRewardDef {
+  coins: number;
+  balls?: Partial<Record<BallId, number>>;
+  berries?: Record<string, number>;
+  seeds?: Record<string, number>;
+  cards?: Partial<Record<ImproveCardId, number>>; // 1 kartu = +10× pakai
+}
+
+export interface QuestDef {
+  id: string;
+  period: QuestPeriod;
+  title: string;
+  description: string;
+  metric: QuestMetric;
+  target: number;
+  reward: QuestRewardDef;
+}
+
+export interface QuestPeriodProgress {
+  periodKey: number;
+  progress: Partial<Record<QuestMetric, number>>;
+  claimedIds: string[];
+}
+
+export interface QuestState {
+  daily: QuestPeriodProgress;
+  weekly: QuestPeriodProgress;
+  seasonal: QuestPeriodProgress;
 }
 
 export interface SaveSlotSummary {
@@ -272,12 +345,22 @@ export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'SIMPAN' | 'ENSIKLOPEDIA';
 
 export type ActiveModal =
   | null
-  | { type: 'BUILDING'; buildingId: BuildingId }
+  | { type: 'BUILDING'; buildingId: BuildingId; initialPlotIndex?: number }
   | { type: 'GARDEN_PLOT'; plotIndex: number }
   | { type: 'BAG'; initialTab?: TasTab }
-  | { type: 'LEADERBOARD'; initialTab?: 'RANK' | 'ONLINE' }
+  | { type: 'LEADERBOARD'; initialTab?: 'TRADE' | 'ONLINE' }
   | { type: 'CODE_AD' }
-  | { type: 'WORLD_MAP' };
+  | { type: 'WORLD_MAP' }
+  | { type: 'Q_AND_T'; initialTab?: 'QUEST' | 'TOURNAMENT' }
+  | {
+      type: 'SHIP_TRAVEL';
+      fromArea: AreaId;
+      toArea: AreaId;
+      targetX: number;
+      targetY: number;
+      fareCoins: number;
+      routeTitle: string;
+    };
 
 type BattlePhase =
   | 'PLAYER_CHOICE'
@@ -288,7 +371,15 @@ type BattlePhase =
   | 'ITEM_ANIM'
   | 'BATTLE_END';
 
-export type FusionFormId = 'pikamew' | 'pikamewth' | 'mewmeoth' | 'macevi' | 'starnix';
+export type FusionFormId =
+  | 'pikamew'
+  | 'pikamewth'
+  | 'mewmeoth'
+  | 'macevi'
+  | 'starnix'
+  | 'marsmemew'
+  | 'snorduck'
+  | 'mr_mimirie';
 
 export interface FusionFormDef {
   id: FusionFormId;
@@ -341,6 +432,7 @@ export interface ActiveBattleState {
         ballId: BallId;
         caught: boolean;
         guaranteedLowHp: boolean;
+        chance?: number;
       }
     | {
         kind: 'RESULT';
@@ -678,5 +770,45 @@ export interface TournamentHistoryArchive {
   totalParticipants: number;
   topRankings: TournamentParticipant[];
 }
+
+export interface TradeOffer {
+  offerId: string;
+  listingId: string;
+  buyerUid: string;
+  buyerName: string;
+  offerCoins: number;
+  adminFee: number;
+  totalReserved: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TradeListing {
+  listingId: string;
+  sellerUid: string;
+  sellerName: string;
+  pokemon: PokemonInstance;
+  speciesName: string;
+  category: PokemonCategory;
+  adminFee: number;
+  createdAt: number;
+  offers: TradeOffer[];
+}
+
+export interface TradeSettlement {
+  settlementId: string;
+  recipientUid: string;
+  kind: 'PAYOUT_COINS' | 'REFUND_COINS' | 'DELIVER_POKEMON';
+  coinsDelta: number;
+  pokemon?: PokemonInstance;
+  message: string;
+  createdAt: number;
+}
+
+export interface TradeSnapshot {
+  listings: TradeListing[];
+  pendingSettlements: TradeSettlement[];
+}
+
 
 

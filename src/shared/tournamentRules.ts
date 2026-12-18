@@ -11,8 +11,8 @@ export const TOURNAMENT_POINTS_WIN = 3;
 export const TOURNAMENT_POINTS_DRAW = 1;
 export const TOURNAMENT_POINTS_LOSS = 0;
 
-const TOURNAMENT_ACTIVE_DURATION_MS = 105 * 60 * 1000; // 1 jam 45 menit
-export const TOURNAMENT_CYCLE_DURATION_MS = 120 * 60 * 1000; // 2 jam
+const TOURNAMENT_ACTIVE_DURATION_MS = 22 * 60 * 60 * 1000; // 22 jam aktif
+export const TOURNAMENT_CYCLE_DURATION_MS = 24 * 60 * 60 * 1000; // 24 jam (1 hari) dengan jeda 2 jam
 
 const BOT_TRAINER_NAMES = [
   'Ash Ketchum',
@@ -95,7 +95,7 @@ const BOT_LEAD_SPECIES = [
   'eevee',
   'jigglypuff',
   'ditto',
-  'umbreon',
+  'darkrai',
   'mimikyu',
   'lapras',
   'greninja',
@@ -108,6 +108,42 @@ const BOT_LEAD_SPECIES = [
   'zoroark',
   'blaziken',
   'metagross',
+  'yveltal',
+  'xerneas',
+  'cresselia',
+  'kyurem',
+  'zekrom',
+  'reshiram',
+  'nekrozma',
+  'solgaleo',
+  'lunala',
+  'eternatus',
+  'jirachi',
+  'melmetal',
+  'deoxis',
+  'shaymin',
+  'magearna',
+  'diancie',
+  'mr_mime',
+  'mr_rime',
+  'scizor',
+  'pinsir',
+  'chien_pao',
+  'scolipede',
+  'buzzwole',
+  'cleavor',
+  'centiskorch',
+  'armaldo',
+  'baxcalibur',
+  'glastrier',
+  'lilligant',
+  'roserade',
+  'calyrex',
+  'zarude',
+  'wo_chien',
+  'ogerpon',
+  'alakazam',
+  'marshadow',
 ];
 
 export const TOURNAMENT_PRIZE_TIERS: Array<{ rankLabel: string; coins: number }> = [
@@ -206,27 +242,46 @@ function getWibParts(nowMs: number) {
 
 export function getTournamentWindow(nowMs = Date.now()): TournamentWindowInfo {
   const wib = getWibParts(nowMs);
-  let startHour = wib.hour;
-  if (startHour % 2 === 0) {
-    startHour -= 1;
+  const todayStartAt = Date.UTC(wib.year, wib.month, wib.day, -7, 0, 0, 0); // 00:00 WIB
+  const todayEndAt = todayStartAt + TOURNAMENT_ACTIVE_DURATION_MS; // 22:00 WIB
+  const tomorrowStartAt = todayStartAt + TOURNAMENT_CYCLE_DURATION_MS;
+  const tomorrowEndAt = tomorrowStartAt + TOURNAMENT_ACTIVE_DURATION_MS;
+
+  let activeStartAt = todayStartAt;
+  let activeEndAt = todayEndAt;
+  let activeNextStartAt = tomorrowStartAt;
+  let activeNextEndAt = tomorrowEndAt;
+
+  if (nowMs >= todayEndAt && nowMs < tomorrowStartAt) {
+    activeStartAt = todayStartAt;
+    activeEndAt = todayEndAt;
+    activeNextStartAt = tomorrowStartAt;
+    activeNextEndAt = tomorrowEndAt;
+  } else if (nowMs < todayStartAt) {
+    const yesterdayStartAt = todayStartAt - 24 * 60 * 60 * 1000;
+    const yesterdayEndAt = yesterdayStartAt + TOURNAMENT_ACTIVE_DURATION_MS;
+    activeStartAt = yesterdayStartAt;
+    activeEndAt = yesterdayEndAt;
+    activeNextStartAt = todayStartAt;
+    activeNextEndAt = todayEndAt;
+  } else if (nowMs >= tomorrowStartAt) {
+    activeStartAt = tomorrowStartAt;
+    activeEndAt = tomorrowEndAt;
+    activeNextStartAt = tomorrowStartAt + 24 * 60 * 60 * 1000;
+    activeNextEndAt = activeNextStartAt + TOURNAMENT_ACTIVE_DURATION_MS;
   }
 
-  const startAt = Date.UTC(wib.year, wib.month, wib.day, startHour - 7, 0, 0, 0);
-  const endAt = startAt + TOURNAMENT_ACTIVE_DURATION_MS;
-  const nextStartAt = startAt + TOURNAMENT_CYCLE_DURATION_MS;
-  const nextEndAt = nextStartAt + TOURNAMENT_ACTIVE_DURATION_MS;
-
-  const isActive = nowMs >= startAt && nowMs < endAt;
-  const sessionId = formatSessionIdFromStart(startAt);
+  const isActive = nowMs >= activeStartAt && nowMs < activeEndAt;
+  const sessionId = formatSessionIdFromStart(activeStartAt);
 
   return {
     sessionId,
-    label: `${formatHm(startAt)} – ${formatHm(endAt)} WIB`,
+    label: `${formatHm(activeStartAt)} – ${formatHm(activeEndAt)} WIB`,
     status: isActive ? 'ACTIVE' : 'BREAK',
-    startAt,
-    endAt,
-    nextStartAt,
-    nextLabel: `${formatHm(nextStartAt)} – ${formatHm(nextEndAt)} WIB`,
+    startAt: activeStartAt,
+    endAt: activeEndAt,
+    nextStartAt: activeNextStartAt,
+    nextLabel: `${formatHm(activeNextStartAt)} – ${formatHm(activeNextEndAt)} WIB`,
   };
 }
 

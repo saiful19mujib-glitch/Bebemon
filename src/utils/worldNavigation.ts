@@ -2,6 +2,7 @@ import {
   AREAS,
   BUILDINGS,
   GARDEN_ORIGIN,
+  RENTED_GARDEN_ORIGIN,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../data/gameData';
@@ -18,11 +19,12 @@ const NAV_CELL_SIZE = 30;
 export const WILD_MONSTER_HIT_RADIUS = 34;
 const WILD_MONSTER_BODY_RADIUS = 30;
 
-interface RectBox {
+export interface RectBox {
   left: number;
   top: number;
   right: number;
   bottom: number;
+  isWater?: boolean;
 }
 
 interface CircleObstacle {
@@ -165,8 +167,10 @@ export function isWildWanderPointSafe(
   x: number,
   y: number,
   areaId: AreaId,
-  rects: RectBox[]
+  rects: RectBox[],
+  speciesId?: string
 ): boolean {
+  const isKyogre = speciesId === 'kyogre';
   const area = AREAS[areaId];
   const areaW = area?.width ?? WORLD_WIDTH;
   const areaH = area?.height ?? WORLD_HEIGHT;
@@ -175,7 +179,20 @@ export function isWildWanderPointSafe(
     return false;
   }
 
+  // Jika Kyogre di Area 3D, batasi agar tetap di perairan samudera luas (tidak keluar ke daratan)
+  if (isKyogre && areaId === 'area_3d') {
+    const inWestOcean = x <= 1160;
+    const inSouthOcean = y >= 1350;
+    const inSouthBay = x >= 1740 && y >= 1160;
+    if (!inWestOcean && !inSouthOcean && !inSouthBay) {
+      return false;
+    }
+  }
+
   for (const r of rects) {
+    if (isKyogre && r.isWater) {
+      continue;
+    }
     if (pointInsideInflatedBox(x, y, r, 26)) {
       return false;
     }
@@ -200,6 +217,21 @@ export function isWildWanderPointSafe(
     ) {
       return false;
     }
+
+    const rentedW =
+      RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
+      (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap;
+    const rentedH =
+      RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
+      (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap;
+    if (
+      x >= RENTED_GARDEN_ORIGIN.x - 45 &&
+      x <= RENTED_GARDEN_ORIGIN.x + rentedW + 45 &&
+      y >= RENTED_GARDEN_ORIGIN.y - 45 &&
+      y <= RENTED_GARDEN_ORIGIN.y + rentedH + 45
+    ) {
+      return false;
+    }
   }
 
   return true;
@@ -210,8 +242,10 @@ export function pickRandomWildTarget(
   currentX: number,
   currentY: number,
   rects: RectBox[],
-  fallbackWaypoints?: Array<{ x: number; y: number }>
+  fallbackWaypoints?: Array<{ x: number; y: number }>,
+  speciesId?: string
 ): NavPoint {
+  const isKyogre = speciesId === 'kyogre';
   const area = AREAS[areaId];
   const areaW = area?.width ?? WORLD_WIDTH;
   const areaH = area?.height ?? WORLD_HEIGHT;
@@ -222,7 +256,18 @@ export function pickRandomWildTarget(
     const useFreeArea = attempt < 16;
     let cx: number;
     let cy: number;
-    if (useFreeArea) {
+    if (isKyogre && areaId === 'area_3d') {
+      if (useFreeArea) {
+        // Samudera Barat Area 3D (x: 100..1060, y: 100..2600)
+        cx = margin + Math.random() * (1080 - margin);
+        cy = margin + Math.random() * (areaH - margin * 2);
+      } else {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 160 + Math.random() * 340;
+        cx = clamp(currentX + Math.cos(ang) * dist, margin, 1100);
+        cy = clamp(currentY + Math.sin(ang) * dist, margin, areaH - margin);
+      }
+    } else if (useFreeArea) {
       cx = margin + Math.random() * Math.max(100, areaW - margin * 2);
       cy = margin + Math.random() * Math.max(100, areaH - margin * 2);
     } else {
@@ -233,7 +278,7 @@ export function pickRandomWildTarget(
     }
     const distFromCur = Math.hypot(cx - currentX, cy - currentY);
     if (distFromCur < 120 && attempt < 14) continue;
-    if (isWildWanderPointSafe(cx, cy, areaId, rects)) {
+    if (isWildWanderPointSafe(cx, cy, areaId, rects, speciesId)) {
       return { x: Math.round(cx), y: Math.round(cy) };
     }
   }

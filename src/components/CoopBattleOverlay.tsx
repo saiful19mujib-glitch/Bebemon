@@ -11,18 +11,27 @@ import {
   Users,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
-import { POKE_BALLS, POKEMON_SPECIES, getTypeBadgeColor } from '../data/gameData';
+import {
+  POKE_BALLS,
+  POKEMON_SPECIES,
+  getPokemonCategoryBySpeciesId,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
+  getTypeBadgeColor,
+} from '../data/gameData';
 import {
   computePvpEffectiveness,
   createDefaultRemoteImproveState,
   getEffectiveStagePokemon,
 } from '../shared/pvpRules';
+import { getCatchProbability } from '../shared/coopCatalog';
 import {
   BallId,
   CoopBattleActionPayload,
   CoopBattleState,
   CoopWildEnemyState,
   GameStateData,
+  ImproveCardId,
   PvpBattlePokemon,
   RemoteSideImproveState,
 } from '../types/game';
@@ -38,7 +47,7 @@ interface CoopBattleOverlayProps {
   onUseBerry: (berryId: string) => void;
   onActivateImprove: (
     payload: Extract<CoopBattleActionPayload, { kind: 'IMPROVE' }>,
-    berryCost?: { berryId: string; count: number }
+    costs?: { cardId?: ImproveCardId }
   ) => void;
   onSelectSwitch: (targetIndex: number) => void;
   onFlee: () => void;
@@ -368,10 +377,21 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                         Lawan #{enemy.slotIndex + 1}
                         {isSelected ? ' · Target Aktif' : ''}
                       </span>
-                      <span className="font-bold text-[#4A3728] tabular-nums">Lv.{enemy.level}</span>
+                      {(() => {
+                        const enemyCatLabel = getPokemonCategoryLabel(
+                          getPokemonCategoryBySpeciesId(enemy.speciesId)
+                        );
+                        return (
+                          <span className="font-bold text-[#4A3728] tabular-nums shrink-0">
+                            Lv.{enemy.level} ·{' '}
+                            <span style={{ color: getPokemonCategoryColor(enemyCatLabel) }}>
+                              {enemyCatLabel}
+                            </span>
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="font-display text-sm font-bold text-[#4A3728] truncate">
-                      {enemy.isBoss ? 'BOS · ' : ''}
                       {enemy.name}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -508,9 +528,22 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                           <span className="font-display text-sm font-bold text-[#4A3728] truncate">
                             {active.name}
                           </span>
-                          <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
-                            Lv.{active.level}
-                          </span>
+                          {(() => {
+                            const activeCatLabel =
+                              stageMode === 'FUSION'
+                                ? 'Fusion'
+                                : stageMode === 'MEGA'
+                                ? 'Mega'
+                                : getPokemonCategoryLabel(getPokemonCategoryBySpeciesId(active.speciesId));
+                            return (
+                              <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
+                                Lv.{active.level} ·{' '}
+                                <span style={{ color: getPokemonCategoryColor(activeCatLabel) }}>
+                                  {activeCatLabel}
+                                </span>
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {active.types.map((t) => (
@@ -609,7 +642,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                     <div className="text-xs font-semibold text-[#2F855A]">
                       Berhasil menangkap:{' '}
                       {battle.self.caughtEnemies
-                        .map((c) => `${POKEMON_SPECIES[c.speciesId]?.name || c.speciesId} Lv.${c.level}`)
+                        .map((c) => `${POKEMON_SPECIES[c.speciesId]?.name || c.speciesId} (Lv.10)`)
                         .join(', ')}
                     </div>
                   )}
@@ -829,9 +862,9 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                   stageMode={selfStage.mode}
                   improve={selfImprove}
                   gameState={gameState}
-                  onActivateImprove={(payload, berryCost) => {
+                  onActivateImprove={(payload, costs) => {
                     setSubTab('MOVES');
-                    onActivateImprove(payload, berryCost);
+                    onActivateImprove(payload, costs);
                   }}
                 />
               ) : subTab === 'BAG' && selfActive ? (
@@ -859,8 +892,8 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                       const hpRatio = targetActive
                         ? selectedEnemy.hp / Math.max(1, selectedEnemy.maxHp)
                         : 1;
-                      const canCatchNow =
-                        !targetUncatchable && targetActive && hpRatio <= ball.catchThreshold;
+                      const chance = targetActive && !targetUncatchable ? getCatchProbability(ballId, hpRatio) : 0;
+                      const chancePct = Math.round(chance * 100);
 
                       return (
                         <button
@@ -871,7 +904,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                             soundEngine.playBallThrow();
                             onThrowBall(ballId, targetIdx);
                           }}
-                          className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#2F855A] disabled:opacity-45 disabled:cursor-not-allowed text-left transition-colors cursor-pointer space-y-1"
+                          className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#2F855A] disabled:opacity-45 disabled:cursor-not-allowed text-left transition-colors cursor-pointer space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
@@ -889,27 +922,37 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                               ×{count}
                             </span>
                           </div>
-                          <div className="text-xs text-[#7A6652] tabular-nums">
+                          <div className="text-[11px] text-[#7A6652] tabular-nums">
                             {targetUncatchable
                               ? 'Tidak dapat ditangkap'
-                              : `Syarat Tangkap: HP ≤ ${Math.round(ball.catchThreshold * 100)}%`}
+                              : ballId === 'poke_ball'
+                                ? 'HP ≤ 2,5% → 50% Peluang'
+                                : ballId === 'ultra_ball'
+                                  ? 'HP ≤ 2,5%: 100% · ≤ 5%: 50% · ≤ 7,5%: 25%'
+                                  : 'HP ≤ 5%: 100% · ≤ 7,5%: 50%'}
                           </div>
                           <div
                             className={`text-xs font-semibold flex items-center gap-1 ${
                               targetUncatchable
                                 ? 'text-[#991B1B]'
-                                : canCatchNow
+                                : chancePct >= 100
                                   ? 'text-[#2F855A]'
-                                  : 'text-[#D97706]'
+                                  : chancePct >= 50
+                                    ? 'text-[#B45309]'
+                                    : chancePct > 0
+                                      ? 'text-[#2563EB]'
+                                      : 'text-stone-500'
                             }`}
                           >
                             <Sparkles className="w-3.5 h-3.5" />
                             <span>
                               {targetUncatchable
                                 ? 'Terkunci'
-                                : canCatchNow
-                                  ? '100% Tertangkap!'
-                                  : 'Lemahkan target dulu'}
+                                : chancePct >= 100
+                                  ? '100% Tangkap!'
+                                  : chancePct > 0
+                                    ? `${chancePct}% Peluang Tangkap`
+                                    : `0% Peluang (HP > ${ballId === 'poke_ball' ? '2,5%' : '7,5%'})`}
                             </span>
                           </div>
                         </button>

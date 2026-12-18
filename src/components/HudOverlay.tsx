@@ -5,11 +5,11 @@ import {
   Clock,
   Coins,
   FastForward,
-  Gift,
   Map as MapIcon,
   Maximize2,
   Minimize2,
   Pause,
+  ScrollText,
   SlidersHorizontal,
   Smartphone,
   Swords,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { AREAS, DAYS_PER_SEASON } from '../data/gameData';
+import { countClaimableQuests } from '../data/quests';
 import {
   ActiveModal,
   CoopPartyState,
@@ -92,7 +93,6 @@ interface HudOverlayProps {
   onToggleAutoPlay: () => void;
   onSetSpeed: (speed: SpeedMultiplier) => void;
   onOpenModal: (modal: ActiveModal) => void;
-  onOpenTournament: () => void;
   onOpenEncyclopedia: () => void;
   hasClaimableTournamentPrize?: boolean;
   muted: boolean;
@@ -124,7 +124,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleAutoPlay,
   onSetSpeed,
   onOpenModal,
-  onOpenTournament,
   onOpenEncyclopedia,
   hasClaimableTournamentPrize,
   muted,
@@ -157,6 +156,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   const coopPartner = coopParty?.members.find((m) => m.uid !== currentUid);
   const area = AREAS[gameState.areaId];
+  const claimableQuestCount = countClaimableQuests(gameState.quests, gameState.totalDays);
 
   const hour = Math.floor(gameState.minuteOfDay / 60) % 24;
   const minute = Math.floor(gameState.minuteOfDay % 60);
@@ -273,12 +273,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  onOpenTournament();
+                  onOpenModal({ type: 'Q_AND_T' });
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D97706] text-white text-xs font-semibold hover:bg-[#B45309] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                  claimableQuestCount > 0 || hasClaimableTournamentPrize
+                    ? 'bg-[#2F855A] text-white hover:bg-[#276749]'
+                    : 'bg-[#D97706] text-white hover:bg-[#B45309]'
+                }`}
               >
-                <Trophy className="w-3.5 h-3.5" />
-                <span>{hasClaimableTournamentPrize ? 'Turnamen (Klaim)' : 'Turnamen'}</span>
+                <Trophy className="w-3.5 h-3.5 text-[#FBBF24]" />
+                <span>
+                  {claimableQuestCount > 0 || hasClaimableTournamentPrize
+                    ? `Q and T (${claimableQuestCount > 0 ? claimableQuestCount : 'Klaim'})`
+                    : 'Q and T'}
+                </span>
               </button>
 
               <button
@@ -287,14 +295,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   soundEngine.playClick();
                   onOpenModal({ type: 'LEADERBOARD' });
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
               >
-                <Swords className="w-3.5 h-3.5 text-[#2563EB]" />
-                <span>PvP ({onlineCount})</span>
+                <Users className="w-3.5 h-3.5 text-white" />
+                <span>Connect ({onlineCount})</span>
               </button>
             </div>
 
-            <div className="flex items-center justify-end gap-1.5">
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -423,7 +431,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* POJOK KANAN BAWAH: Kontrol Suara (Di Atas Kode & Iklan) + Kode & Iklan + Menu Zoom */}
+        {/* POJOK KANAN BAWAH: Kontrol Suara (Di Atas Iklan Pokémon) + Iklan Pokémon + Menu Zoom */}
         <div className="pointer-events-auto justify-self-end flex flex-col items-end gap-2">
           {/* Kontrol Suara + Popover Slider Volume */}
           <div ref={volumePopoverRef} className="relative flex flex-col items-end">
@@ -565,19 +573,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          {/* Menu Kode & Iklan */}
+          {/* Menu Iklan Pokémon */}
           <button
             type="button"
             onClick={() => {
               soundEngine.playClick();
               onOpenModal({ type: 'CODE_AD' });
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F7F1E3]/95 border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2] hover:border-[#D94E41] shadow-md text-xs font-bold transition-all hover:scale-102 cursor-pointer whitespace-nowrap shrink-0"
-            title="Buka Menu Kode & Iklan"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F7F1E3]/95 border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2] hover:border-[#D97706] shadow-md text-xs font-bold transition-all hover:scale-102 cursor-pointer whitespace-nowrap shrink-0"
+            title="Buka Menu Iklan Pokémon"
           >
-            <Gift className="w-4 h-4 text-[#D94E41]" />
             <Tv className="w-4 h-4 text-[#D97706]" />
-            <span>Kode &amp; Iklan</span>
+            <span>Iklan Pokémon</span>
           </button>
 
           {/* Menu Zoom */}

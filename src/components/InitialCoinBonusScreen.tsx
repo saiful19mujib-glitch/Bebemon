@@ -30,7 +30,7 @@ interface InitialCoinBonusScreenProps {
 const AD_MESSAGES = [
   'Selamat datang di Dunia Pokemon! Jelajahi 7 area terhubung dari Desa Permulaan hingga Kuil Legenda.',
   'Tanam dan siram 40 petak kebun Berry (8×5) di Area 00 untuk panen ganda otomatis saat musim berganti.',
-  'Kumpulkan Berry Max untuk memanggil Pokémon Legendaris lewat fitur Let’s Join ! atau gabungkan tim via Fusion.',
+  'Gunakan Mega Card, Fusion Card, dan Hyper Card dari Poke Center & Mart untuk membangkitkan kekuatan puncak tim di pertarungan!',
   'Tantang pelatih lain secara real-time di peta dan raih peringkat tertinggi di Arena PvP!',
 ];
 

@@ -166,14 +166,23 @@ export type TilesetSpriteKey =
   | 'f4_lily_pair'
   | 'f4_reeds_left'
   | 'f4_reeds_right'
-  // Bangunan Kustom Area 4A
-  | 'rocket_stadium_hq';
+  // Bangunan Kustom Area 4A, Kapal Area 3B <-> 3C, & Terowongan/Dunia Bawah Laut
+  | 'rocket_stadium_hq'
+  | 'ferry_ship_east'
+  | 'ferry_ship_west'
+  | 'underwater_tunnel_gate'
+  | 'underwater_tunnel_exit'
+  | 'underwater_coral_reef'
+  | 'underwater_kelp_cluster'
+  | 'underwater_ancient_pillar'
+  | 'underwater_biolum_crystal';
 
 export interface TilesetCollisionBox {
   left: number;
   top: number;
   right: number;
   bottom: number;
+  isWater?: boolean;
 }
 
 export interface ScenePropPlacement {
@@ -394,6 +403,14 @@ const SLICE_DEFS: Record<TilesetSpriteKey, SpriteSliceDef> = {
   f4_reeds_left: { sx: 726, sy: 222, sw: 36, sh: 48, source: 'tileset4' },
   f4_reeds_right: { sx: 936, sy: 232, sw: 36, sh: 46, source: 'tileset4' },
   rocket_stadium_hq: { sx: 0, sy: 0, sw: 620, sh: 410, source: 'custom' },
+  ferry_ship_east: { sx: 0, sy: 0, sw: 236, sh: 124, source: 'custom' },
+  ferry_ship_west: { sx: 0, sy: 0, sw: 220, sh: 122, source: 'custom' },
+  underwater_tunnel_gate: { sx: 0, sy: 0, sw: 210, sh: 165, source: 'custom' },
+  underwater_tunnel_exit: { sx: 0, sy: 0, sw: 176, sh: 178, source: 'custom' },
+  underwater_coral_reef: { sx: 0, sy: 0, sw: 132, sh: 108, source: 'custom' },
+  underwater_kelp_cluster: { sx: 0, sy: 0, sw: 88, sh: 138, source: 'custom' },
+  underwater_ancient_pillar: { sx: 0, sy: 0, sw: 104, sh: 158, source: 'custom' },
+  underwater_biolum_crystal: { sx: 0, sy: 0, sw: 86, sh: 98, source: 'custom' },
 };
 
 const BUILDING_SPRITE_KEYS: Record<BuildingId, TilesetSpriteKey> = {
@@ -403,6 +420,7 @@ const BUILDING_SPRITE_KEYS: Record<BuildingId, TilesetSpriteKey> = {
   poke_center_mart_2d: 'building_poke_center',
   poke_training_center: 'building_training_center',
   poke_training_center_2b: 'building_training_center',
+  lahan_sewa_00: 'cabin_small',
 };
 
 let tileset1Ready = false;
@@ -922,7 +940,7 @@ function buildArea1CProps(): ScenePropPlacement[] {
   const clearBoxes = [
     // Jalan Aspal Atas
     { x1: 396, y1: 118, x2: 2004, y2: 352 }, // Horizontal Utara kota
-    { x1: 20, y1: 546, x2: 2004, y2: 784 }, // Horizontal Tengah kota & portal Barat
+    { x1: 20, y1: 546, x2: 2384, y2: 784 }, // Horizontal Tengah kota, portal Barat & portal Timur (Area 1D)
     { x1: 396, y1: 1016, x2: 2004, y2: 1254 }, // Horizontal Selatan kota
     { x1: 396, y1: 118, x2: 646, y2: 1254 }, // Vertikal Barat kota
     { x1: 1075, y1: 118, x2: 1325, y2: 1395 }, // Vertikal Tengah kota -> transisi bukit
@@ -1135,6 +1153,483 @@ function buildArea1CProps(): ScenePropPlacement[] {
   return props;
 }
 
+function buildArea1DProps(): ScenePropPlacement[] {
+  const props: ScenePropPlacement[] = [];
+
+  // 1. 22 GEDUNG BERTINGKAT & PENCAKAR LANGIT TINGGI DI SEPARUH ATAS (y: 0..1350)
+  props.push(
+    // === BLOK LUAR BARAT LAUT (3 Menara Tinggi di atas jalan portal Barat y=570) ===
+    {
+      id: 'a1d_sky_blue_nw_outer_1',
+      sprite: 'metro_skyscraper_blue',
+      x: 48,
+      y: 80,
+      w: 98,
+      h: 425,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 225, right: 10, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_beige_nw_outer_2',
+      sprite: 'metro_skyscraper_beige',
+      x: 158,
+      y: 52,
+      w: 150,
+      h: 455,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 245, right: 12, bottom: 8 },
+    },
+    {
+      id: 'a1d_tower_nw_outer_3',
+      sprite: 'metro_tower_glass_mid',
+      x: 316,
+      y: 170,
+      w: 92,
+      h: 325,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 155, right: 8, bottom: 8 },
+    },
+
+    // === BLOK DALAM BARAT LAUT (x: 622..1099, 3 Gedung Bertingkat) ===
+    {
+      id: 'a1d_sky_blue_nw_in',
+      sprite: 'metro_skyscraper_blue',
+      x: 636,
+      y: 196,
+      w: 98,
+      h: 362,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 175, right: 10, bottom: 8 },
+    },
+    {
+      id: 'a1d_tower_nw_in',
+      sprite: 'metro_tower_glass_mid',
+      x: 744,
+      y: 238,
+      w: 94,
+      h: 320,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 145, right: 8, bottom: 8 },
+    },
+    {
+      id: 'a1d_apt_nw_in',
+      sprite: 'metro_apt_complex',
+      x: 848,
+      y: 304,
+      w: 242,
+      h: 254,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 105, right: 10, bottom: 8 },
+    },
+
+    // === BLOK DALAM TIMUR LAUT (x: 1301..1778, 3 Menara Tinggi) ===
+    {
+      id: 'a1d_tower_ne_in_1',
+      sprite: 'metro_tower_glass_mid',
+      x: 1316,
+      y: 238,
+      w: 94,
+      h: 320,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 145, right: 8, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_beige_ne_in',
+      sprite: 'metro_skyscraper_beige',
+      x: 1420,
+      y: 184,
+      w: 152,
+      h: 374,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 185, right: 12, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_blue_ne_in_2',
+      sprite: 'metro_skyscraper_blue',
+      x: 1584,
+      y: 196,
+      w: 98,
+      h: 362,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 175, right: 10, bottom: 8 },
+    },
+    {
+      id: 'a1d_tower_ne_in_3',
+      sprite: 'metro_tower_glass_mid',
+      x: 1690,
+      y: 258,
+      w: 80,
+      h: 300,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 135, right: 8, bottom: 8 },
+    },
+
+    // === BLOK LUAR TIMUR LAUT (x: 1995..2365, 3 Pencakar Langit Menjulang) ===
+    {
+      id: 'a1d_sky_blue_ne_outer_1',
+      sprite: 'metro_skyscraper_blue',
+      x: 2002,
+      y: 78,
+      w: 98,
+      h: 430,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 230, right: 10, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_beige_ne_outer_2',
+      sprite: 'metro_skyscraper_beige',
+      x: 2112,
+      y: 52,
+      w: 152,
+      h: 456,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 248, right: 12, bottom: 8 },
+    },
+    {
+      id: 'a1d_tower_ne_outer_3',
+      sprite: 'metro_tower_glass_mid',
+      x: 2274,
+      y: 166,
+      w: 94,
+      h: 342,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 165, right: 8, bottom: 8 },
+    },
+
+    // === BLOK LUAR BARAT DAYA KOTA ATAS (x: 48..406, y: 780..1240, 3 Menara) ===
+    {
+      id: 'a1d_sky_beige_sw_outer_1',
+      sprite: 'metro_skyscraper_beige',
+      x: 48,
+      y: 782,
+      w: 146,
+      h: 435,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 225, right: 12, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_blue_sw_outer_2',
+      sprite: 'metro_skyscraper_blue',
+      x: 204,
+      y: 794,
+      w: 98,
+      h: 422,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 215, right: 10, bottom: 8 },
+    },
+    {
+      id: 'a1d_tower_sw_outer_3',
+      sprite: 'metro_tower_glass_mid',
+      x: 312,
+      y: 866,
+      w: 94,
+      h: 342,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 165, right: 8, bottom: 8 },
+    },
+
+    // === BLOK DALAM BARAT DAYA (x: 622..1099, 2 Gedung Tinggi & Mall Kaca) ===
+    {
+      id: 'a1d_mall_sw_in',
+      sprite: 'metro_glass_mall',
+      x: 640,
+      y: 774,
+      w: 288,
+      h: 254,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 96, right: 12, bottom: 10 },
+    },
+    {
+      id: 'a1d_sky_blue_sw_in',
+      sprite: 'metro_skyscraper_blue',
+      x: 938,
+      y: 666,
+      w: 98,
+      h: 362,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 175, right: 10, bottom: 8 },
+    },
+
+    // === BLOK DALAM TENGGARA (x: 1301..1778, 2 Gedung & Stasiun Metro) ===
+    {
+      id: 'a1d_sky_beige_se_in',
+      sprite: 'metro_skyscraper_beige',
+      x: 1318,
+      y: 656,
+      w: 150,
+      h: 372,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 185, right: 12, bottom: 8 },
+    },
+    {
+      id: 'a1d_warehouse_se_in',
+      sprite: 'metro_warehouse',
+      x: 1478,
+      y: 780,
+      w: 196,
+      h: 248,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 96, right: 10, bottom: 8 },
+    },
+
+    // === BLOK LUAR TENGGARA KOTA ATAS (x: 1995..2365, y: 780..1240, 2 Pencakar Langit + Menara Kaca) ===
+    {
+      id: 'a1d_tower_se_outer_1',
+      sprite: 'metro_tower_glass_mid',
+      x: 2002,
+      y: 866,
+      w: 94,
+      h: 342,
+      hasNightWindows: true,
+      collisionInset: { left: 8, top: 165, right: 8, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_beige_se_outer_2',
+      sprite: 'metro_skyscraper_beige',
+      x: 2106,
+      y: 782,
+      w: 148,
+      h: 435,
+      hasNightWindows: true,
+      collisionInset: { left: 12, top: 225, right: 12, bottom: 8 },
+    },
+    {
+      id: 'a1d_sky_blue_se_outer_3',
+      sprite: 'metro_skyscraper_blue',
+      x: 2264,
+      y: 794,
+      w: 98,
+      h: 422,
+      hasNightWindows: true,
+      collisionInset: { left: 10, top: 215, right: 10, bottom: 8 },
+    },
+
+    // Fasilitas trotoar & taman kota separuh atas (bukan bangunan gedung)
+    { id: 'a1d_subway_se', sprite: 'metro_subway_stairs', x: 1682, y: 778, w: 92, h: 86, sortYOffset: -86 },
+    { id: 'a1d_bus_shelter_se', sprite: 'metro_bus_shelter', x: 1682, y: 896, w: 88, h: 90, collisionInset: { left: 8, top: 36, right: 8, bottom: 6 } },
+    { id: 'a1d_atm_sw', sprite: 'metro_atm_kiosk', x: 1048, y: 784, w: 36, h: 58, collisionInset: { left: 4, top: 22, right: 4, bottom: 4 } },
+    { id: 'a1d_vending_sw', sprite: 'metro_vending_pair', x: 1044, y: 860, w: 52, h: 48, collisionInset: { left: 4, top: 18, right: 4, bottom: 4 } },
+    { id: 'a1d_bench_sw', sprite: 'metro_bench', x: 1048, y: 928, w: 46, h: 33 },
+    { id: 'a1d_bike_sw', sprite: 'metro_bike_rack', x: 1042, y: 980, w: 54, h: 26 },
+    { id: 'a1d_lamp_d1', sprite: 'metro_lamp_double', x: 350, y: 520, w: 60, h: 48 },
+    { id: 'a1d_lamp_d2', sprite: 'metro_lamp_double', x: 760, y: 520, w: 60, h: 48 },
+    { id: 'a1d_lamp_d3', sprite: 'metro_lamp_double', x: 1520, y: 520, w: 60, h: 48 },
+    { id: 'a1d_lamp_d4', sprite: 'metro_lamp_double', x: 760, y: 714, w: 60, h: 48 },
+    { id: 'a1d_lamp_d5', sprite: 'metro_lamp_double', x: 1520, y: 714, w: 60, h: 48 },
+    { id: 'a1d_lamp_p1', sprite: 'metro_lamp_park', x: 1072, y: 1244, w: 24, h: 68 },
+    { id: 'a1d_lamp_p2', sprite: 'metro_lamp_park', x: 1304, y: 1244, w: 24, h: 68 },
+    { id: 'a1d_bench_trans_w', sprite: 'metro_bench', x: 970, y: 1272, w: 48, h: 33 },
+    { id: 'a1d_bench_trans_e', sprite: 'metro_bench', x: 1380, y: 1272, w: 48, h: 33 },
+  );
+
+  // Zona jalan & portal bebas hambatan (seluruh area 2400 x 2700)
+  const clearBoxes = [
+    // Jalan Aspal Atas
+    { x1: 396, y1: 118, x2: 2004, y2: 352 }, // Horizontal Utara kota
+    { x1: 20, y1: 546, x2: 2004, y2: 784 }, // Horizontal Tengah kota & portal Barat (Area 1C)
+    { x1: 396, y1: 1016, x2: 2004, y2: 1254 }, // Horizontal Selatan kota
+    { x1: 396, y1: 118, x2: 646, y2: 1254 }, // Vertikal Barat kota
+    { x1: 1075, y1: 118, x2: 1325, y2: 1395 }, // Vertikal Tengah kota -> transisi bukit
+    { x1: 1754, y1: 118, x2: 2004, y2: 1254 }, // Vertikal Timur kota
+    // Koridor papan petunjuk kota & transisi
+    { x1: 250, y1: 490, x2: 380, y2: 565 },
+    { x1: 1295, y1: 1270, x2: 1375, y2: 1355 },
+    // Jalan Tanah Perbukitan Bawah
+    { x1: 1110, y1: 1345, x2: 1290, y2: 2515 },
+    { x1: 210, y1: 1550, x2: 2190, y2: 1700 },
+    { x1: 210, y1: 1950, x2: 2190, y2: 2100 },
+    { x1: 210, y1: 2370, x2: 2190, y2: 2520 },
+    { x1: 210, y1: 1550, x2: 362, y2: 2520 },
+    { x1: 2038, y1: 1550, x2: 2190, y2: 2520 },
+  ];
+
+  const isInClearZone = (x: number, y: number, w: number, h: number): boolean => {
+    for (const b of clearBoxes) {
+      if (x + w > b.x1 && x < b.x2 && y + h > b.y1 && y < b.y2) return true;
+    }
+    return false;
+  };
+
+  const placedBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const existing of props) {
+    placedBoxes.push({ x: existing.x, y: existing.y, w: existing.w, h: existing.h });
+  }
+
+  const overlapsPlaced = (x: number, y: number, w: number, h: number, pad: number): boolean => {
+    for (const p of placedBoxes) {
+      if (x + w + pad > p.x && x - pad < p.x + p.w && y + h + pad > p.y && y - pad < p.y + p.h) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const tryPlace = (placement: ScenePropPlacement, pad = 12): boolean => {
+    if (placement.x < 16 || placement.x + placement.w > 2384 || placement.y < 16 || placement.y + placement.h > 2684) {
+      return false;
+    }
+    if (isInClearZone(placement.x, placement.y, placement.w, placement.h)) return false;
+    if (overlapsPlaced(placement.x, placement.y, placement.w, placement.h, pad)) return false;
+    placedBoxes.push({ x: placement.x, y: placement.y, w: placement.w, h: placement.h });
+    props.push(placement);
+    return true;
+  };
+
+  // 2. BUKIT BEBATUAN TILESET-4 DI SEPARUH BAWAH (y: 1270..2680)
+  const hillSpecs: Array<{ sprite: TilesetSpriteKey; x: number; y: number; w: number; h: number; inset: NonNullable<ScenePropPlacement['collisionInset']> }> = [
+    { sprite: 'f4_big_cave_hill', x: 520, y: 1280, w: 265, h: 250, inset: { left: 26, top: 82, right: 26, bottom: 14 } },
+    { sprite: 'f4_mossy_cave_mid', x: 830, y: 1320, w: 148, h: 162, inset: { left: 16, top: 48, right: 16, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 1425, y: 1335, w: 134, h: 150, inset: { left: 16, top: 46, right: 16, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1630, y: 1280, w: 265, h: 250, inset: { left: 26, top: 82, right: 26, bottom: 14 } },
+    { sprite: 'f4_cave_arch_wide', x: 210, y: 1345, w: 205, h: 122, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+    { sprite: 'f4_cave_arch_wide', x: 1995, y: 1345, w: 205, h: 122, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+
+    { sprite: 'f4_big_cave_hill', x: 470, y: 1710, w: 258, h: 236, inset: { left: 24, top: 76, right: 24, bottom: 14 } },
+    { sprite: 'f4_hill_stairs_top', x: 760, y: 1720, w: 118, h: 126, inset: { left: 12, top: 36, right: 12, bottom: 10 } },
+    { sprite: 'f4_rock_spire_2', x: 920, y: 1735, w: 104, h: 130, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+
+    { sprite: 'f4_rock_pyramid', x: 1390, y: 1725, w: 134, h: 148, inset: { left: 14, top: 46, right: 14, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1580, y: 1710, w: 258, h: 236, inset: { left: 24, top: 76, right: 24, bottom: 14 } },
+    { sprite: 'f4_mossy_cave_mid', x: 1868, y: 1730, w: 134, h: 152, inset: { left: 14, top: 48, right: 14, bottom: 10 } },
+
+    { sprite: 'f4_mossy_cave_mid', x: 430, y: 2130, w: 146, h: 164, inset: { left: 16, top: 48, right: 16, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 640, y: 2115, w: 265, h: 246, inset: { left: 24, top: 78, right: 24, bottom: 14 } },
+    { sprite: 'f4_hill_stairs_bot', x: 938, y: 2145, w: 120, h: 124, inset: { left: 12, top: 36, right: 12, bottom: 10 } },
+
+    { sprite: 'f4_cave_arch_wide', x: 1365, y: 2135, w: 214, h: 128, inset: { left: 18, top: 38, right: 18, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 1620, y: 2125, w: 140, h: 154, inset: { left: 16, top: 46, right: 16, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1785, y: 2115, w: 245, h: 238, inset: { left: 24, top: 76, right: 24, bottom: 14 } },
+
+    { sprite: 'f4_rock_pyramid', x: 46, y: 1700, w: 126, h: 142, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 38, y: 2120, w: 136, h: 152, inset: { left: 14, top: 46, right: 14, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 2224, y: 1700, w: 136, h: 152, inset: { left: 14, top: 46, right: 14, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 2226, y: 2120, w: 128, h: 144, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+
+    { sprite: 'f4_big_cave_hill', x: 250, y: 2525, w: 248, h: 155, inset: { left: 22, top: 52, right: 22, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 540, y: 2530, w: 128, h: 142, inset: { left: 14, top: 42, right: 14, bottom: 10 } },
+    { sprite: 'f4_cave_arch_wide', x: 710, y: 2535, w: 200, h: 124, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 960, y: 2528, w: 142, h: 148, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+    { sprite: 'f4_mossy_cave_mid', x: 1298, y: 2528, w: 142, h: 148, inset: { left: 14, top: 44, right: 14, bottom: 10 } },
+    { sprite: 'f4_cave_arch_wide', x: 1488, y: 2535, w: 200, h: 124, inset: { left: 18, top: 36, right: 18, bottom: 10 } },
+    { sprite: 'f4_rock_pyramid', x: 1730, y: 2530, w: 128, h: 142, inset: { left: 14, top: 42, right: 14, bottom: 10 } },
+    { sprite: 'f4_big_cave_hill', x: 1900, y: 2525, w: 248, h: 155, inset: { left: 22, top: 52, right: 22, bottom: 10 } },
+  ];
+
+  hillSpecs.forEach((hSpec, idx) => {
+    tryPlace(
+      {
+        id: `a1d_hill_${idx + 1}`,
+        sprite: hSpec.sprite,
+        x: hSpec.x,
+        y: hSpec.y,
+        w: hSpec.w,
+        h: hSpec.h,
+        collisionInset: hSpec.inset,
+      },
+      10
+    );
+  });
+
+  // 3. PEPOHONAN LEBAT DI KOTA & PERBUKITAN (TILESET-4)
+  let seed = 2048101;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const treeTemplates: Array<{ sprite: TilesetSpriteKey; w: number; h: number; inset: NonNullable<ScenePropPlacement['collisionInset']> }> = [
+    { sprite: 'f4_pine_tall_dark', w: 96, h: 126, inset: { left: 26, top: 74, right: 26, bottom: 10 } },
+    { sprite: 'f4_pine_hero', w: 94, h: 140, inset: { left: 26, top: 86, right: 26, bottom: 10 } },
+    { sprite: 'f4_pine_wide', w: 74, h: 112, inset: { left: 18, top: 68, right: 18, bottom: 10 } },
+    { sprite: 'f4_pine_narrow', w: 68, h: 108, inset: { left: 16, top: 64, right: 16, bottom: 10 } },
+    { sprite: 'f4_oak_hero', w: 116, h: 126, inset: { left: 32, top: 72, right: 32, bottom: 12 } },
+    { sprite: 'f4_broad_oak_tree', w: 102, h: 138, inset: { left: 26, top: 82, right: 26, bottom: 12 } },
+    { sprite: 'f4_dark_oak_tree', w: 108, h: 116, inset: { left: 28, top: 66, right: 28, bottom: 10 } },
+    { sprite: 'f4_tall_green_tree', w: 82, h: 140, inset: { left: 20, top: 86, right: 20, bottom: 10 } },
+    { sprite: 'f4_blossom_tree', w: 108, h: 114, inset: { left: 28, top: 66, right: 28, bottom: 10 } },
+    { sprite: 'f4_olive_slender', w: 62, h: 102, inset: { left: 14, top: 60, right: 14, bottom: 8 } },
+  ];
+
+  const forestWallSpots: Array<[number, number]> = [
+    [660, 14], [970, 14], [1340, 14], [1660, 14],
+    [165, 1390], [2200, 1460],
+  ];
+  forestWallSpots.forEach(([fx, fy], idx) => {
+    tryPlace(
+      {
+        id: `a1d_forest_wall_${idx + 1}`,
+        sprite: 'f4_forest_wall',
+        x: fx,
+        y: fy,
+        w: 240,
+        h: 112,
+        collisionInset: { left: 16, top: 44, right: 16, bottom: 10 },
+      },
+      12
+    );
+  });
+
+  let treeId = 1;
+  for (let ty = 32; ty < 2590; ty += 126) {
+    for (let tx = 36; tx < 2285; tx += 122) {
+      const isSouthHills = ty >= 1220;
+      const densityThreshold = isSouthHills ? 0.16 : 0.48;
+      if (rand() < densityThreshold) continue;
+      const tpl = treeTemplates[Math.floor(rand() * treeTemplates.length)];
+      const px = Math.round(tx + (rand() - 0.5) * 32);
+      const py = Math.round(ty + (rand() - 0.5) * 26);
+      tryPlace(
+        {
+          id: `a1d_tree_${treeId++}`,
+          sprite: tpl.sprite,
+          x: px,
+          y: py,
+          w: tpl.w,
+          h: tpl.h,
+          collisionInset: tpl.inset,
+        },
+        12
+      );
+    }
+  }
+
+  // 4. BEBATUAN PELENGKAP & SEMAK ALAMI (TILESET-4)
+  const accentTemplates: Array<{ sprite: TilesetSpriteKey; w: number; h: number; inset?: ScenePropPlacement['collisionInset'] }> = [
+    { sprite: 'f4_rock_spire_1', w: 62, h: 110, inset: { left: 10, top: 56, right: 10, bottom: 8 } },
+    { sprite: 'f4_rock_cluster_low', w: 92, h: 80, inset: { left: 12, top: 34, right: 12, bottom: 8 } },
+    { sprite: 'f4_boulder', w: 58, h: 62, inset: { left: 8, top: 24, right: 8, bottom: 6 } },
+    { sprite: 'f4_mossy_stone', w: 54, h: 60, inset: { left: 8, top: 24, right: 8, bottom: 6 } },
+    { sprite: 'f4_stump', w: 64, h: 52, inset: { left: 10, top: 20, right: 10, bottom: 6 } },
+    { sprite: 'f4_fern_bush', w: 46, h: 64 },
+    { sprite: 'f4_flower_bush_lg', w: 68, h: 52 },
+  ];
+
+  let accentId = 1;
+  for (let ay = 1310; ay < 2610; ay += 165) {
+    for (let ax = 60; ax < 2290; ax += 185) {
+      if (rand() < 0.35) continue;
+      const tpl = accentTemplates[Math.floor(rand() * accentTemplates.length)];
+      const px = Math.round(ax + (rand() - 0.5) * 44);
+      const py = Math.round(ay + (rand() - 0.5) * 34);
+      tryPlace(
+        {
+          id: `a1d_rock_shrub_${accentId++}`,
+          sprite: tpl.sprite,
+          x: px,
+          y: py,
+          w: tpl.w,
+          h: tpl.h,
+          collisionInset: tpl.inset,
+          sortYOffset: tpl.inset ? 0 : -6,
+        },
+        10
+      );
+    }
+  }
+
+  return props;
+}
+
 // Komposisi unik & proporsional untuk seluruh area
 export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
   area_0: {
@@ -1300,9 +1795,9 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_tree_w6', sprite: 'pine_tree', x: 54, y: 1075, w: 94, h: 144, collisionInset: { left: 20, top: 82, right: 20, bottom: 8 } },
       { id: 'a0_tree_w7', sprite: 'orange_tree', x: 545, y: 280, w: 96, h: 104, sortYOffset: -8, collisionInset: { left: 20, top: 56, right: 20, bottom: 8 } },
       { id: 'a0_tree_w8', sprite: 'oak_tree', x: 778, y: 205, w: 104, h: 124, collisionInset: { left: 22, top: 68, right: 22, bottom: 8 } },
-      { id: 'a0_tree_w9', sprite: 'orange_tree', x: 885, y: 495, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
-      { id: 'a0_tree_w10', sprite: 'pine_tree', x: 992, y: 455, w: 92, h: 140, collisionInset: { left: 20, top: 80, right: 20, bottom: 8 } },
-      { id: 'a0_tree_w11', sprite: 'oak_tree', x: 890, y: 695, w: 108, h: 128, collisionInset: { left: 22, top: 72, right: 22, bottom: 8 } },
+      { id: 'a0_tree_w9', sprite: 'orange_tree', x: 882, y: 455, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
+      { id: 'a0_tree_w10', sprite: 'pine_tree', x: 992, y: 405, w: 92, h: 140, collisionInset: { left: 20, top: 80, right: 20, bottom: 8 } },
+      { id: 'a0_tree_w11', sprite: 'oak_tree', x: 470, y: 745, w: 108, h: 128, collisionInset: { left: 22, top: 72, right: 22, bottom: 8 } },
       { id: 'a0_tree_w12', sprite: 'orange_tree', x: 650, y: 370, w: 104, h: 110, collisionInset: { left: 22, top: 58, right: 22, bottom: 8 } },
 
       // Pepohonan Sekitar Rumah Player, Kebun 8×5 & Halaman Timur
@@ -1345,7 +1840,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a0_bush_8', sprite: 'flower_bush', x: 862, y: 608, w: 42, h: 42 },
       { id: 'a0_bush_9', sprite: 'flower_bush', x: 242, y: 815, w: 42, h: 42 },
       { id: 'a0_bush_10', sprite: 'yellow_bush', x: 295, y: 745, w: 28, h: 48 },
-      { id: 'a0_bush_11', sprite: 'flower_bush', x: 732, y: 745, w: 42, h: 42 },
+      { id: 'a0_bush_11', sprite: 'flower_bush', x: 590, y: 885, w: 42, h: 42 },
       { id: 'a0_bush_12', sprite: 'yellow_bush', x: 525, y: 995, w: 28, h: 48 },
       { id: 'a0_bush_13', sprite: 'flower_bush', x: 520, y: 1190, w: 42, h: 42 },
       { id: 'a0_bush_14', sprite: 'flower_bush', x: 1030, y: 1155, w: 42, h: 42 },
@@ -1955,7 +2450,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     roads: [
       // Bagian Atas (Perkotaan Aspal Tileset-3)
       { x: 420, y: 140, w: 1560, h: 190, style: 'asphalt' },
-      { x: 36, y: 570, w: 1944, h: 190, style: 'asphalt' },
+      { x: 36, y: 570, w: 2328, h: 190, style: 'asphalt' },
       { x: 420, y: 1040, w: 1560, h: 190, style: 'asphalt' },
       { x: 420, y: 140, w: 202, h: 1090, style: 'asphalt' },
       { x: 1099, y: 140, w: 202, h: 1235, style: 'asphalt' },
@@ -1970,6 +2465,28 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
     waterRects: [],
     props: buildArea1CProps(),
+  },
+
+  area_1d: {
+    baseStyle: 'town',
+    roads: [
+      // Bagian Atas (Perkotaan Pencakar Langit Aspal Tileset-3)
+      { x: 420, y: 140, w: 1560, h: 190, style: 'asphalt' },
+      { x: 36, y: 570, w: 1944, h: 190, style: 'asphalt' },
+      { x: 420, y: 1040, w: 1560, h: 190, style: 'asphalt' },
+      { x: 420, y: 140, w: 202, h: 1090, style: 'asphalt' },
+      { x: 1099, y: 140, w: 202, h: 1235, style: 'asphalt' },
+      { x: 1778, y: 140, w: 202, h: 1090, style: 'asphalt' },
+      // Bagian Bawah (Jalur Tanah Perbukitan Bebatuan Tileset-4)
+      { x: 1145, y: 1365, w: 110, h: 1120, style: 'dirt' },
+      { x: 240, y: 1580, w: 1920, h: 90, style: 'dirt' },
+      { x: 240, y: 1980, w: 1920, h: 90, style: 'dirt' },
+      { x: 240, y: 2400, w: 1920, h: 90, style: 'dirt' },
+      { x: 240, y: 1580, w: 92, h: 910, style: 'dirt' },
+      { x: 2068, y: 1580, w: 92, h: 910, style: 'dirt' },
+    ],
+    waterRects: [],
+    props: buildArea1DProps(),
   },
 
   area_2a: {
@@ -2378,7 +2895,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
   },
 
-  area_3: {
+  area_3a: {
     baseStyle: 'coast',
     roads: [
       { x: 1092, y: 36, w: 202, h: 725, style: 'asphalt' },
@@ -2399,14 +2916,14 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { x: 2290, y: 965, w: 110, h: 385, collision: true },
     ],
     props: [
-      // === TEBING BATU PESISIR BARAT ===
+      // === TEBING BATU PESISIR BARAT (TERBUKA KE AREA 3D DI y = 522..786) ===
       {
         id: 'a3_cliff_nw',
         sprite: 'beach_cliff_west',
         x: 0,
         y: 36,
         w: 138,
-        h: 468,
+        h: 486,
         sortYOffset: -220,
         collisionInset: { left: 0, top: 0, right: 20, bottom: 16 },
       },
@@ -2414,9 +2931,9 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         id: 'a3_cliff_sw',
         sprite: 'beach_cliff_west',
         x: 0,
-        y: 504,
+        y: 786,
         w: 138,
-        h: 468,
+        h: 248,
         sortYOffset: -220,
         collisionInset: { left: 0, top: 0, right: 20, bottom: 16 },
       },
@@ -2424,8 +2941,8 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a3_resort_1',
         sprite: 'beach_resort_set_1',
-        x: 475,
-        y: 590,
+        x: 235,
+        y: 448,
         w: 136,
         h: 124,
         sortYOffset: -10,
@@ -2434,8 +2951,8 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       {
         id: 'a3_resort_2',
         sprite: 'beach_resort_set_2',
-        x: 415,
-        y: 742,
+        x: 235,
+        y: 780,
         w: 196,
         h: 118,
         sortYOffset: -10,
@@ -2445,7 +2962,7 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
         id: 'a3_crab_shells',
         sprite: 'beach_crab_shells',
         x: 315,
-        y: 810,
+        y: 890,
         w: 84,
         h: 74,
         sortYOffset: -40,
@@ -2633,10 +3150,14 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       // Samudera Utara & Sekitar Jembatan Kayu (memberi celah aman untuk jembatan y = 622..722 dan Pulau Timur x = 1545..1920, y = 470..875)
       { x: 1170, y: 0, w: 1230, h: 468, collision: true },
       { x: 1152, y: 468, w: 393, h: 152, collision: true },
-      // Samudera Selatan & Semenanjung Pasir Selatan (fg_3b_3 di 1193, 1021 tetap dapat dijangkau)
+      // Samudera Selatan & Semenanjung Pasir Selatan
       { x: 1155, y: 724, w: 390, h: 205, collision: true },
       { x: 1255, y: 929, w: 290, h: 165, collision: true },
       { x: 1185, y: 1094, w: 360, h: 256, collision: true },
+      // Teluk Dermaga Selatan Area 3B (mengapit dermaga kayu x = 922..1012, y = 1075..1255 & kapal di x = 1026..1262)
+      { x: 856, y: 1205, w: 66, h: 145, collision: true },
+      { x: 856, y: 1255, w: 330, h: 95, collision: true },
+      { x: 1012, y: 1142, w: 173, h: 208, collision: true },
       // Laut Selatan & Samudera Biru Tua Timur di luar Pulau Kecil (memuat Palung Dimensi di x=2145, y=672)
       { x: 1545, y: 875, w: 855, h: 475, collision: true },
       { x: 1922, y: 468, w: 478, h: 407, collision: true },
@@ -2718,17 +3239,245 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a3b_lamp_s2', sprite: 'city_lamp', x: 560, y: 772, w: 20, h: 82 },
       { id: 'a3b_lamp_s3', sprite: 'city_lamp', x: 810, y: 772, w: 20, h: 82 },
       { id: 'a3b_lamp_s4', sprite: 'city_lamp', x: 1020, y: 772, w: 20, h: 82 },
+      { id: 'a3b_lamp_dock_w', sprite: 'city_lamp', x: 904, y: 1025, w: 20, h: 82 },
+      { id: 'a3b_lamp_dock_e', sprite: 'city_lamp', x: 1012, y: 1025, w: 20, h: 82 },
       { id: 'a3b_bench_n1', sprite: 'city_bench_front', x: 425, y: 590, w: 62, h: 32 },
       { id: 'a3b_bench_n2', sprite: 'city_bench_front', x: 685, y: 590, w: 62, h: 32 },
       { id: 'a3b_bench_n3', sprite: 'city_bench_front', x: 915, y: 590, w: 62, h: 32 },
       { id: 'a3b_bench_s2', sprite: 'city_bench_front', x: 685, y: 722, w: 62, h: 32 },
-      { id: 'a3b_bench_s3', sprite: 'city_bench_front', x: 915, y: 722, w: 62, h: 32 },
+      { id: 'a3b_bench_s3', sprite: 'city_bench_front', x: 838, y: 722, w: 62, h: 32 },
       // === DEKORASI PANTAI, ALANG-ALANG & PULAU TIMUR (tileset-5) ===
       { id: 'a3b_reeds_nw', sprite: 'beach_reeds_patch', x: 940, y: 88, w: 140, h: 112, sortYOffset: -40 },
-      { id: 'a3b_reeds_sw', sprite: 'beach_reeds_patch', x: 740, y: 1165, w: 140, h: 112, sortYOffset: -40 },
-      { id: 'a3b_shells_s', sprite: 'beach_crab_shells', x: 935, y: 980, w: 88, h: 76, sortYOffset: -40 },
+      { id: 'a3b_reeds_sw', sprite: 'beach_reeds_patch', x: 685, y: 1155, w: 140, h: 112, sortYOffset: -40 },
+      { id: 'a3b_shells_s', sprite: 'beach_crab_shells', x: 825, y: 1015, w: 88, h: 76, sortYOffset: -40 },
       { id: 'a3b_reeds_island', sprite: 'beach_reeds_patch', x: 1605, y: 478, w: 120, h: 96, sortYOffset: -40 },
       { id: 'a3b_shells_island', sprite: 'beach_crab_shells', x: 1740, y: 785, w: 84, h: 72, sortYOffset: -40 },
+      // === KAPAL PENYEBERANGAN MENUJU PULAU AREA 3C ===
+      {
+        id: 'a3b_ferry_ship',
+        sprite: 'ferry_ship_east',
+        x: 1026,
+        y: 1138,
+        w: 236,
+        h: 124,
+        hasNightWindows: true,
+        collisionInset: { left: 10, top: 18, right: 10, bottom: 10 },
+      },
+    ],
+  },
+
+  area_3c: {
+    baseStyle: 'coast',
+    roads: [
+      { x: 325, y: 1304, w: 660, h: 92, style: 'dirt' },
+      { x: 1420, y: 1304, w: 540, h: 92, style: 'dirt' },
+      { x: 1154, y: 490, w: 92, h: 650, style: 'dirt' },
+      { x: 1154, y: 1560, w: 92, h: 650, style: 'dirt' },
+      { x: 510, y: 780, w: 1380, h: 78, style: 'dirt' },
+      { x: 510, y: 1700, w: 1380, h: 78, style: 'dirt' },
+    ],
+    waterRects: [
+      // Samudera Mengelilingi Pulau Area 3C (2400 x 2700)
+      { x: 0, y: 0, w: 2400, h: 255, collision: true },
+      { x: 0, y: 2445, w: 2400, h: 255, collision: true },
+      // Samudera Barat (terbuka di dermaga x = 186..270, y = 1280..1405)
+      { x: 0, y: 255, w: 270, h: 1025, collision: true },
+      { x: 0, y: 1280, w: 186, h: 125, collision: true },
+      { x: 0, y: 1405, w: 270, h: 1040, collision: true },
+      // Samudera Timur
+      { x: 2130, y: 255, w: 270, h: 2190, collision: true },
+      // Sudut pantai membulat pulau
+      { x: 270, y: 255, w: 100, h: 100, collision: true },
+      { x: 2030, y: 255, w: 100, h: 100, collision: true },
+      { x: 270, y: 2345, w: 100, h: 100, collision: true },
+      { x: 2030, y: 2345, w: 100, h: 100, collision: true },
+    ],
+    props: [
+      // === 1 GEDUNG TINGGI PENCAKAR LANGIT DI PUSAT PULAU AREA 3C ===
+      {
+        id: 'a3c_central_skyscraper',
+        sprite: 'metro_skyscraper_beige',
+        x: 1095,
+        y: 890,
+        w: 210,
+        h: 520,
+        hasNightWindows: true,
+        collisionInset: { left: 16, top: 280, right: 16, bottom: 10 },
+      },
+      // === LAMPU & BANGKU ALUN-ALUN PUSAT PULAU ===
+      { id: 'a3c_plaza_lamp_nw', sprite: 'metro_lamp_double', x: 1002, y: 1152, w: 60, h: 48 },
+      { id: 'a3c_plaza_lamp_ne', sprite: 'metro_lamp_double', x: 1338, y: 1152, w: 60, h: 48 },
+      { id: 'a3c_plaza_lamp_sw', sprite: 'metro_lamp_double', x: 1002, y: 1485, w: 60, h: 48 },
+      { id: 'a3c_plaza_lamp_se', sprite: 'metro_lamp_double', x: 1338, y: 1485, w: 60, h: 48 },
+      { id: 'a3c_plaza_bench_w', sprite: 'metro_bench', x: 1008, y: 1228, w: 46, h: 33 },
+      { id: 'a3c_plaza_bench_e', sprite: 'metro_bench', x: 1346, y: 1228, w: 46, h: 33 },
+      // === KAPAL KEMBALI KE AREA 3B DI DERMAGA BARAT ===
+      {
+        id: 'a3c_ferry_ship',
+        sprite: 'ferry_ship_west',
+        x: 42,
+        y: 1150,
+        w: 220,
+        h: 122,
+        hasNightWindows: true,
+        collisionInset: { left: 8, top: 18, right: 8, bottom: 10 },
+      },
+      { id: 'a3c_dock_lamp_n', sprite: 'city_lamp', x: 325, y: 1224, w: 20, h: 82 },
+      { id: 'a3c_dock_lamp_s', sprite: 'city_lamp', x: 325, y: 1388, w: 20, h: 82 },
+      // === HUTAN TROPIS, BUKIT BATU & PESISIR PULAU (tileset-4 & tileset-5) ===
+      { id: 'a3c_cave_nw', sprite: 'f4_big_cave_hill', x: 380, y: 315, w: 220, h: 215, collisionInset: { left: 18, top: 76, right: 18, bottom: 14 } },
+      { id: 'a3c_cave_ne', sprite: 'f4_cave_arch_wide', x: 1795, y: 320, w: 215, h: 122, collisionInset: { left: 16, top: 34, right: 16, bottom: 10 } },
+      { id: 'a3c_cave_sw', sprite: 'f4_mossy_cave_mid', x: 390, y: 2180, w: 168, h: 182, collisionInset: { left: 16, top: 64, right: 16, bottom: 12 } },
+      { id: 'a3c_rock_pyr_se', sprite: 'f4_rock_pyramid', x: 1845, y: 2185, w: 132, h: 148, collisionInset: { left: 16, top: 58, right: 16, bottom: 12 } },
+      // Pohon tepi utara
+      { id: 'a3c_wall_n1', sprite: 'f4_forest_wall', x: 640, y: 295, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a3c_tree_n2', sprite: 'f4_pine_hero', x: 960, y: 295, w: 108, h: 156, collisionInset: { left: 24, top: 94, right: 24, bottom: 10 } },
+      { id: 'a3c_tree_n3', sprite: 'f4_blossom_tree', x: 1335, y: 305, w: 126, h: 128, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a3c_wall_n4', sprite: 'f4_forest_wall', x: 1495, y: 295, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      // Pohon & batu tepi barat
+      { id: 'a3c_tree_w1', sprite: 'f4_oak_hero', x: 330, y: 615, w: 128, h: 138, collisionInset: { left: 28, top: 80, right: 28, bottom: 10 } },
+      { id: 'a3c_tree_w2', sprite: 'f4_pine_tall_dark', x: 335, y: 855, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a3c_tree_w3', sprite: 'f4_blossom_tree', x: 335, y: 1525, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a3c_tree_w4', sprite: 'f4_broad_oak_tree', x: 330, y: 1845, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      // Pohon & batu tepi timur
+      { id: 'a3c_tree_e1', sprite: 'f4_pine_tall_dark', x: 1945, y: 605, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      { id: 'a3c_tree_e2', sprite: 'f4_blossom_tree', x: 1935, y: 860, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a3c_tree_e3', sprite: 'f4_oak_hero', x: 1935, y: 1060, w: 128, h: 138, collisionInset: { left: 28, top: 80, right: 28, bottom: 10 } },
+      { id: 'a3c_tree_e4', sprite: 'f4_tall_green_tree', x: 1955, y: 1715, w: 94, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a3c_tree_e5', sprite: 'f4_dark_oak_tree', x: 1935, y: 1940, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      // Pohon & batu tepi selatan
+      { id: 'a3c_wall_s1', sprite: 'f4_forest_wall', x: 640, y: 2235, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      { id: 'a3c_tree_s2', sprite: 'f4_pine_hero', x: 960, y: 2210, w: 108, h: 156, collisionInset: { left: 24, top: 94, right: 24, bottom: 10 } },
+      { id: 'a3c_tree_s3', sprite: 'f4_oak_lush', x: 1345, y: 2235, w: 112, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a3c_wall_s4', sprite: 'f4_forest_wall', x: 1515, y: 2235, w: 270, h: 122, collisionInset: { left: 18, top: 68, right: 18, bottom: 10 } },
+      // Gugus pohon & batu pembatas kuadran dalam (terpisah aman dari semua patroli & jalur jalan)
+      { id: 'a3c_mid_tree_nw', sprite: 'f4_pine_wide', x: 680, y: 920, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a3c_mid_rock_nw', sprite: 'f4_rock_cluster_low', x: 805, y: 970, w: 96, h: 84, collisionInset: { left: 10, top: 32, right: 10, bottom: 8 } },
+      { id: 'a3c_mid_tree_ne', sprite: 'f4_blossom_tree', x: 1620, y: 925, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a3c_mid_rock_ne', sprite: 'f4_mossy_stone', x: 1510, y: 985, w: 62, h: 68, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      { id: 'a3c_mid_tree_sw', sprite: 'f4_oak_lush', x: 675, y: 1500, w: 112, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a3c_mid_rock_sw', sprite: 'f4_boulder', x: 825, y: 1545, w: 64, h: 66, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      { id: 'a3c_mid_tree_se', sprite: 'f4_pine_tall_dark', x: 1625, y: 1490, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
+      // Dekorasi pantai & kolam pasang surut (tanpa kolisi)
+      { id: 'a3c_shells_nw', sprite: 'beach_crab_shells', x: 310, y: 460, w: 88, h: 74, sortYOffset: -40 },
+      { id: 'a3c_reeds_sw', sprite: 'beach_reeds_patch', x: 315, y: 2050, w: 130, h: 104, sortYOffset: -40 },
+      { id: 'a3c_shells_se', sprite: 'beach_crab_shells', x: 1965, y: 2110, w: 88, h: 74, sortYOffset: -40 },
+      { id: 'a3c_reeds_ne', sprite: 'beach_reeds_patch', x: 1955, y: 465, w: 130, h: 104, sortYOffset: -40 },
+      { id: 'a3c_tidepool_e', sprite: 'beach_tidepool', x: 1968, y: 1440, w: 115, h: 86, sortYOffset: -40 },
+    ],
+  },
+
+  area_3d: {
+    baseStyle: 'coast',
+    roads: [
+      { x: 1420, y: 626, w: 940, h: 92, style: 'dirt' },
+      { x: 1420, y: 626, w: 100, h: 495, style: 'dirt' },
+    ],
+    waterRects: [
+      // 3/4 Lautan Lepas: Samudera Barat penuh (x: 0..1180, y: 0..2700)
+      { x: 0, y: 0, w: 1180, h: 2700, collision: true },
+      // 3/4 Lautan Lepas: Samudera Selatan penuh (x: 1180..2400, y: 1340..2700)
+      { x: 1180, y: 1340, w: 1220, h: 1360, collision: true },
+      // Teluk Selatan di sisi timur tanjung (membentuk ujung semenanjung tempat terowongan)
+      { x: 1740, y: 1160, w: 660, h: 180, collision: true },
+    ],
+    props: [
+      // === GERBANG TEROWONGAN BAWAH LAUT DI UJUNG DARATAN TANJUNG ===
+      {
+        id: 'a3d_underwater_tunnel',
+        sprite: 'underwater_tunnel_gate',
+        x: 1365,
+        y: 1030,
+        w: 210,
+        h: 165,
+        sortYOffset: -18,
+        collisionInset: { left: 14, top: 18, right: 14, bottom: 56 },
+      },
+      // === TEBING BUKIT TERUSAN AREA 3A (KUADRAN KANAN ATAS 1/4 DARATAN) ===
+      { id: 'a3d_cliff_e_top', sprite: 'beach_cliff_west', x: 2262, y: 36, w: 138, h: 486, sortYOffset: -220, collisionInset: { left: 20, top: 0, right: 0, bottom: 16 } },
+      { id: 'a3d_cliff_e_bot', sprite: 'beach_cliff_west', x: 2262, y: 786, w: 138, h: 310, sortYOffset: -220, collisionInset: { left: 20, top: 0, right: 0, bottom: 16 } },
+      { id: 'a3d_hill_nw', sprite: 'f4_big_cave_hill', x: 1235, y: 70, w: 255, h: 245, collisionInset: { left: 24, top: 82, right: 24, bottom: 14 } },
+      { id: 'a3d_hill_mid_n', sprite: 'f4_cave_arch_wide', x: 1630, y: 78, w: 215, h: 124, collisionInset: { left: 16, top: 36, right: 16, bottom: 10 } },
+      { id: 'a3d_hill_ne', sprite: 'f4_big_cave_hill', x: 1965, y: 70, w: 255, h: 245, collisionInset: { left: 24, top: 82, right: 24, bottom: 14 } },
+      { id: 'a3d_mossy_hill_w', sprite: 'f4_mossy_cave_mid', x: 1225, y: 390, w: 156, h: 170, collisionInset: { left: 16, top: 52, right: 16, bottom: 12 } },
+      { id: 'a3d_stairs_n', sprite: 'f4_hill_stairs_top', x: 1585, y: 315, w: 112, h: 124, collisionInset: { left: 12, top: 38, right: 12, bottom: 10 } },
+      { id: 'a3d_rock_pyr_1', sprite: 'f4_rock_pyramid', x: 1805, y: 365, w: 134, h: 152, collisionInset: { left: 16, top: 54, right: 16, bottom: 12 } },
+      { id: 'a3d_stairs_s', sprite: 'f4_hill_stairs_bot', x: 1414, y: 810, w: 112, h: 114, sortYOffset: -80 },
+      { id: 'a3d_hill_se', sprite: 'f4_mossy_cave_mid', x: 1910, y: 825, w: 156, h: 170, collisionInset: { left: 16, top: 52, right: 16, bottom: 12 } },
+      { id: 'a3d_rock_pyr_sw', sprite: 'f4_rock_pyramid', x: 1225, y: 840, w: 130, h: 148, collisionInset: { left: 16, top: 54, right: 16, bottom: 12 } },
+      // Pepohonan & batu pesisir bukit (tileset-4)
+      { id: 'a3d_tree_1', sprite: 'f4_pine_hero', x: 1515, y: 74, w: 100, h: 148, collisionInset: { left: 22, top: 88, right: 22, bottom: 10 } },
+      { id: 'a3d_tree_2', sprite: 'f4_oak_hero', x: 1855, y: 95, w: 118, h: 132, collisionInset: { left: 26, top: 76, right: 26, bottom: 10 } },
+      { id: 'a3d_tree_3', sprite: 'f4_blossom_tree', x: 1435, y: 405, w: 118, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a3d_tree_4', sprite: 'f4_tall_green_tree', x: 1705, y: 405, w: 92, h: 150, collisionInset: { left: 20, top: 90, right: 20, bottom: 10 } },
+      { id: 'a3d_tree_5', sprite: 'f4_pine_tall_dark', x: 2050, y: 390, w: 108, h: 138, collisionInset: { left: 24, top: 80, right: 24, bottom: 10 } },
+      { id: 'a3d_tree_6', sprite: 'f4_oak_lush', x: 1670, y: 830, w: 112, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a3d_tree_7', sprite: 'f4_pine_wide', x: 2110, y: 835, w: 90, h: 132, collisionInset: { left: 20, top: 76, right: 20, bottom: 10 } },
+      { id: 'a3d_rock_1', sprite: 'f4_rock_cluster_low', x: 1225, y: 615, w: 94, h: 82, collisionInset: { left: 10, top: 32, right: 10, bottom: 8 } },
+      { id: 'a3d_rock_2', sprite: 'f4_boulder', x: 1248, y: 1125, w: 66, h: 68, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      { id: 'a3d_rock_3', sprite: 'f4_mossy_stone', x: 1795, y: 1020, w: 62, h: 66, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      // Dekorasi pesisir & batu karang samudera lepas (di zona air tidak bertabrakan)
+      { id: 'a3d_reeds_w', sprite: 'beach_reeds_patch', x: 1210, y: 740, w: 112, h: 92, sortYOffset: -40 },
+      { id: 'a3d_shells_tip', sprite: 'beach_crab_shells', x: 1630, y: 1235, w: 82, h: 70, sortYOffset: -40 },
+      { id: 'a3d_tidepool_e', sprite: 'beach_tidepool', x: 2070, y: 1030, w: 112, h: 82, sortYOffset: -40 },
+      { id: 'a3d_sea_rock_1', sprite: 'f4_rock_spire_1', x: 520, y: 460, w: 72, h: 126 },
+      { id: 'a3d_sea_rock_2', sprite: 'f4_rock_cluster_low', x: 640, y: 1580, w: 106, h: 90 },
+      { id: 'a3d_sea_rock_3', sprite: 'f4_rock_spire_2', x: 1620, y: 2040, w: 96, h: 122 },
+      { id: 'a3d_sea_rock_4', sprite: 'f4_rock_cluster_low', x: 340, y: 2210, w: 98, h: 84 },
+    ],
+  },
+
+  area_underwater: {
+    baseStyle: 'sanctuary',
+    roads: [],
+    waterRects: [],
+    props: [
+      // === PINTU KACA TEROWONGAN KEMBALI KE AREA 3D (SISI BARAT) ===
+      {
+        id: 'uw_tunnel_exit',
+        sprite: 'underwater_tunnel_exit',
+        x: 24,
+        y: 586,
+        w: 176,
+        h: 178,
+        sortYOffset: -20,
+        collisionInset: { left: 0, top: 22, right: 104, bottom: 22 },
+      },
+      // === RERUNTUHAN PILAR KUNO ALUN-ALUN DASAR LAUT (TENGAH) ===
+      { id: 'uw_pillar_nw', sprite: 'underwater_ancient_pillar', x: 930, y: 390, w: 104, h: 158, collisionInset: { left: 16, top: 96, right: 16, bottom: 10 } },
+      { id: 'uw_pillar_ne', sprite: 'underwater_ancient_pillar', x: 1366, y: 390, w: 104, h: 158, collisionInset: { left: 16, top: 96, right: 16, bottom: 10 } },
+      { id: 'uw_pillar_sw', sprite: 'underwater_ancient_pillar', x: 930, y: 785, w: 104, h: 158, collisionInset: { left: 16, top: 96, right: 16, bottom: 10 } },
+      { id: 'uw_pillar_se', sprite: 'underwater_ancient_pillar', x: 1366, y: 785, w: 104, h: 158, collisionInset: { left: 16, top: 96, right: 16, bottom: 10 } },
+      { id: 'uw_pillar_east_1', sprite: 'underwater_ancient_pillar', x: 1945, y: 420, w: 104, h: 158, collisionInset: { left: 16, top: 96, right: 16, bottom: 10 } },
+      { id: 'uw_pillar_east_2', sprite: 'underwater_ancient_pillar', x: 1945, y: 765, w: 104, h: 158, collisionInset: { left: 16, top: 96, right: 16, bottom: 10 } },
+      // === KRISTAL BIOLUMINESEN CAHAYA BAWAH LAUT ===
+      { id: 'uw_crystal_1', sprite: 'underwater_biolum_crystal', x: 540, y: 470, w: 86, h: 98, collisionInset: { left: 12, top: 44, right: 12, bottom: 8 } },
+      { id: 'uw_crystal_2', sprite: 'underwater_biolum_crystal', x: 540, y: 800, w: 86, h: 98, collisionInset: { left: 12, top: 44, right: 12, bottom: 8 } },
+      { id: 'uw_crystal_3', sprite: 'underwater_biolum_crystal', x: 1157, y: 240, w: 86, h: 98, collisionInset: { left: 12, top: 44, right: 12, bottom: 8 } },
+      { id: 'uw_crystal_4', sprite: 'underwater_biolum_crystal', x: 1157, y: 980, w: 86, h: 98, collisionInset: { left: 12, top: 44, right: 12, bottom: 8 } },
+      { id: 'uw_crystal_5', sprite: 'underwater_biolum_crystal', x: 2180, y: 626, w: 94, h: 106, collisionInset: { left: 14, top: 48, right: 14, bottom: 8 } },
+      // === TERUMBU KARANG WARNA-WARNI ===
+      { id: 'uw_coral_1', sprite: 'underwater_coral_reef', x: 260, y: 185, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_2', sprite: 'underwater_coral_reef', x: 280, y: 1020, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_3', sprite: 'underwater_coral_reef', x: 740, y: 195, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_4', sprite: 'underwater_coral_reef', x: 740, y: 1030, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_5', sprite: 'underwater_coral_reef', x: 1560, y: 205, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_6', sprite: 'underwater_coral_reef', x: 1560, y: 1020, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_7', sprite: 'underwater_coral_reef', x: 2110, y: 210, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      { id: 'uw_coral_8', sprite: 'underwater_coral_reef', x: 2110, y: 1015, w: 132, h: 108, collisionInset: { left: 14, top: 46, right: 14, bottom: 8 } },
+      // === RUMPUT LAUT (KELP) & BATU DASAR SAMUDERA ===
+      { id: 'uw_kelp_1', sprite: 'underwater_kelp_cluster', x: 135, y: 315, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_2', sprite: 'underwater_kelp_cluster', x: 135, y: 890, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_3', sprite: 'underwater_kelp_cluster', x: 640, y: 345, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_4', sprite: 'underwater_kelp_cluster', x: 640, y: 865, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_5', sprite: 'underwater_kelp_cluster', x: 1735, y: 335, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_6', sprite: 'underwater_kelp_cluster', x: 1735, y: 870, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_7', sprite: 'underwater_kelp_cluster', x: 2255, y: 405, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_kelp_8', sprite: 'underwater_kelp_cluster', x: 2255, y: 825, w: 88, h: 138, collisionInset: { left: 14, top: 82, right: 14, bottom: 8 } },
+      { id: 'uw_rock_1', sprite: 'f4_rock_cluster_low', x: 425, y: 240, w: 94, h: 82, collisionInset: { left: 10, top: 32, right: 10, bottom: 8 } },
+      { id: 'uw_rock_2', sprite: 'f4_boulder', x: 435, y: 1035, w: 64, h: 66, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      { id: 'uw_rock_3', sprite: 'f4_rock_cluster_low', x: 1810, y: 180, w: 94, h: 82, collisionInset: { left: 10, top: 32, right: 10, bottom: 8 } },
+      { id: 'uw_rock_4', sprite: 'f4_boulder', x: 1825, y: 1060, w: 64, h: 66, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
     ],
   },
 
@@ -2876,10 +3625,6 @@ export function getAreaSceneProps(areaId: AreaId): ScenePropPlacement[] {
   return AREA_SCENE_LAYOUTS[areaId]?.props || [];
 }
 
-export function getAreaWaterRects(areaId: AreaId): AreaWaterRect[] {
-  return AREA_SCENE_LAYOUTS[areaId]?.waterRects || [];
-}
-
 export function getTilesetStaticCollisionRects(areaId: AreaId): TilesetCollisionBox[] {
   const cached = tilesetStaticCollisionCache.get(areaId);
   if (cached) return cached;
@@ -2905,6 +3650,7 @@ export function getTilesetStaticCollisionRects(areaId: AreaId): TilesetCollision
       top: water.y,
       right: water.x + water.w,
       bottom: water.y + water.h,
+      isWater: true,
     });
   }
 
@@ -2975,6 +3721,212 @@ function drawRealisticTurnaroundRoundabout(
   ctx.beginPath();
   ctx.arc(cx, cy, islandR, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+function renderArea3DTerrain(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const sandTile = getTilesetSprite('beach_sand_tile');
+  const grassTile = getTilesetSprite('beach_grass_tile');
+
+  // 1. Samudera Lepas Luas (3/4 Area: seluruh sisi barat dan seluruh separuh selatan)
+  const oceanGrad = ctx.createLinearGradient(0, 0, w * 0.65, h);
+  oceanGrad.addColorStop(0, '#073A75');
+  oceanGrad.addColorStop(0.5, '#03579E');
+  oceanGrad.addColorStop(1, '#042A5B');
+  ctx.fillStyle = oceanGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Garis arus ombak laut lepas memanjang dari utara ke selatan
+  ctx.save();
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.2)';
+  ctx.lineWidth = 3;
+  for (let row = 110; row < h; row += 165) {
+    ctx.beginPath();
+    ctx.moveTo(40, row);
+    ctx.bezierCurveTo(560, row - 22, 1340, row + 24, w - 40, row - 8);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. Kontur 1/4 Daratan Tanjung Bukit di Kuadran Kanan Atas (x: 1180..2400, y: 0..1340)
+  const traceHeadland = (pad = 0) => {
+    ctx.beginPath();
+    ctx.moveTo(1182 - pad, 0);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(w, 1158 + pad);
+    ctx.bezierCurveTo(2120, 1162 + pad, 1890, 1142 + pad, 1742 + pad * 0.7, 1165 + pad);
+    ctx.bezierCurveTo(1735 + pad * 0.6, 1265 + pad, 1665 + pad * 0.5, 1342 + pad, 1525, 1345 + pad);
+    ctx.bezierCurveTo(1355, 1348 + pad, 1215 - pad * 0.5, 1315 + pad, 1188 - pad, 1185);
+    ctx.bezierCurveTo(1176 - pad, 910, 1186 - pad, 440, 1182 - pad, 0);
+    ctx.closePath();
+  };
+
+  // Perairan dangkal & buih ombak di sekeliling garis pantai tanjung
+  ctx.save();
+  traceHeadland(62);
+  ctx.fillStyle = 'rgba(34, 211, 238, 0.36)';
+  ctx.fill();
+  traceHeadland(24);
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.68)';
+  ctx.fill();
+
+  // Hamparan pasir pantai pesisir tanjung
+  traceHeadland(0);
+  ctx.fillStyle = '#EDD59D';
+  ctx.fill();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  if (sandTile) {
+    for (let sy = 0; sy < 1360; sy += sandTile.height) {
+      for (let sx = 1170; sx < w; sx += sandTile.width) {
+        ctx.drawImage(sandTile, sx, sy, sandTile.width, sandTile.height);
+      }
+    }
+  }
+
+  // Dataran tinggi bukit hijau terusan Area 3A di bagian dalam tanjung
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(1245, 0);
+  ctx.lineTo(w, 0);
+  ctx.lineTo(w, 1085);
+  ctx.bezierCurveTo(2050, 1088, 1820, 1068, 1690, 1098);
+  ctx.bezierCurveTo(1650, 1180, 1595, 1235, 1470, 1238);
+  ctx.bezierCurveTo(1320, 1240, 1248, 1170, 1245, 1040);
+  ctx.closePath();
+  ctx.fillStyle = '#5CA648';
+  ctx.fill();
+  ctx.clip();
+  if (grassTile) {
+    for (let gy = 0; gy < 1260; gy += grassTile.height) {
+      for (let gx = 1240; gx < w; gx += grassTile.width) {
+        ctx.drawImage(grassTile, gx, gy, grassTile.width, grassTile.height);
+      }
+    }
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Garis tepi bibir tebing-pasir tanjung
+  ctx.save();
+  traceHeadland(0);
+  ctx.strokeStyle = '#C8A96B';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. Jalur Jalan Bukit & Tanjung Menuju Terowongan Bawah Laut
+  renderCleanDirtRoads(ctx, [
+    { x: 1420, y: 626, w: 940, h: 92, style: 'dirt' },
+    { x: 1420, y: 626, w: 100, h: 495, style: 'dirt' },
+  ]);
+
+  // Pelataran batu plaza depan Terowongan Bawah Laut di ujung selatan tanjung
+  ctx.save();
+  ctx.fillStyle = '#94A3B8';
+  ctx.beginPath();
+  drawRoundRect(ctx, 1340, 1110, 325, 165, 22);
+  ctx.fill();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.beginPath();
+  drawRoundRect(ctx, 1354, 1124, 297, 137, 16);
+  ctx.fill();
+  ctx.restore();
+}
+
+function renderUnderwaterWorldTerrain(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  // 1. Dasar Samudera Dalam (Gradasi biru abyssal -> pirus laut dalam)
+  const seaFloorGrad = ctx.createLinearGradient(0, 0, 0, h);
+  seaFloorGrad.addColorStop(0, '#0C3D6E');
+  seaFloorGrad.addColorStop(0.38, '#08294F');
+  seaFloorGrad.addColorStop(1, '#051A36');
+  ctx.fillStyle = seaFloorGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Hamparan Gumuk Pasir Dasar Laut & Palung Bawah Air
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 83, 125, 0.42)';
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    const yBase = 160 + i * 210;
+    ctx.moveTo(0, yBase);
+    ctx.bezierCurveTo(600, yBase - 42, 1650, yBase + 46, w, yBase - 18);
+    ctx.lineTo(w, yBase + 90);
+    ctx.bezierCurveTo(1650, yBase + 132, 600, yBase + 44, 0, yBase + 86);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 3. Jalur Pasir Pucat Dasar Laut & Plaza Reruntuhan Kuno di Tengah
+  const drawSeaPath = (x: number, y: number, pw: number, ph: number, r = 34) => {
+    ctx.save();
+    ctx.fillStyle = '#18496E';
+    ctx.beginPath();
+    drawRoundRect(ctx, x, y, pw, ph, r);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#225E86';
+    ctx.beginPath();
+    drawRoundRect(ctx, x + 10, y + 10, Math.max(12, pw - 20), Math.max(12, ph - 20), Math.max(8, r - 6));
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawSeaPath(95, 616, 2120, 118, 42);
+  drawSeaPath(1135, 195, 130, 960, 38);
+  drawSeaPath(360, 295, 1680, 94, 34);
+  drawSeaPath(360, 960, 1680, 94, 34);
+
+  // Plaza Reruntuhan Bawah Laut (Pusat x: 960..1440, y: 455..895)
+  ctx.save();
+  ctx.fillStyle = '#133C5C';
+  ctx.beginPath();
+  drawRoundRect(ctx, 975, 455, 450, 440, 44);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.35)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Lingkaran ukiran batu kuno di dasar laut
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(1200, 675, 152, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.44)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.arc(1200, 675, 108, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Pola riak kaustik statis lembut di lantai samudera
+  ctx.save();
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.12)';
+  ctx.lineWidth = 2;
+  let seed = 88421;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 42; i++) {
+    const cx = 80 + rand() * (w - 160);
+    const cy = 80 + rand() * (h - 160);
+    const rx = 28 + rand() * 44;
+    const ry = 12 + rand() * 20;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -3521,7 +4473,7 @@ function renderArea1BAsphaltRoads(ctx: CanvasRenderingContext2D): void {
   }
 }
 
-function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number, hasEastPortalRoad = true): void {
   const splitY = 1350;
   const tallGrass = getTilesetSprite('f4_tall_grass');
   const flowerMeadow = getTilesetSprite('f4_flower_meadow');
@@ -3640,9 +4592,33 @@ function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number
     }
   }
 
+  // Marka garis tepi & garis tengah putus-putus putih pada jalan vertikal utara-selatan
+  ctx.save();
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([]);
+  for (const seg of vSegments) {
+    ctx.beginPath();
+    ctx.moveTo(seg.x + 48, seg.y1 + 12);
+    ctx.lineTo(seg.x + 48, seg.y2 - 12);
+    ctx.moveTo(seg.x + 154, seg.y1 + 12);
+    ctx.lineTo(seg.x + 154, seg.y2 - 12);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([18, 14]);
+  for (const seg of vSegments) {
+    ctx.beginPath();
+    ctx.moveTo(seg.x + 101, seg.y1 + 12);
+    ctx.lineTo(seg.x + 101, seg.y2 - 12);
+    ctx.stroke();
+  }
+  ctx.restore();
+
   const hRows = [
     { xStart: 420, hy: 140, width: 1560 },
-    { xStart: 36, hy: 570, width: 1944 }, // Tersambung langsung ke Portal Barat (Area 1B)
+    { xStart: 36, hy: 570, width: hasEastPortalRoad ? 2328 : 1944 }, // Tersambung ke Portal Barat (& Portal Timur jika aktif)
     { xStart: 420, hy: 1040, width: 1560 },
   ];
   for (const hr of hRows) {
@@ -3668,8 +4644,9 @@ function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number
     ctx.lineWidth = 4;
     ctx.setLineDash([28, 22]);
     ctx.beginPath();
+    const endPad = hr.hy === 570 && hasEastPortalRoad ? 18 : 52;
     ctx.moveTo(hr.xStart + (hr.hy === 570 ? 18 : 52), hr.hy + 103);
-    ctx.lineTo(hr.xStart + hr.width - 52, hr.hy + 103);
+    ctx.lineTo(hr.xStart + hr.width - endPad, hr.hy + 103);
     ctx.stroke();
     ctx.restore();
   }
@@ -3703,11 +4680,15 @@ function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number
   };
 
   // Persimpangan penuh 4-arah
-  for (const inter of [
+  const fourWayCrosses = [
     { vx: 420, hy: 570 },
     { vx: 1099, hy: 570 },
     { vx: 1099, hy: 1040 },
-  ]) {
+  ];
+  if (hasEastPortalRoad) {
+    fourWayCrosses.push({ vx: 1778, hy: 570 });
+  }
+  for (const inter of fourWayCrosses) {
     drawClippedCross(inter.vx, inter.hy, inter.vx - 47, inter.hy - 51, 295, 284);
   }
 
@@ -3727,8 +4708,8 @@ function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number
     ctx.restore();
   }
 
-  // Pertigaan T Kanan Tengah (1778, 570)
-  {
+  // Pertigaan T Kanan Tengah (1778, 570) hanya bila tidak menerus ke Portal Timur
+  if (!hasEastPortalRoad) {
     const vx = 1778;
     const hy = 570;
     ctx.fillStyle = '#4C4C4C';
@@ -3824,13 +4805,17 @@ function renderArea1CTerrain(ctx: CanvasRenderingContext2D, w: number, h: number
     }
   }
   if (zebraStripes) {
-    for (const hz of [
+    const hZebras = [
       { x: 255, y: 665 },
       { x: 850, y: 665 },
       { x: 1525, y: 665 },
       { x: 850, y: 1135 },
       { x: 1525, y: 1135 },
-    ]) {
+    ];
+    if (hasEastPortalRoad) {
+      hZebras.push({ x: 2145, y: 665 });
+    }
+    for (const hz of hZebras) {
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       ctx.translate(hz.x, hz.y);
@@ -3864,11 +4849,11 @@ function renderArea3CoastalTerrainAndRoads(ctx: CanvasRenderingContext2D): void 
   const pierStairs = getTilesetSprite('harbor_pier_stairs');
   const pierT = getTilesetSprite('harbor_pier_t');
 
-  // 1. Hamparan Pantai Berpasir Tropis (Barat Daya: x = 0..1095, y = 550..1040)
+  // 1. Hamparan Pantai Berpasir Tropis (Barat Daya: x = 0..1095, y = 520..1040)
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(0, 565);
-  ctx.bezierCurveTo(280, 540, 520, 575, 680, 558);
+  ctx.moveTo(0, 520);
+  ctx.bezierCurveTo(260, 515, 520, 560, 680, 558);
   ctx.lineTo(1095, 558);
   ctx.lineTo(1095, 1035);
   ctx.lineTo(0, 1035);
@@ -3878,12 +4863,30 @@ function renderArea3CoastalTerrainAndRoads(ctx: CanvasRenderingContext2D): void 
   if (sandTile) {
     ctx.clip();
     ctx.imageSmoothingEnabled = false;
-    for (let sy = 540; sy < 1040; sy += sandTile.height) {
+    for (let sy = 512; sy < 1040; sy += sandTile.height) {
       for (let sx = 0; sx < 1100; sx += sandTile.width) {
         ctx.drawImage(sandTile, sx, sy, sandTile.width, sandTile.height);
       }
     }
   }
+  ctx.restore();
+
+  // 1b. Jalur Batu-Pasir Celah Tebing Barat (x: 0..680) menuju Area 3D
+  ctx.save();
+  ctx.fillStyle = '#B89B72';
+  ctx.beginPath();
+  drawRoundRect(ctx, -10, 616, 695, 112, 18);
+  ctx.fill();
+  ctx.fillStyle = '#D9BE8F';
+  ctx.fillRect(0, 628, 675, 88);
+  ctx.strokeStyle = 'rgba(120, 92, 56, 0.45)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 626);
+  ctx.lineTo(640, 626);
+  ctx.moveTo(0, 718);
+  ctx.lineTo(640, 718);
+  ctx.stroke();
   ctx.restore();
 
   // 2. Plaza Beton Pelabuhan Logistik (Timur Laut & Apron Selatan)
@@ -4168,7 +5171,11 @@ function getArea3BShorelineX(y: number): number {
     const t = Math.sin(((y - 835) / 290) * Math.PI);
     return 1146 + t * 96;
   }
-  return 1152 + Math.sin(y * 0.014) * 14;
+  if (y < 1200) {
+    const k = (y - 1125) / 75;
+    return 1152 - k * 294;
+  }
+  return 858 + Math.sin(y * 0.022) * 10;
 }
 
 function renderArea3BOceanAbyssTerrain(ctx: CanvasRenderingContext2D): void {
@@ -4431,6 +5438,275 @@ function renderArea3BOceanAbyssTerrain(ctx: CanvasRenderingContext2D): void {
       ctx.restore();
     }
   }
+
+  // 6. JALUR PAPAN KAYU & DERMAGA SELATAN MENUJU KAPAL AREA 3C (x = 922..1012, y = 746..1255)
+  ctx.save();
+  // Jalan setapak papan dari jalan aspal selatan menuju dermaga selatan
+  if (boardwalkClean) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.fillRect(928, 746, 78, 344);
+    for (let by = 746; by < 1085; by += 88) {
+      ctx.save();
+      ctx.translate(967, by + 44);
+      ctx.rotate(Math.PI / 2);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(boardwalkClean, -48, -36, 96, 72);
+      ctx.restore();
+    }
+  } else {
+    ctx.fillStyle = '#A07449';
+    ctx.fillRect(932, 746, 70, 340);
+  }
+
+  // Dinding penahan ombak beton di pangkal dermaga selatan
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillRect(904, 1072, 126, 22);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(904, 1072, 126, 22);
+
+  // Dek dermaga selatan di atas air teluk (x = 922..1012, y = 1090..1255)
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+  ctx.fillRect(926, 1094, 92, 168);
+  if (boardwalkClean) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(922, 1090, 90, 165);
+    ctx.clip();
+    for (let by = 1090; by < 1255; by += 84) {
+      ctx.save();
+      ctx.translate(967, by + 42);
+      ctx.rotate(Math.PI / 2);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(boardwalkClean, -46, -45, 92, 90);
+      ctx.restore();
+    }
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#9A7148';
+    ctx.fillRect(922, 1090, 90, 165);
+  }
+  ctx.strokeStyle = '#5C3D24';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(922, 1090, 90, 165);
+
+  // Tiang pancang kayu & tambatan kapal di tepi dermaga selatan
+  const pilings = [
+    { px: 922, py: 1125 },
+    { px: 922, py: 1190 },
+    { px: 922, py: 1248 },
+    { px: 1012, py: 1125 },
+    { px: 1012, py: 1190 },
+    { px: 1012, py: 1248 },
+  ];
+  for (const p of pilings) {
+    ctx.fillStyle = '#451A03';
+    ctx.beginPath();
+    ctx.arc(p.px, p.py, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function renderArea3CIslandTerrain(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const sandTile = getTilesetSprite('beach_sand_tile');
+  const grassTile = getTilesetSprite('beach_grass_tile');
+  const tallGrass = getTilesetSprite('f4_tall_grass');
+  const flowerMeadow = getTilesetSprite('f4_flower_meadow');
+  const boardwalkClean = getTilesetSprite('harbor_boardwalk_clean');
+
+  // 1. Samudera biru yang mengelilingi seluruh pulau (2400 x 2700)
+  const oceanGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 420, w * 0.5, h * 0.5, 1650);
+  oceanGrad.addColorStop(0, '#0EA5E9');
+  oceanGrad.addColorStop(0.65, '#0284C7');
+  oceanGrad.addColorStop(1, '#073B75');
+  ctx.fillStyle = oceanGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Garis arus ombak laut lembut di sekeliling samudera
+  ctx.save();
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.22)';
+  ctx.lineWidth = 3;
+  for (let row = 90; row < h; row += 160) {
+    ctx.beginPath();
+    ctx.moveTo(40, row);
+    ctx.bezierCurveTo(640, row - 18, 1760, row + 18, w - 40, row - 6);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. Kontur pulau tropis utama (x: 270..2130, y: 255..2445)
+  const traceIslandCoast = (inset = 0) => {
+    const ix = 270 + inset;
+    const iy = 255 + inset;
+    const iw = 1860 - inset * 2;
+    const ih = 2190 - inset * 2;
+    ctx.beginPath();
+    drawRoundRect(ctx, ix, iy, iw, ih, Math.max(40, 150 - inset));
+  };
+
+  // Perairan dangkal pirus & buih ombak pantai
+  ctx.save();
+  traceIslandCoast(-54);
+  ctx.fillStyle = 'rgba(34, 211, 238, 0.44)';
+  ctx.fill();
+  traceIslandCoast(-22);
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.76)';
+  ctx.fill();
+
+  // Hamparan pasir pantai (tileset-5)
+  traceIslandCoast(0);
+  ctx.fillStyle = '#EDD59D';
+  ctx.fill();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  if (sandTile) {
+    for (let sy = 250; sy < 2460; sy += sandTile.height) {
+      for (let sx = 260; sx < 2145; sx += sandTile.width) {
+        ctx.drawImage(sandTile, sx, sy, sandTile.width, sandTile.height);
+      }
+    }
+  }
+
+  // Hamparan padang rumput hijau tropis di bagian dalam pulau
+  ctx.save();
+  ctx.beginPath();
+  drawRoundRect(ctx, 375, 365, 1650, 1970, 125);
+  ctx.fillStyle = '#5CA648';
+  ctx.fill();
+  ctx.clip();
+  if (grassTile) {
+    for (let gy = 360; gy < 2345; gy += grassTile.height) {
+      for (let gx = 370; gx < 2035; gx += grassTile.width) {
+        ctx.drawImage(grassTile, gx, gy, grassTile.width, grassTile.height);
+      }
+    }
+  }
+  if (tallGrass || flowerMeadow) {
+    ctx.globalAlpha = 0.56;
+    let seed = 948271;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let py = 440; py < 2260; py += 220) {
+      for (let px = 450; px < 1940; px += 240) {
+        if (px > 920 && px < 1480 && py > 1060 && py < 1620) continue;
+        if (nextRand() < 0.34) continue;
+        const dx = Math.round(px + (nextRand() - 0.5) * 60);
+        const dy = Math.round(py + (nextRand() - 0.5) * 50);
+        if (flowerMeadow && nextRand() < 0.45) {
+          ctx.drawImage(flowerMeadow, dx, dy, 92, 104);
+        } else if (tallGrass) {
+          ctx.drawImage(tallGrass, dx, dy, 128, 108);
+        }
+      }
+    }
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Garis pantai berpasir basah di tepi pulau
+  ctx.save();
+  traceIslandCoast(0);
+  ctx.strokeStyle = '#C8A96B';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. Jaringan jalan tanah menghubungkan dermaga, alun-alun pusat & 4 kuadran pulau
+  const islandDirtRoads: AreaRoadSegment[] = [
+    { x: 325, y: 1304, w: 660, h: 92, style: 'dirt' },
+    { x: 1420, y: 1304, w: 540, h: 92, style: 'dirt' },
+    { x: 1154, y: 490, w: 92, h: 650, style: 'dirt' },
+    { x: 1154, y: 1560, w: 92, h: 650, style: 'dirt' },
+    { x: 510, y: 780, w: 1380, h: 78, style: 'dirt' },
+    { x: 510, y: 1700, w: 1380, h: 78, style: 'dirt' },
+  ];
+  renderCleanDirtRoads(ctx, islandDirtRoads);
+
+  // 4. Alun-Alun Batu Pusat Pulau untuk 1 Gedung Tinggi (x = 980..1420, y = 1140..1560)
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.beginPath();
+  drawRoundRect(ctx, 976, 1144, 448, 428, 28);
+  ctx.fill();
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.beginPath();
+  drawRoundRect(ctx, 980, 1140, 440, 420, 26);
+  ctx.fill();
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.beginPath();
+  drawRoundRect(ctx, 998, 1158, 404, 384, 20);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
+  ctx.lineWidth = 2;
+  for (let gx = 1040; gx < 1400; gx += 64) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 1164);
+    ctx.lineTo(gx, 1536);
+    ctx.stroke();
+  }
+  for (let gy = 1200; gy < 1540; gy += 64) {
+    ctx.beginPath();
+    ctx.moveTo(1004, gy);
+    ctx.lineTo(1396, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 5. Dermaga Kayu Barat Pulau Area 3C tempat Kapal bersandar (x = 186..330, y = 1280..1405)
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+  ctx.fillRect(190, 1286, 146, 128);
+  if (boardwalkClean) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(186, 1280, 144, 125);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(boardwalkClean, 184, 1280, 148, 125);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#9A7148';
+    ctx.fillRect(186, 1280, 144, 125);
+  }
+  ctx.strokeStyle = '#5C3D24';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(186, 1280, 144, 125);
+
+  // Dinding batu penahan pantai di pangkal dermaga barat
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillRect(320, 1266, 22, 152);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(320, 1266, 22, 152);
+
+  const westPilings = [
+    { px: 192, py: 1284 },
+    { px: 255, py: 1284 },
+    { px: 192, py: 1402 },
+    { px: 255, py: 1402 },
+  ];
+  for (const p of westPilings) {
+    ctx.fillStyle = '#451A03';
+    ctx.beginPath();
+    ctx.arc(p.px, p.py, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawRoundRect(
@@ -5214,9 +6490,11 @@ function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  // 1. Warna hijau rumput polos yang bersih & seragam tanpa sambungan ubin terpotong
-  ctx.fillStyle = '#5CA648';
-  ctx.fillRect(0, 0, w, h);
+  // 1. Warna dasar rumput polos (kecuali scene bawah laut murni)
+  if (areaId !== 'area_underwater') {
+    ctx.fillStyle = '#5CA648';
+    ctx.fillRect(0, 0, w, h);
+  }
 
   // 2. Render jaringan jalan & lanskap sesuai gaya area
   const layout = AREA_SCENE_LAYOUTS[areaId];
@@ -5227,13 +6505,21 @@ function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
   } else if (areaId === 'area_1b') {
     renderArea1BAsphaltRoads(ctx);
   } else if (areaId === 'area_1c') {
-    renderArea1CTerrain(ctx, w, h);
+    renderArea1CTerrain(ctx, w, h, true);
+  } else if (areaId === 'area_1d') {
+    renderArea1CTerrain(ctx, w, h, false);
   } else if (areaId === 'area_2a' || areaId === 'area_2b' || areaId === 'area_2c' || areaId === 'area_2d') {
     renderArea2ForestRiverTerrain(ctx, areaId);
-  } else if (areaId === 'area_3') {
+  } else if (areaId === 'area_3a') {
     renderArea3CoastalTerrainAndRoads(ctx);
   } else if (areaId === 'area_3b') {
     renderArea3BOceanAbyssTerrain(ctx);
+  } else if (areaId === 'area_3c') {
+    renderArea3CIslandTerrain(ctx, w, h);
+  } else if (areaId === 'area_3d') {
+    renderArea3DTerrain(ctx, w, h);
+  } else if (areaId === 'area_underwater') {
+    renderUnderwaterWorldTerrain(ctx, w, h);
   } else if (areaId === 'area_4a' || areaId === 'area_4b') {
     renderArea4CorridorAsphaltRoad(ctx);
   } else if (areaId === 'area_4c') {
@@ -5246,7 +6532,7 @@ function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
 
   // Bingkai alam halus di sekeliling tepi dunia
   ctx.save();
-  ctx.strokeStyle = 'rgba(43, 33, 24, 0.45)';
+  ctx.strokeStyle = areaId === 'area_underwater' ? 'rgba(4, 18, 42, 0.72)' : 'rgba(43, 33, 24, 0.45)';
   ctx.lineWidth = 18;
   ctx.strokeRect(9, 9, w - 18, h - 18);
   ctx.restore();
@@ -6062,6 +7348,544 @@ function drawTeamRocketStadiumHQ(
   ctx.restore();
 }
 
+function drawFerryShip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  nightGlow: boolean,
+  facingRight: boolean
+): void {
+  ctx.save();
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+  ctx.translate(cx, cy);
+  if (!facingRight) {
+    ctx.scale(-1, 1);
+  }
+
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+
+  // 1. Bayangan lambung & buih ombak di permukaan air
+  ctx.fillStyle = 'rgba(7, 25, 62, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12, hw * 0.94, hh * 0.78, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-hw * 0.78, 8);
+  ctx.quadraticCurveTo(0, hh * 0.96, hw * 0.98, 2);
+  ctx.stroke();
+
+  // 2. Lambung utama kapal (biru tua maritim + aksen garis emas)
+  const traceHull = (inset = 0) => {
+    const lx = -hw + 12 + inset;
+    const rx = hw - 6 - inset;
+    const ty = -hh + 20 + inset;
+    const by = hh - 10 - inset;
+    const bowTipX = rx;
+    const shoulderX = rx - 58;
+    ctx.beginPath();
+    ctx.moveTo(lx + 18, ty);
+    ctx.lineTo(shoulderX, ty);
+    ctx.quadraticCurveTo(bowTipX, (ty + by) * 0.5 - 12, bowTipX, (ty + by) * 0.5);
+    ctx.quadraticCurveTo(bowTipX, (ty + by) * 0.5 + 12, shoulderX, by);
+    ctx.lineTo(lx + 18, by);
+    ctx.quadraticCurveTo(lx, by, lx, by - 16);
+    ctx.lineTo(lx, ty + 16);
+    ctx.quadraticCurveTo(lx, ty, lx + 18, ty);
+    ctx.closePath();
+  };
+
+  traceHull(0);
+  const hullGrad = ctx.createLinearGradient(0, -hh, 0, hh);
+  hullGrad.addColorStop(0, '#1E40AF');
+  hullGrad.addColorStop(0.55, '#1E3A8A');
+  hullGrad.addColorStop(1, '#0F172A');
+  ctx.fillStyle = hullGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // 3. Dek papan kayu jati bagian dalam
+  traceHull(9);
+  ctx.fillStyle = '#C28B53';
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(92, 53, 24, 0.28)';
+  ctx.lineWidth = 1.5;
+  for (let py = -hh + 18; py < hh - 10; py += 9) {
+    ctx.beginPath();
+    ctx.moveTo(-hw + 10, py);
+    ctx.lineTo(hw - 10, py);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Rel pengaman putih sekeliling dek
+  traceHull(9);
+  ctx.strokeStyle = '#F8FAFC';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // 4. Kabin penumpang & anjungan kapal bertingkat
+  const cabX = -hw * 0.52;
+  const cabY = -hh * 0.42;
+  const cabW = w * 0.48;
+  const cabH = h * 0.54;
+
+  // Bayangan kabin
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+  ctx.beginPath();
+  drawRoundRect(ctx, cabX + 4, cabY + 6, cabW, cabH, 14);
+  ctx.fill();
+
+  // Badan kabin putih bersih
+  ctx.fillStyle = '#F8FAFC';
+  ctx.beginPath();
+  drawRoundRect(ctx, cabX, cabY, cabW, cabH, 14);
+  ctx.fill();
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Atap anjungan biru laut
+  ctx.fillStyle = '#0284C7';
+  ctx.beginPath();
+  drawRoundRect(ctx, cabX + 10, cabY + 8, cabW - 20, cabH - 18, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#E0F2FE';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Jendela kaca anjungan kapten (menyala hangat saat malam)
+  ctx.fillStyle = nightGlow ? '#FDE047' : '#38BDF8';
+  ctx.beginPath();
+  drawRoundRect(ctx, cabX + cabW - 30, cabY + 14, 16, cabH - 30, 5);
+  ctx.fill();
+
+  // Jendela bundar (porthole) sisi lambung
+  for (let i = 0; i < 4; i++) {
+    const px = cabX + 14 + i * 24;
+    const py = cabY + cabH + 10;
+    ctx.fillStyle = nightGlow ? '#FEF08A' : '#7DD3FC';
+    ctx.beginPath();
+    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+
+  // 5. Cerobong asap kapal merah-hitam-emas & sekoci penyelamat oranye
+  for (const sy of [-12, 10]) {
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.ellipse(cabX + 24, sy, 11, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.ellipse(cabX + 24, sy, 6, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sekoci oranye di atap kanan-kiri kabin
+  for (const ly of [cabY - 6, cabY + cabH - 3]) {
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.ellipse(cabX + cabW * 0.56, ly, 16, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#7C2D12';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // 6. Tiang bendera haluan & lampu navigasi emas
+  const mastX = hw - 36;
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(mastX, 0);
+  ctx.lineTo(mastX, -32);
+  ctx.stroke();
+
+  ctx.fillStyle = '#EF4444';
+  ctx.beginPath();
+  ctx.moveTo(mastX, -32);
+  ctx.lineTo(mastX + 22, -25);
+  ctx.lineTo(mastX, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = nightGlow ? '#FEF08A' : '#FBBF24';
+  ctx.beginPath();
+  ctx.arc(hw - 16, 0, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (nightGlow) {
+    const lanternGlow = ctx.createRadialGradient(hw - 16, 0, 3, hw - 16, 0, 56);
+    lanternGlow.addColorStop(0, 'rgba(254, 240, 138, 0.52)');
+    lanternGlow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = lanternGlow;
+    ctx.beginPath();
+    ctx.arc(hw - 16, 0, 56, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawUnderwaterTunnelGate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  nightGlow: boolean
+): void {
+  ctx.save();
+  // Bayangan landasan terowongan di tebing tanjung
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 8, w * 0.48, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tembok batu penahan gerbang selam
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  drawRoundRect(ctx, x + 16, y + 32, w - 32, h - 42, 24);
+  ctx.fill();
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // Kubah kaca bertekanan di atas mulut terowongan
+  const domeGrad = ctx.createLinearGradient(x, y + 8, x, y + 76);
+  domeGrad.addColorStop(0, '#38BDF8');
+  domeGrad.addColorStop(1, '#0369A1');
+  ctx.fillStyle = domeGrad;
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + 48, w * 0.36, 36, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#BAE6FD';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Bingkai lengkung baja & paku keling
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  drawRoundRect(ctx, x + 28, y + 48, w - 56, h - 54, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Lubang terowongan air biru bercahaya + tangga turun ke dasar laut
+  const portalGrad = ctx.createLinearGradient(x, y + 58, x, y + h - 10);
+  portalGrad.addColorStop(0, '#0C4A6E');
+  portalGrad.addColorStop(0.55, '#0284C7');
+  portalGrad.addColorStop(1, '#22D3EE');
+  ctx.fillStyle = portalGrad;
+  ctx.beginPath();
+  drawRoundRect(ctx, x + 46, y + 62, w - 92, h - 68, 14);
+  ctx.fill();
+
+  // Anak tangga turun berwarna sian-putih
+  for (let step = 0; step < 5; step++) {
+    const sy = y + 78 + step * 15;
+    const sw = (w - 110) + step * 5;
+    ctx.fillStyle = step % 2 === 0 ? 'rgba(224, 242, 254, 0.72)' : 'rgba(125, 211, 252, 0.52)';
+    ctx.fillRect(x + w * 0.5 - sw * 0.5, sy, sw, 6);
+  }
+
+  // Lampu navigasi sian-amber di kanan kiri gerbang
+  for (const lx of [x + 32, x + w - 32]) {
+    ctx.fillStyle = nightGlow ? '#FEF08A' : '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(lx, y + 78, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const glow = ctx.createRadialGradient(lx, y + 78, 2, lx, y + 78, nightGlow ? 42 : 26);
+    glow.addColorStop(0, nightGlow ? 'rgba(253, 224, 71, 0.5)' : 'rgba(56, 189, 248, 0.45)');
+    glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(lx, y + 78, nightGlow ? 42 : 26, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawUnderwaterTunnelExit(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  ctx.save();
+  // Landasan batu dasar laut & pendaran hangat
+  ctx.fillStyle = 'rgba(2, 12, 28, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 8, w * 0.48, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Kubah kaca observasi bawah laut (menghadap ke timur)
+  const shellGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+  shellGrad.addColorStop(0, '#1E3A8A');
+  shellGrad.addColorStop(0.5, '#0284C7');
+  shellGrad.addColorStop(1, '#0F172A');
+  ctx.fillStyle = shellGrad;
+  ctx.beginPath();
+  drawRoundRect(ctx, x + 8, y + 18, w - 34, h - 28, 32);
+  ctx.fill();
+  ctx.strokeStyle = '#7DD3FC';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // Jendela kaca bundar di kubah
+  ctx.fillStyle = '#38BDF8';
+  ctx.beginPath();
+  ctx.arc(x + 56, y + 58, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#E0F2FE';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Lorong pintu keluar bercahaya emas hangat naik ke permukaan
+  const exitGlow = ctx.createRadialGradient(x + w - 48, y + h * 0.54, 6, x + w - 48, y + h * 0.54, 72);
+  exitGlow.addColorStop(0, 'rgba(253, 224, 71, 0.62)');
+  exitGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.25)');
+  exitGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = exitGlow;
+  ctx.beginPath();
+  ctx.arc(x + w - 48, y + h * 0.54, 72, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FDE68A';
+  ctx.beginPath();
+  drawRoundRect(ctx, x + w - 84, y + 54, 54, h - 72, 14);
+  ctx.fill();
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Anak tangga naik
+  for (let s = 0; s < 5; s++) {
+    ctx.fillStyle = 'rgba(180, 83, 9, 0.45)';
+    ctx.fillRect(x + w - 76, y + 66 + s * 17, 38, 6);
+  }
+  ctx.restore();
+}
+
+function drawUnderwaterCoralReef(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(2, 12, 28, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 8, w * 0.44, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Batu dasar karang
+  ctx.fillStyle = '#1E3A5F';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 20, w * 0.42, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Karang cabang merah muda
+  ctx.strokeStyle = '#FB7185';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.34, y + h - 22);
+  ctx.lineTo(x + w * 0.34, y + h * 0.32);
+  ctx.moveTo(x + w * 0.34, y + h * 0.52);
+  ctx.lineTo(x + w * 0.18, y + h * 0.36);
+  ctx.moveTo(x + w * 0.34, y + h * 0.46);
+  ctx.lineTo(x + w * 0.48, y + h * 0.28);
+  ctx.stroke();
+
+  // Karang kipas ungu-violet
+  ctx.strokeStyle = '#C084FC';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.66, y + h - 22);
+  ctx.lineTo(x + w * 0.66, y + h * 0.28);
+  ctx.moveTo(x + w * 0.66, y + h * 0.5);
+  ctx.lineTo(x + w * 0.82, y + h * 0.34);
+  ctx.moveTo(x + w * 0.66, y + h * 0.42);
+  ctx.lineTo(x + w * 0.54, y + h * 0.22);
+  ctx.stroke();
+
+  // Karang bulat pirus bercahaya
+  ctx.fillStyle = '#2DD4BF';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.52, y + h - 26, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#99F6E4';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.50, y + h - 30, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawUnderwaterKelpCluster(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(2, 12, 28, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 8, w * 0.36, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const stalks = [
+    { ox: 0.3, top: 0.18, color: '#0D9488' },
+    { ox: 0.5, top: 0.08, color: '#14B8A6' },
+    { ox: 0.7, top: 0.24, color: '#2DD4BF' },
+  ];
+  for (const s of stalks) {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const sx = x + w * s.ox;
+    ctx.moveTo(sx, y + h - 12);
+    ctx.bezierCurveTo(sx - 12, y + h * 0.68, sx + 14, y + h * 0.42, sx - 4, y + h * s.top);
+    ctx.stroke();
+
+    ctx.fillStyle = '#A7F3D0';
+    ctx.beginPath();
+    ctx.arc(sx - 4, y + h * s.top, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#1E3A5F';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 12, w * 0.3, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawUnderwaterAncientPillar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(2, 12, 28, 0.4)';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h - 8, w * 0.42, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Alas batu pilar
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  drawRoundRect(ctx, x + 14, y + h - 34, w - 28, 26, 6);
+  ctx.fill();
+
+  // Batang pilar kuno
+  ctx.fillStyle = '#64748B';
+  ctx.fillRect(x + 24, y + 26, w - 48, h - 56);
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(x + 24, y + 26, w - 48, h - 56);
+
+  // Alur & ukiran rune bioluminesen biru muda
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.5, y + 48);
+  ctx.lineTo(x + w * 0.5, y + h - 46);
+  ctx.stroke();
+
+  // Kapita atas pilar
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  drawRoundRect(ctx, x + 14, y + 12, w - 28, 22, 6);
+  ctx.fill();
+
+  // Lumut laut hijau-pirus di atas pilar
+  ctx.fillStyle = '#14B8A6';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.45, y + 14, w * 0.25, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawUnderwaterBiolumCrystal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  ctx.save();
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.56;
+  const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, w * 0.72);
+  glow.addColorStop(0, 'rgba(56, 189, 248, 0.46)');
+  glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, w * 0.72, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#1E3A5F';
+  ctx.beginPath();
+  ctx.ellipse(cx, y + h - 14, w * 0.36, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const shards = [
+    { dx: -16, dy: 8, sw: 16, sh: 42, tilt: -0.24, c: '#0EA5E9' },
+    { dx: 16, dy: 10, sw: 16, sh: 38, tilt: 0.26, c: '#2DD4BF' },
+    { dx: 0, dy: 0, sw: 22, sh: 62, tilt: 0, c: '#38BDF8' },
+  ];
+  for (const sh of shards) {
+    ctx.save();
+    ctx.translate(cx + sh.dx, y + h - 16 + sh.dy);
+    ctx.rotate(sh.tilt);
+    ctx.fillStyle = sh.c;
+    ctx.beginPath();
+    ctx.moveTo(0, -sh.sh);
+    ctx.lineTo(sh.sw * 0.5, -sh.sh * 0.3);
+    ctx.lineTo(sh.sw * 0.4, 0);
+    ctx.lineTo(-sh.sw * 0.4, 0);
+    ctx.lineTo(-sh.sw * 0.5, -sh.sh * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function drawTilesetProp(
   ctx: CanvasRenderingContext2D,
   prop: ScenePropPlacement,
@@ -6069,6 +7893,34 @@ export function drawTilesetProp(
 ): void {
   if (prop.sprite === 'rocket_stadium_hq') {
     drawTeamRocketStadiumHQ(ctx, prop.x, prop.y, prop.w, prop.h, nightGlow);
+    return;
+  }
+  if (prop.sprite === 'ferry_ship_east' || prop.sprite === 'ferry_ship_west') {
+    drawFerryShip(ctx, prop.x, prop.y, prop.w, prop.h, nightGlow, prop.sprite === 'ferry_ship_east');
+    return;
+  }
+  if (prop.sprite === 'underwater_tunnel_gate') {
+    drawUnderwaterTunnelGate(ctx, prop.x, prop.y, prop.w, prop.h, nightGlow);
+    return;
+  }
+  if (prop.sprite === 'underwater_tunnel_exit') {
+    drawUnderwaterTunnelExit(ctx, prop.x, prop.y, prop.w, prop.h);
+    return;
+  }
+  if (prop.sprite === 'underwater_coral_reef') {
+    drawUnderwaterCoralReef(ctx, prop.x, prop.y, prop.w, prop.h);
+    return;
+  }
+  if (prop.sprite === 'underwater_kelp_cluster') {
+    drawUnderwaterKelpCluster(ctx, prop.x, prop.y, prop.w, prop.h);
+    return;
+  }
+  if (prop.sprite === 'underwater_ancient_pillar') {
+    drawUnderwaterAncientPillar(ctx, prop.x, prop.y, prop.w, prop.h);
+    return;
+  }
+  if (prop.sprite === 'underwater_biolum_crystal') {
+    drawUnderwaterBiolumCrystal(ctx, prop.x, prop.y, prop.w, prop.h);
     return;
   }
   const sprite = getTilesetSprite(prop.sprite);

@@ -9,6 +9,7 @@ import {
   TYPE_CHART,
   clampPokemonLevel,
   computeRealPokemonStats,
+  getMegaDisplayInfo,
   nextExpForLevel,
 } from '../data/gameData';
 import {
@@ -19,6 +20,7 @@ import {
   PokemonInstance,
   PokemonType,
 } from '../types/game';
+import { getCatchProbability } from '../shared/coopCatalog';
 
 export const BATTLE_DAMAGE_DURATION_MS = 3000;
 export const BATTLE_FAINT_DURATION_MS = 5000;
@@ -39,11 +41,22 @@ function getSpeciesTypes(speciesId: string): PokemonType[] {
   return ['Normal'];
 }
 
-function getEffectivenessMultiplier(move: MoveDef, defenderSpeciesId: string): {
+function getEffectiveTypes(
+  speciesId: string,
+  improve: BattleImproveState | undefined,
+  isPlayerSide: boolean
+): PokemonType[] {
+  const baseTypes = getSpeciesTypes(speciesId);
+  if (isPlayerSide && (improve?.megaActive || improve?.hyperActive) && !improve?.fusionPokemon) {
+    return getMegaDisplayInfo(speciesId, speciesId, '', improve.megaForm, baseTypes).types ?? baseTypes;
+  }
+  return baseTypes;
+}
+
+function getEffectivenessMultiplier(move: MoveDef, defenderTypes: PokemonType[]): {
   multiplier: number;
   label: string;
 } {
-  const defenderTypes = getSpeciesTypes(defenderSpeciesId);
   let mult = 1;
   for (const defType of defenderTypes) {
     const chartRow = TYPE_CHART[move.type];
@@ -64,7 +77,8 @@ export function calculateMoveDamage(
   improve?: BattleImproveState,
   attackerRole: 'player' | 'enemy' = 'player'
 ): { damage: number; effectivenessLabel: string } {
-  const attackerTypes = getSpeciesTypes(attacker.speciesId);
+  const attackerTypes = getEffectiveTypes(attacker.speciesId, improve, attackerRole === 'player');
+  const defenderTypes = getEffectiveTypes(defender.speciesId, improve, attackerRole === 'enemy');
   const stab = attackerTypes.includes(move.type) ? 1.25 : 1.0;
 
   let atkMult = 1;
@@ -87,7 +101,7 @@ export function calculateMoveDamage(
     }
   }
 
-  const { multiplier, label } = getEffectivenessMultiplier(move, defender.speciesId);
+  const { multiplier, label } = getEffectivenessMultiplier(move, defenderTypes);
 
   const effectiveAtk = attacker.atk * atkMult;
   const effectiveDef = defender.def * defMult;
@@ -116,17 +130,14 @@ export function calculateCatchAttempt(
   }
 
   const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
-  const ball = POKE_BALLS[ballId];
-  const threshold = ball.catchThreshold ?? 0.10;
-
-  if (hpRatio <= threshold) {
-    return { caught: true, guaranteedLowHp: true, chance: 1 };
-  }
+  const chance = getCatchProbability(ballId, hpRatio);
+  const roll = Math.random();
+  const caught = chance > 0 && roll < chance;
 
   return {
-    caught: false,
-    guaranteedLowHp: false,
-    chance: 0,
+    caught,
+    guaranteedLowHp: chance >= 1.0,
+    chance,
   };
 }
 

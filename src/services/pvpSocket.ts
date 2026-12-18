@@ -8,6 +8,8 @@ import {
   PokemonInstance,
   PvpBattlePokemon,
   PvpBattleState,
+  TradeListing,
+  TradeSettlement,
 } from '../types/game';
 
 type PvpSocketEvent =
@@ -24,7 +26,10 @@ type PvpSocketEvent =
   | { type: 'duel_error'; error: string }
   | { type: 'pvp_state'; state: PvpBattleState }
   | { type: 'coop_party_sync'; party: CoopPartyState | null; notice?: string }
-  | { type: 'coop_state'; state: CoopBattleState };
+  | { type: 'coop_state'; state: CoopBattleState }
+  | { type: 'trade_sync'; listings: TradeListing[] }
+  | { type: 'trade_settled'; settlements: TradeSettlement[]; notice?: string }
+  | { type: 'trade_notice'; message: string };
 
 export function serializeTeamForPvp(team: PokemonInstance[]): PvpBattlePokemon[] {
   return team.slice(0, 6).map((poke) => {
@@ -201,6 +206,24 @@ class PvpSocketClient {
           case 'coop:state':
             if (msg.state) {
               this.emit({ type: 'coop_state', state: msg.state });
+            }
+            break;
+          case 'trade:sync':
+            this.emit({
+              type: 'trade_sync',
+              listings: Array.isArray(msg.listings) ? msg.listings : [],
+            });
+            break;
+          case 'trade:settled':
+            this.emit({
+              type: 'trade_settled',
+              settlements: Array.isArray(msg.settlements) ? msg.settlements : [],
+              notice: typeof msg.notice === 'string' ? msg.notice : undefined,
+            });
+            break;
+          case 'trade:notice':
+            if (typeof msg.message === 'string' && msg.message) {
+              this.emit({ type: 'trade_notice', message: msg.message });
             }
             break;
         }

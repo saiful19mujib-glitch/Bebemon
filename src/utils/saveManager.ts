@@ -2,10 +2,14 @@ import {
   AREAS,
   CURRENT_SAVE_VERSION,
   GARDEN_PLOT_COUNT,
+  REMOVED_BERRY_IDS,
+  RENTED_GARDEN_PLOT_COUNT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  normalizeImproveCardBag,
   normalizePokemonInstance,
 } from '../data/gameData';
+import { syncQuestState } from '../data/quests';
 import {
   AreaId,
   GameStateData,
@@ -28,11 +32,32 @@ export function normalizeSpeedMultiplier(val: unknown): SpeedMultiplier {
   return 1;
 }
 
+function sanitizeBerryStock(raw: Record<string, number> | undefined): Record<string, number> {
+  const next: Record<string, number> = {};
+  if (!raw) return next;
+  for (const [id, qty] of Object.entries(raw)) {
+    if (REMOVED_BERRY_IDS.has(id)) continue;
+    const cleanQty = Math.max(0, Math.floor(Number(qty) || 0));
+    if (cleanQty > 0) next[id] = cleanQty;
+  }
+  return next;
+}
+
 function normalizeGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
   const list = Array.isArray(plots) ? plots : [];
   return Array.from({ length: GARDEN_PLOT_COUNT }, (_, index) => {
     const existing = list[index];
-    return existing
+    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
+      ? { ...existing, index }
+      : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
+  });
+}
+
+function normalizeRentedGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
+  const list = Array.isArray(plots) ? plots : [];
+  return Array.from({ length: RENTED_GARDEN_PLOT_COUNT }, (_, index) => {
+    const existing = list[index];
+    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
       ? { ...existing, index }
       : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
   });
@@ -47,7 +72,8 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const rawY = typeof parsed.playerY === 'number' ? parsed.playerY : 390;
   const scaledX = needsWorldScaleMigration ? rawX * 2 : rawX;
   const scaledY = needsWorldScaleMigration ? rawY * 2 : rawY;
-  const areaDef = AREAS[parsed.areaId];
+  const migratedAreaId: AreaId = (parsed.areaId as string) === 'area_3' ? 'area_3a' : (parsed.areaId || 'area_0');
+  const areaDef = AREAS[migratedAreaId];
   const areaWidth = areaDef?.width ?? WORLD_WIDTH;
   const areaHeight = areaDef?.height ?? WORLD_HEIGHT;
 
@@ -61,19 +87,35 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   return {
     ...parsed,
     version: CURRENT_SAVE_VERSION,
+    areaId: migratedAreaId,
     characterId: normalizeCharacterId(parsed.characterId),
     playerX: Math.max(30, Math.min(areaWidth - 30, scaledX)),
     playerY: Math.max(30, Math.min(areaHeight - 30, scaledY)),
     team: parsed.team.map(normalizePokemonInstance),
     storage: cleanedStorage,
     caughtSpeciesIds: cleanedCaught,
+    bag: {
+      balls: {
+        poke_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.poke_ball) || 0)),
+        ultra_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.ultra_ball) || 0)),
+        master_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.master_ball) || 0)),
+      },
+      berries: sanitizeBerryStock(parsed.bag?.berries),
+      seeds: sanitizeBerryStock(parsed.bag?.seeds),
+      cards: normalizeImproveCardBag(parsed.bag?.cards),
+    },
+    homeInventory: sanitizeBerryStock(parsed.homeInventory),
     gardenPlots: normalizeGardenPlots(parsed.gardenPlots),
+    rentedGardenPlots: normalizeRentedGardenPlots(parsed.rentedGardenPlots),
+    rentedGardenExpiryDay: typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
+    quests: syncQuestState(parsed.quests, parsed.totalDays || 1),
     tournamentProgress: parsed.tournamentProgress ?? null,
     claimedTournamentSessions: Array.isArray(parsed.claimedTournamentSessions)
       ? parsed.claimedTournamentSessions
       : [],
+    lastAdWatchedTimestamp: typeof parsed.lastAdWatchedTimestamp === 'number' ? parsed.lastAdWatchedTimestamp : 0,
   };
 }
 
@@ -82,12 +124,16 @@ export const AREA_LABELS: Record<AreaId, string> = {
   area_1: 'Area 1A · Kota Pasar',
   area_1b: 'Area 1B · Kota Metropolitan',
   area_1c: 'Area 1C · Kota & Perbukitan Batu',
+  area_1d: 'Area 1D · Distrik Pencakar Langit & Bukit',
   area_2a: 'Area 2A · Hutan Lebat',
   area_2b: 'Area 2B · Rimba Timur',
   area_2c: 'Area 2C · Lereng Volkanik',
   area_2d: 'Area 2D · Dataran Tinggi Volkanik',
-  area_3: 'Area 3A · Pantai & Pelabuhan',
+  area_3a: 'Area 3A · Pantai & Pelabuhan',
   area_3b: 'Area 3B · Pesisir Palung Dimensi',
+  area_3c: 'Area 3C · Pulau Menara Samudera',
+  area_3d: 'Area 3D · Tanjung Bukit & Samudera',
+  area_underwater: 'Dunia Bawah Laut',
   area_4a: 'Area 4A · Jalan Raya Barat I',
   area_4b: 'Area 4B · Jalan Raya Barat II',
   area_4c: 'Area 4C · Markas Tim Rocket',

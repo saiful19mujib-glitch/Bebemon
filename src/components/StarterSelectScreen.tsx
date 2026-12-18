@@ -8,6 +8,8 @@ import {
   StarterSpeciesId,
   TRAINER_CHARACTERS,
   computeRealPokemonStats,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
 } from '../data/gameData';
 import { TrainerCharacterId } from '../types/game';
 
@@ -102,7 +104,13 @@ export const StarterSelectScreen: React.FC<StarterSelectScreenProps> = ({
                     {species.name}
                   </div>
                   <div className="text-[16.5px] leading-snug text-[#7A6652] mt-0.5">
-                    {species.types.join(' / ')}
+                    {species.types.join(' / ')} ·{' '}
+                    <span
+                      className="font-bold"
+                      style={{ color: getPokemonCategoryColor(species.category) }}
+                    >
+                      {getPokemonCategoryLabel(species.category)}
+                    </span>
                   </div>
                 </button>
               );
@@ -130,7 +138,13 @@ export const StarterSelectScreen: React.FC<StarterSelectScreenProps> = ({
                   </span>
                 </div>
                 <div className="text-xs font-medium text-[#7A6652] mt-0.5">
-                  Tipe: {activeStarterSpecies.types.join(' · ')}
+                  Tipe: {activeStarterSpecies.types.join(' · ')} ·{' '}
+                  <span
+                    className="font-bold"
+                    style={{ color: getPokemonCategoryColor(activeStarterSpecies.category) }}
+                  >
+                    Kategori {getPokemonCategoryLabel(activeStarterSpecies.category)}
+                  </span>
                 </div>
                 <p className="text-xs text-[#4A3728]/90 mt-1.5 leading-relaxed">
                   {activeStarterSpecies.description}

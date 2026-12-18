@@ -1,17 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ArrowUpDown, RotateCcw, Search } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
   AD_DURATION_SEC,
   AD_REWARD_COINS,
   AREAS,
   BERRIES,
-  BERRY_MAP,
+  formatBerryGrowthDuration,
   FUSION_FORM_LIST,
   FUSION_MIN_LEVEL,
-  GAME_MINUTES_PER_REAL_SEC,
-  getGiftCodeRewardRangeLabel,
-  HYPER_BERRY_ID,
+  getTypeBadgeColor,
+  IMPROVE_CARDS,
+  IMPROVE_CARD_ORDER,
   INITIAL_AD_REWARD_COINS,
   MAX_HYPER_LEVEL,
   MAX_MEGA_FUSION_LEVEL,
@@ -22,13 +22,21 @@ import {
   TRAINING_PACKAGES,
 } from '../data/gameData';
 import { BALL_CATCH_INFO } from '../shared/coopCatalog';
-import { BallId, BerryCategory, GameStateData } from '../types/game';
-import { buildEncyclopediaCatalog, EncyclopediaTier } from '../utils/encyclopediaData';
+import { BallId, BerryCategory, GameStateData, PokemonType } from '../types/game';
+import {
+  buildEncyclopediaCatalog,
+  countEntriesByPokemonType,
+  ENCYCLOPEDIA_SORT_OPTIONS,
+  EncyclopediaSortOption,
+  EncyclopediaTier,
+  POKEMON_TYPE_LIST,
+} from '../utils/encyclopediaData';
 import { SEASON_NAMES } from '../utils/saveManager';
 import {
   EncyclopediaSectionList,
   filterEncyclopediaSections,
 } from './EncyclopediaPokemonCatalog';
+import { ImproveCardArtwork } from './ImproveCardArtwork';
 
 interface BagEncyclopediaViewProps {
   gameState: GameStateData;
@@ -47,6 +55,8 @@ const SEASON_LABEL_BY_ID: Record<'semi' | 'panas' | 'gugur' | 'salju', string> =
 export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameState }) => {
   const [category, setCategory] = useState<EncyclopediaCategory>('ALL');
   const [pokemonTierFilter, setPokemonTierFilter] = useState<EncyclopediaTier>('ALL');
+  const [pokemonTypeFilter, setPokemonTypeFilter] = useState<'ALL' | PokemonType>('ALL');
+  const [pokemonSortBy, setPokemonSortBy] = useState<EncyclopediaSortOption>('DEFAULT');
   const [berryFilter, setBerryFilter] = useState<BerryKindFilter>('ALL');
   const [query, setQuery] = useState('');
 
@@ -60,7 +70,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
   );
 
   const berryCounts = useMemo(() => {
-    const counts: Record<BerryCategory, number> = { alam: 0, musiman: 0, spesial: 0 };
+    const counts: Record<BerryCategory, number> = { alam: 0, musiman: 0 };
     for (const b of BERRIES) {
       counts[b.category] += 1;
     }
@@ -88,10 +98,21 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
   const normalizedQuery = query.trim().toLowerCase();
 
+  const pokemonTypeCounts = useMemo(
+    () => countEntriesByPokemonType(rawPokemonSections, pokemonTierFilter, normalizedQuery),
+    [rawPokemonSections, pokemonTierFilter, normalizedQuery]
+  );
+
   const filteredPokemonSections = useMemo(() => {
     if (category !== 'ALL' && category !== 'POKEMON') return [];
-    return filterEncyclopediaSections(rawPokemonSections, pokemonTierFilter, normalizedQuery);
-  }, [category, pokemonTierFilter, rawPokemonSections, normalizedQuery]);
+    return filterEncyclopediaSections(
+      rawPokemonSections,
+      pokemonTierFilter,
+      normalizedQuery,
+      pokemonTypeFilter,
+      pokemonSortBy
+    );
+  }, [category, pokemonTierFilter, rawPokemonSections, normalizedQuery, pokemonTypeFilter, pokemonSortBy]);
 
   const filteredPokemonCount = useMemo(
     () => filteredPokemonSections.reduce((sum, sec) => sum + sec.items.length, 0),
@@ -116,8 +137,6 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       if (!normalizedQuery) return true;
       const seasonLabel = b.preferredSeason
         ? `musim ${SEASON_LABEL_BY_ID[b.preferredSeason]}`
-        : b.category === 'spesial'
-        ? 'berry max spesial semua musim 5 hari hyper cyanmax'
         : 'semua musim alam';
       const forageText = (forageByBerry[b.id] || []).map((f) => f.areaLabel).join(' ');
       const haystack = `${b.name} bibit ${b.description} ${seasonLabel} ${forageText} poke market area 1a poke center area 1b area 2d`.toLowerCase();
@@ -126,29 +145,28 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
   }, [category, berryFilter, normalizedQuery, forageByBerry]);
 
   const improveItems = useMemo(() => {
-    const hyperBerryName = BERRY_MAP[HYPER_BERRY_ID]?.name || 'Cyanmax Berry';
     const fusionRecipeNames = FUSION_FORM_LIST.map((f) => f.name).join(', ');
     return [
       {
         id: 'improve_mega',
         name: `1. Mega (Min. Lv. ${MEGA_MIN_LEVEL} · +${POKEMON_LEVEL_STEP} Level)`,
-        cost: `Gratis (+${POKEMON_LEVEL_STEP} Level saat battle · Min. Lv. ${MEGA_MIN_LEVEL})`,
-        location: 'Khusus Mewtwo, Rayquaza, Groudon, Kyogre, & Charizard',
-        summary: `Mengubah Pokémon minimal Lv. ${MEGA_MIN_LEVEL} ke wujud Mega dengan level naik 1 tingkat (+${POKEMON_LEVEL_STEP}, maksimal Lv. ${MAX_POKEMON_LEVEL} → Lv. ${MAX_MEGA_FUSION_LEVEL}) dan kekuatan ATK/DEF meningkat 1.5×.`,
+        cost: `Biaya 1× pakai Mega Card (${IMPROVE_CARDS.mega_card.buyPrice.toLocaleString('id-ID')} Koin / 10× pakai)`,
+        location: 'Khusus Mewtwo, Rayquaza, Groudon, Kyogre, Charizard, Blaziken, Metagross, Gallade, Gardevoir, Gengar, Starmie, Lucario, Scizor, Steelix, & Alakazam',
+        summary: `Mengubah Pokémon minimal Lv. ${MEGA_MIN_LEVEL} ke wujud Mega dengan Mega Card (+${POKEMON_LEVEL_STEP} Lv, maksimal Lv. ${MAX_POKEMON_LEVEL} → Lv. ${MAX_MEGA_FUSION_LEVEL}) dan ATK/DEF 1.5×.`,
       },
       {
         id: 'improve_fusion',
         name: `2. Fusion (Min. Lv. ${FUSION_MIN_LEVEL} · +${POKEMON_LEVEL_STEP} Level)`,
-        cost: `Gratis (+${POKEMON_LEVEL_STEP} Level di atas bahan · Semua bahan Min. Lv. ${FUSION_MIN_LEVEL})`,
+        cost: `Biaya 1× pakai Fusion Card (${IMPROVE_CARDS.fusion_card.buyPrice.toLocaleString('id-ID')} Koin / 10× pakai)`,
         location: 'Gabungkan 2–5 Pokémon sesuai resep dari Tim atau Penyimpanan',
-        summary: `Semua bahan minimal Lv. ${FUSION_MIN_LEVEL} dan level hasil naik +${POKEMON_LEVEL_STEP} di atas bahan tertinggi (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL}). ${FUSION_FORM_LIST.length} Resep: ${fusionRecipeNames}.`,
+        summary: `Membutuhkan Fusion Card. Semua bahan minimal Lv. ${FUSION_MIN_LEVEL} dan level hasil naik +${POKEMON_LEVEL_STEP} di atas bahan tertinggi (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL}). ${FUSION_FORM_LIST.length} Resep: ${fusionRecipeNames}.`,
       },
       {
         id: 'improve_hyper',
         name: '3. Hyper (Mega + Fusion)',
-        cost: `Biaya 1× ${hyperBerryName} · Butuh Mega atau Fusion Aktif`,
+        cost: `Biaya 1× pakai Hyper Card (${IMPROVE_CARDS.hyper_card.buyPrice.toLocaleString('id-ID')} Koin / 10× pakai)`,
         location: 'Aktifkan setelah Mega atau Fusion selama pertarungan',
-        summary: `Menggabungkan kekuatan Fusion dan Mega memakai 1× ${hyperBerryName}! Meningkatkan level +${POKEMON_LEVEL_STEP} di atas Mega/Fusion (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL} → Lv. ${MAX_HYPER_LEVEL}) serta melipatgandakan daya tempur.`,
+        summary: `Menggabungkan kekuatan Fusion dan Mega memakai 1× pakai Hyper Card! Meningkatkan level +${POKEMON_LEVEL_STEP} (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL} → Lv. ${MAX_HYPER_LEVEL}).`,
       },
     ];
   }, []);
@@ -167,12 +185,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         spec: 'Menyiram & memanen 40 petak otomatis (hasil 2× ke Inventori Rumah)',
         location: 'Rumah Player · Tab Pekerja Kebun (Area 00)',
       },
-      {
-        id: 'svc_gift',
-        name: 'Kode Rahasia Hadiah',
-        spec: `${getGiftCodeRewardRangeLabel()} (1× klaim per kode per save)`,
-        location: 'HUD Pojok Kanan Bawah (di atas Zoom) & Rumah Player',
-      },
+
       {
         id: 'svc_ad',
         name: `Tayangan Iklan Animasi Pokémon (${AD_DURATION_SEC} Detik)`,
@@ -196,6 +209,17 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       `${it.name} ${it.cost} ${it.location} ${it.summary}`.toLowerCase().includes(normalizedQuery)
     );
   }, [category, improveItems, normalizedQuery]);
+
+  const filteredImproveCards = useMemo(() => {
+    if (category !== 'ALL' && category !== 'FEATURES') return [];
+    const list = IMPROVE_CARD_ORDER.map((id) => IMPROVE_CARDS[id]);
+    if (!normalizedQuery) return list;
+    return list.filter((c) =>
+      `${c.name} ${c.targetLabel} ${c.description} ${c.buyPrice} kartu improve poke center mart area 1b area 2d 10x`
+        .toLowerCase()
+        .includes(normalizedQuery)
+    );
+  }, [category, normalizedQuery]);
 
   const filteredTraining = useMemo(() => {
     if (category !== 'ALL' && category !== 'FEATURES') return [];
@@ -221,6 +245,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
     filteredBalls.length > 0 ||
     filteredBerries.length > 0 ||
     filteredImprove.length > 0 ||
+    filteredImproveCards.length > 0 ||
     filteredTraining.length > 0 ||
     filteredServices.length > 0;
 
@@ -266,30 +291,133 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
           </div>
 
           {(category === 'ALL' || category === 'POKEMON') && (
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4]">
-              {[
-                { id: 'ALL' as const, label: `Semua (${totalPokemonEntries})` },
-                ...rawPokemonSections.map((sec) => ({
-                  id: sec.id,
-                  label: `${sec.shortLabel} (${sec.totalCount})`,
-                })),
-              ].map((tier) => (
+            <div className="w-full space-y-2 pt-1.5 border-t border-[#D9CCB4]/60">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#F7F1E3] border border-[#D9CCB4]">
+                  {[
+                    { id: 'ALL' as const, label: `Semua (${totalPokemonEntries})` },
+                    ...rawPokemonSections.map((sec) => ({
+                      id: sec.id,
+                      label: `${sec.shortLabel} (${sec.totalCount})`,
+                    })),
+                  ].map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setPokemonTierFilter(tier.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        pokemonTierFilter === tier.id
+                          ? 'bg-[#4A3728] text-[#FFFBEB] shadow-sm'
+                          : 'text-[#7A6652] hover:text-[#4A3728]'
+                      }`}
+                    >
+                      {tier.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4A3728]">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-[#7A6652] shrink-0" />
+                    <span className="whitespace-nowrap">Urutkan:</span>
+                    <select
+                      value={pokemonSortBy}
+                      onChange={(e) => {
+                        soundEngine.playClick();
+                        setPokemonSortBy(e.target.value as EncyclopediaSortOption);
+                      }}
+                      aria-label="Urutkan daftar spesies Pokémon"
+                      className="px-2.5 py-1.5 rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] text-xs font-bold text-[#4A3728] focus:outline-none focus:ring-2 focus:ring-[#D94E41]/35 cursor-pointer"
+                    >
+                      {ENCYCLOPEDIA_SORT_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {(pokemonTypeFilter !== 'ALL' || pokemonSortBy !== 'DEFAULT') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setPokemonTypeFilter('ALL');
+                        setPokemonSortBy('DEFAULT');
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] text-xs font-semibold text-[#D94E41] hover:bg-[#FEF2F2] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11px] font-bold text-[#7A6652] mr-1 whitespace-nowrap">
+                  Jenis Tipe:
+                </span>
                 <button
-                  key={tier.id}
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
-                    setPokemonTierFilter(tier.id);
+                    setPokemonTypeFilter('ALL');
                   }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    pokemonTierFilter === tier.id
-                      ? 'bg-[#4A3728] text-[#FFFBEB] shadow-sm'
-                      : 'text-[#7A6652] hover:text-[#4A3728]'
+                  aria-pressed={pokemonTypeFilter === 'ALL'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    pokemonTypeFilter === 'ALL'
+                      ? 'bg-[#4A3728] text-[#FFFBEB] shadow-xs'
+                      : 'bg-[#FFFDF8] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
                   }`}
                 >
-                  {tier.label}
+                  Semua Tipe
                 </button>
-              ))}
+                {POKEMON_TYPE_LIST.map((t) => {
+                  const count = pokemonTypeCounts[t] || 0;
+                  const active = pokemonTypeFilter === t;
+                  const color = getTypeBadgeColor(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      disabled={count === 0 && !active}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setPokemonTypeFilter(active ? 'ALL' : t);
+                      }}
+                      aria-pressed={active}
+                      style={
+                        active
+                          ? { backgroundColor: color, borderColor: color, color: '#FFFFFF' }
+                          : undefined
+                      }
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                        active
+                          ? 'border shadow-xs cursor-pointer'
+                          : count === 0
+                            ? 'bg-[#FFFDF8]/60 border border-[#D9CCB4]/60 text-[#7A6652]/45 cursor-not-allowed'
+                            : 'bg-[#FFFDF8] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2] cursor-pointer'
+                      }`}
+                    >
+                      {!active && (
+                        <span
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-xs shrink-0"
+                          style={{ backgroundColor: color }}
+                        />
+                      )}
+                      <span>{t}</span>
+                      <span className={`text-[10px] ${active ? 'text-white/90' : 'text-[#7A6652]'}`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -299,7 +427,6 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                 { id: 'ALL' as const, label: `Semua (${BERRIES.length})` },
                 { id: 'alam' as const, label: `Alam (${berryCounts.alam})` },
                 { id: 'musiman' as const, label: `Musiman (${berryCounts.musiman})` },
-                { id: 'spesial' as const, label: `Berry Max (${berryCounts.spesial})` },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -332,11 +459,15 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       {filteredPokemonSections.length > 0 && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#4A3728]">
-              01. Ensiklopedia Pokémon ({pokemonTierFilter === 'ALL' ? `${totalPokemonEntries} Spesies Unik · ${totalSpeciesCategories} Kategori` : `${filteredPokemonCount} Entri`})
+            <h3 className="font-display text-sm font-bold text-[#4A3728] tabular-nums">
+              01. Ensiklopedia Pokémon (
+              {pokemonTierFilter === 'ALL' && pokemonTypeFilter === 'ALL' && pokemonSortBy === 'DEFAULT' && !normalizedQuery
+                ? `${totalPokemonEntries} Spesies Unik · ${totalSpeciesCategories} Kategori`
+                : `${filteredPokemonCount} Entri${pokemonTypeFilter !== 'ALL' ? ` · Tipe ${pokemonTypeFilter}` : ''}`}
+              )
             </h3>
             <span className="text-xs text-[#7A6652] tabular-nums">
-              Maks. Normal &amp; Kuat Lv.{MAX_POKEMON_LEVEL} · Mega &amp; Fusion Lv.{MAX_MEGA_FUSION_LEVEL} · Hyper Lv.{MAX_HYPER_LEVEL}
+              Maks. Basic, Median &amp; Strong Lv.{MAX_POKEMON_LEVEL} · Mega &amp; Fusion Lv.{MAX_MEGA_FUSION_LEVEL} · Hyper Lv.{MAX_HYPER_LEVEL}
             </span>
           </div>
 
@@ -419,27 +550,21 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
         <section className="space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#4A3728]">
-              03. Daftar {BERRIES.length} Bibit &amp; Buah Berry ({berryCounts.alam} Alam, {berryCounts.musiman} Musiman, {berryCounts.spesial} Berry Max)
+              03. Daftar {BERRIES.length} Bibit &amp; Buah Berry ({berryCounts.alam} Alam, {berryCounts.musiman} Musiman)
             </h3>
             <span className="text-xs text-[#7A6652] tabular-nums">
-              Panen kebun = 2× buah ke Rumah · Siram = 2.0× · Berry Max = 5 hari semua musim
+              Panen kebun = 2× buah ke Rumah · Siram = 2.0× · Musim cocok = 1.5×
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {filteredBerries.map((b) => {
               const seedSell = Math.max(1, Math.floor(b.seedPrice * 0.5));
-              const isSpecial = b.category === 'spesial';
-              const optimalGrowMins = isSpecial
-                ? Math.round(b.growthMinutes / 2)
-                : Math.round(b.growthMinutes / 3);
-              const unwateredMatchMins = isSpecial
-                ? b.growthMinutes
-                : Math.round(b.growthMinutes / 1.5);
+              const optimalGrowMins = Math.round(b.growthMinutes / 3);
+              const unwateredMatchMins = Math.round(b.growthMinutes / 1.5);
               const offSeasonWateredMins = b.preferredSeason
                 ? Math.round(b.growthMinutes / 1.8)
                 : optimalGrowMins;
-              const optimalRealSecs = Math.round(optimalGrowMins / GAME_MINUTES_PER_REAL_SEC);
               const netProfitPerSeed = b.berrySellPrice * 2 - b.seedPrice;
 
               const ownedSeed = gameState.bag.seeds[b.id] || 0;
@@ -448,9 +573,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
 
               const seasonLabel = b.preferredSeason
                 ? `Musiman · Musim ${SEASON_LABEL_BY_ID[b.preferredSeason]}`
-                : isSpecial
-                  ? 'Berry Max · Semua Musim'
-                  : 'Alam · Semua Musim';
+                : 'Alam · Semua Musim';
               const forageSpots = forageByBerry[b.id] || [];
 
               return (
@@ -476,20 +599,8 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                           {b.name}
                         </span>
                       </div>
-                      <span
-                        className={`text-xs font-bold tabular-nums shrink-0 ${
-                          b.id === HYPER_BERRY_ID
-                            ? 'text-[#0891B2]'
-                            : b.summonOnly || b.healAmount <= 0
-                            ? 'text-[#D94E41]'
-                            : 'text-[#2F855A]'
-                        }`}
-                      >
-                        {b.id === HYPER_BERRY_ID
-                          ? 'Syarat Hyper'
-                          : b.summonOnly || b.healAmount <= 0
-                          ? 'Berry Max'
-                          : `+${b.healAmount} HP`}
+                      <span className="text-xs font-bold tabular-nums shrink-0 text-[#2F855A]">
+                        +{b.healAmount} HP
                       </span>
                     </div>
 
@@ -508,7 +619,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                     </div>
                     <div>
                       <span className="text-[#7A6652]">Buah (Poke Center 1B &amp; 2D):</span>{' '}
-                      {b.berryBuyPrice > 0 && !b.summonOnly ? (
+                      {b.berryBuyPrice > 0 ? (
                         <>
                           Beli <span className="font-semibold text-[#B45309]">{b.berryBuyPrice}</span>{' '}
                           ·{' '}
@@ -524,27 +635,15 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#7A6652]">Waktu Panen:</span>{' '}
-                      {isSpecial ? (
-                        <>
-                          5 hari ({b.growthMinutes.toLocaleString('id-ID')} mnt) ·{' '}
-                          <span className="font-semibold text-[#2F855A]">
-                            Disiram 2,5 hari ({optimalGrowMins.toLocaleString('id-ID')} mnt)
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          Dasar {b.growthMinutes} mnt · Tanpa siram {unwateredMatchMins} mnt ·{' '}
-                          <span className="font-semibold text-[#2F855A]">
-                            Tercepat {optimalGrowMins} mnt (~{optimalRealSecs} dtk 1×)
-                          </span>
-                          {b.preferredSeason && (
-                            <span className="text-[#7A6652]">
-                              {' '}
-                              · Luar musim (disiram): {offSeasonWateredMins} mnt
-                            </span>
-                          )}
-                        </>
+                      <span className="text-[#7A6652]">Waktu Panen:</span> Dasar {formatBerryGrowthDuration(b.growthMinutes)} · Tanpa siram {formatBerryGrowthDuration(unwateredMatchMins)} ·{' '}
+                      <span className="font-semibold text-[#2F855A]">
+                        Tercepat {formatBerryGrowthDuration(optimalGrowMins)}
+                      </span>
+                      {b.preferredSeason && (
+                        <span className="text-[#7A6652]">
+                          {' '}
+                          · Luar musim (disiram): {formatBerryGrowthDuration(offSeasonWateredMins)}
+                        </span>
                       )}
                     </div>
                     <div>
@@ -553,9 +652,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                         ? forageSpots
                             .map((s) => `${s.areaLabel} (tumbuh ${s.respawnMinutes} mnt)`)
                             .join(' / ')
-                        : isSpecial
-                          ? 'Hanya dari menanam bibit di Kebun'
-                          : 'Hanya dari Kebun & Toko'}
+                        : 'Hanya dari Kebun & Toko'}
                     </div>
                   </div>
                 </div>
@@ -566,7 +663,10 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       )}
 
       {/* SEKSI 04: BATTLE IMPROVE, TRAINING CENTER & LAYANAN */}
-      {(filteredImprove.length > 0 || filteredTraining.length > 0 || filteredServices.length > 0) && (
+      {(filteredImprove.length > 0 ||
+        filteredImproveCards.length > 0 ||
+        filteredTraining.length > 0 ||
+        filteredServices.length > 0) && (
         <section className="space-y-3">
           {filteredImprove.length > 0 && (
             <div className="space-y-2">
@@ -575,7 +675,7 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                   04. Fitur Battle Improve (Maks. 1× per Battle)
                 </h3>
                 <span className="text-xs text-[#7A6652]">
-                  Tersedia di sebelah kanan menu Jurus saat bertarung
+                  Wajib memiliki Kartu Improve (Solo, Co-op, &amp; PvP)
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -592,6 +692,48 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {filteredImproveCards.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-display text-sm font-bold text-[#4A3728]">
+                  04B. Kartu Improve Battle (Poke Center &amp; Mart · Area 1B &amp; Area 2D)
+                </h3>
+                <span className="text-xs text-[#7A6652] tabular-nums">
+                  10× pakai per pembelian · Habis = beli lagi
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {filteredImproveCards.map((card) => {
+                  const owned = gameState.bag.cards?.[card.id] || 0;
+                  return (
+                    <div
+                      key={card.id}
+                      className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ImproveCardArtwork cardId={card.id} className="w-8 h-10 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-display text-sm font-bold text-[#4A3728] truncate">
+                              {card.name}
+                            </div>
+                            <div className="text-xs font-semibold text-[#B45309] tabular-nums">
+                              Beli {card.buyPrice.toLocaleString('id-ID')} Koin ({card.usesPerCard}× pakai)
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#7A6652]">{card.description}</p>
+                      <div className="text-xs text-[#4A3728]/85 pt-1 border-t border-[#D9CCB4]/60 tabular-nums">
+                        Stok di Tas: <strong className={owned > 0 ? 'text-[#2F855A]' : 'text-[#D94E41]'}>{owned}× pakai</strong> · {card.targetLabel}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

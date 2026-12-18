@@ -1,6 +1,6 @@
-const VOLUME_BOOST_FACTOR = 1.75;
-const MAX_SFX_VOLUME = 0.14 * VOLUME_BOOST_FACTOR; // 0.245 (1.75x dari 0.14)
-const MAX_BGM_VOLUME = MAX_SFX_VOLUME * 0.85; // 0.20825 (85% dari volume max SFX)
+const VOLUME_BOOST_FACTOR = 2.625; // 1.5x dari 1.75
+const MAX_SFX_VOLUME = 0.14 * VOLUME_BOOST_FACTOR; // 1.5x dari sebelumnya
+const MAX_BGM_VOLUME = MAX_SFX_VOLUME * 0.85;
 const BGM_SRC = '/assets/aistudio/Musik_Bebemon_7fc6d07b.mp3';
 const MASTER_VOLUME_STORAGE_KEY = 'dunia_pokemon_master_volume';
 

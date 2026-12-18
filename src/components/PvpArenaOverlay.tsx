@@ -11,7 +11,12 @@ import {
   Trophy,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
-import { getTypeBadgeColor } from '../data/gameData';
+import {
+  getPokemonCategoryBySpeciesId,
+  getPokemonCategoryColor,
+  getPokemonCategoryLabel,
+  getTypeBadgeColor,
+} from '../data/gameData';
 import {
   computePvpEffectiveness,
   createDefaultRemoteImproveState,
@@ -20,6 +25,7 @@ import {
 import { TOURNAMENT_MAX_TURNS } from '../shared/tournamentRules';
 import {
   GameStateData,
+  ImproveCardId,
   PvpBattleActionPayload,
   PvpBattlePokemon,
   PvpBattleState,
@@ -37,7 +43,7 @@ interface PvpArenaOverlayProps {
   onUseBerry: (berryId: string) => void;
   onActivateImprove: (
     payload: Extract<PvpBattleActionPayload, { kind: 'IMPROVE' }>,
-    berryCost?: { berryId: string; count: number }
+    costs?: { cardId?: ImproveCardId }
   ) => void;
   onForfeit: () => void;
   onCloseEnded: () => void;
@@ -337,9 +343,22 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     <span className="font-display text-xs sm:text-sm font-bold text-[#4A3728] truncate">
                       {selfActive.name}
                     </span>
-                    <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
-                      Lv.{selfActive.level}
-                    </span>
+                    {(() => {
+                      const selfCatLabel =
+                        displayedSelf.mode === 'FUSION'
+                          ? 'Fusion'
+                          : displayedSelf.mode === 'MEGA'
+                          ? 'Mega'
+                          : getPokemonCategoryLabel(getPokemonCategoryBySpeciesId(selfActive.speciesId));
+                      return (
+                        <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
+                          Lv.{selfActive.level} ·{' '}
+                          <span style={{ color: getPokemonCategoryColor(selfCatLabel) }}>
+                            {selfCatLabel}
+                          </span>
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
                     {selfActive.types.map((t) => (
@@ -458,9 +477,22 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     <span className="font-display text-xs sm:text-sm font-bold text-[#4A3728] truncate">
                       {oppActive.name}
                     </span>
-                    <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
-                      Lv.{oppActive.level}
-                    </span>
+                    {(() => {
+                      const oppCatLabel =
+                        displayedOpp.mode === 'FUSION'
+                          ? 'Fusion'
+                          : displayedOpp.mode === 'MEGA'
+                          ? 'Mega'
+                          : getPokemonCategoryLabel(getPokemonCategoryBySpeciesId(oppActive.speciesId));
+                      return (
+                        <span className="text-xs font-bold text-[#4A3728] tabular-nums shrink-0">
+                          Lv.{oppActive.level} ·{' '}
+                          <span style={{ color: getPokemonCategoryColor(oppCatLabel) }}>
+                            {oppCatLabel}
+                          </span>
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
                     {oppActive.types.map((t) => (
@@ -747,9 +779,9 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                   improve={selfImprove}
                   gameState={gameState}
                   disabled={actionLocked}
-                  onActivateImprove={(payload, berryCost) => {
+                  onActivateImprove={(payload, costs) => {
                     setSubTab('MOVES');
-                    onActivateImprove(payload, berryCost);
+                    onActivateImprove(payload, costs);
                   }}
                 />
               ) : subTab === 'BAG' && selfActive ? (
