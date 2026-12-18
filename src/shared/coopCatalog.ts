@@ -1836,7 +1836,7 @@ export function buildRandomTournamentAiTeam(count = 6): PvpBattlePokemon[] {
   return chosenIds.map((speciesId, idx) => {
     const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
     const canonical = POKEMON_SPECIES[sp.id];
-    const lv = 40 + Math.floor(Math.random() * 41); // Acak Lv. 40 - 80
+    const lv = 40 + Math.floor(Math.random() * 9) * 5;
     const stats = computeRealPokemonStats(sp.id, lv);
 
     return {

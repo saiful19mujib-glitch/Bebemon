@@ -24,6 +24,7 @@ import { ShipTravelModal } from './components/ShipTravelModal';
 import { SideDrawers } from './components/SideDrawers';
 import { StarterSelectScreen } from './components/StarterSelectScreen';
 import { TitleScreen } from './components/TitleScreen';
+import { TournamentScene } from './components/TournamentScene';
 import { WorldCanvas, AutoPlayAction } from './components/WorldCanvas';
 import { WorldMapModal } from './components/WorldMapModal';
 import { auth, signInWithGooglePopup, signOutFirebase } from './firebase';
@@ -2671,7 +2672,7 @@ export default function App() {
             ? battle || pvpBattle || coopBattle
               ? 'PAUSED'
               : 'EXPLORING'
-            : screen === 'ENCYCLOPEDIA'
+            : screen === 'ENCYCLOPEDIA' || screen === 'TOURNAMENT'
             ? 'PAUSED'
             : 'TITLE'
         }
@@ -2832,6 +2833,26 @@ export default function App() {
           <EncyclopediaScene
             gameState={gameState}
             onBackToWorld={() => setScreen('PLAYING')}
+          />
+        )}
+
+        {screen === 'TOURNAMENT' && (
+          <TournamentScene
+            tournamentParticipantId={tournamentParticipantId}
+            playerCoins={gameState.coins}
+            playerTeamCount={gameState.team.length}
+            tournamentSnapshot={tournamentSnapshot}
+            tournamentLoading={tournamentLoading}
+            tournamentBusy={tournamentBusy}
+            tournamentError={tournamentError}
+            onRefreshTournament={() => void handleRefreshTournament()}
+            onRegisterTournament={() => void handleRegisterTournament()}
+            onStartTournamentMatch={() => void handleStartTournamentMatch()}
+            onClaimTournamentPrize={(sessionId) => void handleClaimTournamentPrize(sessionId)}
+            onBackToWorld={() => {
+              setActiveModal(null);
+              setScreen('PLAYING');
+            }}
           />
         )}
       </ScreenTransitionWrapper>

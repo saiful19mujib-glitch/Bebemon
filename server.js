@@ -195,6 +195,10 @@ var MAX_HYPER_LEVEL = 90;
 var POKEMON_LEVEL_STEP = 5;
 var MEGA_MIN_LEVEL = 75;
 var FUSION_MIN_LEVEL = 50;
+function clampPokemonLevel(lvl) {
+  const rounded = Math.round(lvl / 5) * 5;
+  return Math.max(10, Math.min(MAX_POKEMON_LEVEL, rounded));
+}
 var BERRIES = [
   {
     id: "oran",
@@ -5262,7 +5266,7 @@ function buildRandomTournamentAiTeam(count = 6) {
   return chosenIds.map((speciesId, idx) => {
     const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
     const canonical = POKEMON_SPECIES[sp.id];
-    const lv = 40 + Math.floor(Math.random() * 41);
+    const lv = 40 + Math.floor(Math.random() * 9) * 5;
     const stats = computeRealPokemonStats(sp.id, lv);
     return {
       uid: `ai_tourney_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
@@ -7159,7 +7163,10 @@ async function startServer() {
     const participantId = String(req.body?.participantId || "").slice(0, 80);
     const displayName = String(req.body?.displayName || "Pelatih").trim().slice(0, 30) || "Pelatih";
     const activeSpeciesId = String(req.body?.activeSpeciesId || "celebi").slice(0, 40);
-    const playerTeam = sanitizeTeam(req.body?.team, false);
+    const playerTeam = sanitizeTeam(req.body?.team, false).map((pokemon) => ({
+      ...pokemon,
+      level: clampPokemonLevel(pokemon.level)
+    }));
     const clientProgress = req.body?.clientProgress || null;
     if (!participantId) {
       res.status(400).json({ error: "ID peserta tidak valid." });

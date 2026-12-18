@@ -7,6 +7,7 @@ import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   BERRY_MAP,
+  clampPokemonLevel,
   POKEMON_SPECIES,
 } from './src/data/gameData';
 import {
@@ -1649,7 +1650,10 @@ async function startServer() {
     const participantId = String(req.body?.participantId || '').slice(0, 80);
     const displayName = String(req.body?.displayName || 'Pelatih').trim().slice(0, 30) || 'Pelatih';
     const activeSpeciesId = String(req.body?.activeSpeciesId || 'celebi').slice(0, 40);
-    const playerTeam = sanitizeTeam(req.body?.team, false);
+    const playerTeam = sanitizeTeam(req.body?.team, false).map((pokemon) => ({
+      ...pokemon,
+      level: clampPokemonLevel(pokemon.level),
+    }));
     const clientProgress = (req.body?.clientProgress || null) as PlayerTournamentSessionProgress | null;
 
     if (!participantId) {
