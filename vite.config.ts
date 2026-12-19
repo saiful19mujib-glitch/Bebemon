@@ -35,6 +35,8 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Allow the Arena preview proxy host while keeping Vite's host check enabled.
+      allowedHosts: ['.e2b.app'],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

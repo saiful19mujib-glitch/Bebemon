@@ -1067,6 +1067,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   let displayedPlayerHp = stagePlayerPoke.hp;
   let enemyShaking = false;
   let playerShaking = false;
+  const enemyAttacking =
+    battle.phase === 'DAMAGE_ANIM' &&
+    battle.pendingAction?.kind === 'ATTACK' &&
+    battle.pendingAction.attacker === 'enemy';
+  const playerAttacking =
+    battle.phase === 'DAMAGE_ANIM' &&
+    battle.pendingAction?.kind === 'ATTACK' &&
+    battle.pendingAction.attacker === 'player';
 
   if (battle.phase === 'DAMAGE_ANIM' && battle.pendingAction?.kind === 'ATTACK') {
     const act = battle.pendingAction;
@@ -1099,7 +1107,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
       : null;
 
   const isImprovingAnim = battle.phase === 'IMPROVE_ANIM' && battle.pendingAction?.kind === 'IMPROVE';
-  const improveType = isImprovingAnim ? (battle.pendingAction as any).improveType : null;
+  const improveType = isImprovingAnim ? battle.pendingAction?.kind === 'IMPROVE' ? battle.pendingAction.improveType : null : null;
+  const cinematicSpritePath = (() => {
+    if (!isImprovingAnim || battle.pendingAction?.kind !== 'IMPROVE') return stagePlayerDisplay.spritePath;
+    const next = battle.pendingAction.nextImproveState;
+    if (improveType === 'HYPER' && next.hyperFormId) return HYPER_FORMS[next.hyperFormId].spritePath;
+    if (next.fusionFormId) return FUSION_FORMS[next.fusionFormId].spritePath;
+    if (improveType === 'MEGA' || next.megaActive) {
+      return getMegaDisplayInfo(playerPoke.speciesId, playerSp.name, playerSp.spritePath, next.megaForm, playerSp.types).spritePath;
+    }
+    return stagePlayerDisplay.spritePath;
+  })();
 
   const isEnemyFainting =
     battle.phase === 'FAINT_ANIM' &&
@@ -1194,8 +1212,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
           {/* Overlay Cinematic Improve Anim 5 Detik */}
           {isImprovingAnim && (
-            <div className="absolute inset-0 z-30 bg-[#1B140E]/88 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
-              <div className="absolute top-3 inset-x-4 flex items-center justify-between text-xs font-bold text-[#FDE68A] tabular-nums">
+            <div className={`absolute inset-0 z-30 overflow-hidden flex flex-col items-center justify-center p-4 text-center backdrop-blur-sm ${
+              improveType === 'MEGA' ? 'cinematic-mega' : improveType === 'FUSION' ? 'cinematic-fusion' : 'cinematic-hyper'
+            }`}>
+              <div className="cinematic-rays" aria-hidden="true" />
+              <div className="cinematic-orbit cinematic-orbit-one" aria-hidden="true" />
+              <div className="cinematic-orbit cinematic-orbit-two" aria-hidden="true" />
+              <div className="cinematic-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i><i>✧</i></div>
+              <div className="absolute top-3 inset-x-4 z-10 flex items-center justify-between text-xs font-bold text-[#FDE68A] tabular-nums">
                 <span className="uppercase tracking-wider">
                   {improveType === 'MEGA'
                     ? '✨ Mega Evolution Transformasi ✨'
@@ -1227,23 +1251,17 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     style={{ animationDuration: '4s' }}
                   />
                   <img
-                    src={
-                      improveType === 'HYPER' &&
-                      battle.pendingAction?.kind === 'IMPROVE' &&
-                      battle.pendingAction.nextImproveState.hyperFormId
-                        ? HYPER_FORMS[battle.pendingAction.nextImproveState.hyperFormId].spritePath
-                        : stagePlayerDisplay.spritePath
-                    }
-                    alt="Improving"
+                    src={animProgress < 0.38 ? stagePlayerDisplay.spritePath : cinematicSpritePath}
+                    alt="Wujud Pokémon setelah evolusi"
                     referrerPolicy="no-referrer"
-                    className="w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-[0_0_25px_rgba(255,255,255,0.8)] scale-110 transition-transform duration-500"
-                    style={{
-                      transform: `scale(${1 + Math.sin(animProgress * Math.PI * 4) * 0.14})`,
-                    }}
+                    className={`relative z-10 w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-[0_0_25px_rgba(255,255,255,0.8)] ${
+                      animProgress < 0.38 ? 'cinematic-charge' : animProgress < 0.76 ? 'cinematic-transform' : 'cinematic-reveal'
+                    }`}
+                    style={{ '--evolution-progress': animProgress } as React.CSSProperties}
                   />
                 </div>
                 <div className="space-y-1">
-                  <div className="font-display text-base sm:text-lg font-bold text-white drop-shadow">
+                  <div className="font-display text-base sm:text-lg font-bold text-white drop-shadow cinematic-title">
                     {improveType === 'MEGA'
                       ? `Membangkitkan Kekuatan Sejati ${playerSp.name}...`
                       : improveType === 'FUSION'
@@ -1358,6 +1376,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   className={`relative ${
                     isEnemyFainting
                       ? 'animate-pokemon-faint-5s'
+                      : enemyAttacking
+                      ? 'animate-battle-lunge-enemy'
                       : enemyShaking
                       ? 'animate-battle-shake'
                       : enemyStillDown
@@ -1375,7 +1395,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     }}
                   />
                   {enemyShaking && (
-                    <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
+                    <div className="absolute inset-0 rounded-full bg-[#DC2626]/45 pointer-events-none animate-hit-flash" />
                   )}
                 </div>
               )}
@@ -1422,8 +1442,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       className={`w-14 h-14 object-contain drop-shadow-xl transition-all ${
                         captureResultShown && battle.pendingAction?.kind === 'CAPTURE'
                           ? battle.pendingAction.caught
-                            ? 'drop-shadow-[0_0_20px_rgba(252,211,77,1)] filter brightness-110'
-                            : 'drop-shadow-[0_0_18px_rgba(239,68,68,0.95)]'
+                            ? 'drop-shadow-[0_0_20px_rgba(252,211,77,1)] filter brightness-110 animate-capture-success'
+                            : 'drop-shadow-[0_0_18px_rgba(239,68,68,0.95)] animate-capture-break'
                           : ''
                       }`}
                     />
@@ -1483,9 +1503,11 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 className={`relative ${
                   isPlayerFainting
                     ? 'animate-pokemon-faint-5s'
-                    : playerShaking
-                    ? 'animate-battle-shake'
-                    : playerStillDown
+                      : playerAttacking
+                      ? 'animate-battle-lunge-player'
+                      : playerShaking
+                      ? 'animate-battle-shake'
+                      : playerStillDown
                     ? 'opacity-35 grayscale translate-y-4 -rotate-12'
                     : ''
                 }`}
@@ -1502,7 +1524,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   }}
                 />
                 {playerShaking && (
-                  <div className="absolute inset-0 rounded-full bg-[#DC2626]/35 pointer-events-none" />
+                  <div className="absolute inset-0 rounded-full bg-[#DC2626]/45 pointer-events-none animate-hit-flash" />
                 )}
               </div>
 
