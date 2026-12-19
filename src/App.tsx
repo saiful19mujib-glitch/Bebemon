@@ -1390,6 +1390,26 @@ export default function App() {
         bonusCoins,
         characterId
       );
+      const isAdminTrainer = playerName.trim().toLocaleLowerCase('id-ID') === 'admin dt';
+      if (isAdminTrainer) {
+        const starterSpeciesId = initial.team[0]?.speciesId;
+        const adminRoster = Object.keys(POKEMON_SPECIES).map((speciesId) =>
+          createPokemonInstance(speciesId, MAX_POKEMON_LEVEL, 'area_0', 1, true)
+        );
+        const starter = adminRoster.find((pokemon) => pokemon.speciesId === starterSpeciesId);
+        const remainingPokemon = adminRoster.filter((pokemon) => pokemon.speciesId !== starterSpeciesId);
+        initial.team = starter ? [starter] : adminRoster.slice(0, 1);
+        initial.activePokemonUid = initial.team[0].uid;
+        initial.storage = remainingPokemon;
+        initial.caughtSpeciesIds = [...Object.keys(POKEMON_SPECIES)];
+        initial.bag = {
+          balls: Object.fromEntries(Object.keys(POKE_BALLS).map((id) => [id, 99])) as typeof initial.bag.balls,
+          berries: Object.fromEntries(BERRIES.map((berry) => [berry.id, 99])),
+          seeds: Object.fromEntries(BERRIES.map((berry) => [berry.id, 99])),
+          cards: Object.fromEntries(Object.keys(IMPROVE_CARDS).map((id) => [id, 99])) as typeof initial.bag.cards,
+        };
+        initial.homeInventory = Object.fromEntries(BERRIES.map((berry) => [berry.id, 99]));
+      }
       const saved = saveGameToSlot(targetSlot, initial);
       setGameState(saved);
       setSlotSummaries(getAllSlotSummaries());
@@ -1405,7 +1425,9 @@ export default function App() {
       setDraftStarter('pikachu');
       const starterName = POKEMON_SPECIES[starterSpeciesId]?.name || 'Pikachu';
       showToast(
-        bonusCoins > 0
+        isAdminTrainer
+          ? `Mode Admin aktif! Semua Pokémon Lv. ${MAX_POKEMON_LEVEL} dan seluruh item tersedia 99 pcs.`
+          : bonusCoins > 0
           ? `Selamat datang, ${saved.playerName}! Partner: ${starterName} · Saldo awal ${saved.coins.toLocaleString('id-ID')} Koin.`
           : `Selamat datang di Dunia Pokemon, ${saved.playerName}! Partner awal: ${starterName}.`
       );
