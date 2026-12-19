@@ -13,6 +13,7 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import {
   getPokemonCategoryBySpeciesId,
+  getPokemonDisplayScale,
   getPokemonCategoryColor,
   getPokemonCategoryLabel,
   getTypeBadgeColor,
@@ -427,6 +428,7 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     alt={oppActive.name}
                     referrerPolicy="no-referrer"
                     className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md"
+                    style={{ transform: `scale(${getPokemonDisplayScale(oppActive.speciesId)})`, transformOrigin: 'center bottom' }}
                   />
                 </div>
                 {oppFainting && (
@@ -457,6 +459,7 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     alt={selfActive.name}
                     referrerPolicy="no-referrer"
                     className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md"
+                    style={{ transform: `scale(${getPokemonDisplayScale(selfActive.speciesId)})`, transformOrigin: 'center bottom' }}
                   />
                 </div>
                 {selfFainting && (

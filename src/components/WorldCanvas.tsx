@@ -21,6 +21,7 @@ import {
   WORLD_WIDTH,
   findNextPortalTowards,
   getAreaHopDistance,
+  getPokemonDisplayScale,
 } from '../data/gameData';
 import {
   Area0Estate,
@@ -3798,13 +3799,16 @@ function drawWildPokemon(
 function resolveWorldPokemonSprite(speciesId: string): { spritePath: string; spriteSize: number } {
   const regular = POKEMON_SPECIES[speciesId];
   if (regular) {
-    return { spritePath: regular.spritePath, spriteSize: regular.spriteSize };
+    return { spritePath: regular.spritePath, spriteSize: regular.spriteSize * getPokemonDisplayScale(speciesId) };
   }
   const fusion = FUSION_FORMS[speciesId as FusionFormId];
   if (fusion) {
-    return { spritePath: fusion.spritePath, spriteSize: 72 };
+    return { spritePath: fusion.spritePath, spriteSize: 72 * getPokemonDisplayScale(speciesId) };
   }
-  return { spritePath: POKEMON_SPECIES.pikachu.spritePath, spriteSize: 56 };
+  return {
+    spritePath: POKEMON_SPECIES.pikachu.spritePath,
+    spriteSize: POKEMON_SPECIES.pikachu.spriteSize,
+  };
 }
 
 function drawWorkerPokemon(
