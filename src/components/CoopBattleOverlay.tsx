@@ -530,7 +530,9 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                           </span>
                           {(() => {
                             const activeCatLabel =
-                              stageMode === 'FUSION'
+                              stageMode === 'HYPER'
+                                ? 'Hyper'
+                                : stageMode === 'FUSION'
                                 ? 'Fusion'
                                 : stageMode === 'MEGA'
                                 ? 'Mega'
@@ -581,7 +583,9 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                             )}
                             {stageMode === 'HYPER' && (
                               <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[10px] font-bold">
-                                HYPER · MEGA + FUSION
+                                {member.improve?.hyperPokemon
+                                  ? 'HYPER · NORMAL · TAHAN 0.75×'
+                                  : 'HYPER · MEGA + FUSION'}
                               </span>
                             )}
                           </div>

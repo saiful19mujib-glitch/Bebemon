@@ -21,9 +21,11 @@ import { syncQuestState } from '../data/quests';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import { CloudSaveSummary, GameStateData, GardenPlot, TrainerProfile } from '../types/game';
 import {
+  enforceDutyTeamExclusion,
   normalizeCharacterId,
   normalizeGardenPlots,
   normalizeSpeedMultiplier,
+  removePokemonUidsFromGameState,
 } from '../utils/saveManager';
 
 function sanitizeCloudBerryStock(raw: Record<string, number> | undefined): Record<string, number> {
@@ -50,12 +52,15 @@ function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
     sanitizeCloudBerryStock(parsed.homeInventory)
   );
 
-  return {
+  return enforceDutyTeamExclusion({
     ...parsed,
     areaId: (parsed.areaId as string) === 'area_3' ? 'area_3a' : (parsed.areaId || 'area_0'),
     characterId: normalizeCharacterId(parsed.characterId),
     team: Array.isArray(parsed.team) ? parsed.team.map(normalizePokemonInstance) : [],
     storage: Array.isArray(parsed.storage) ? parsed.storage.map(normalizePokemonInstance) : [],
+    guardPokemonUid: typeof parsed.guardPokemonUid === 'string' ? parsed.guardPokemonUid : null,
+    guardFainted: Boolean(parsed.guardFainted),
+    lastRaidAckAt: typeof parsed.lastRaidAckAt === 'number' ? parsed.lastRaidAckAt : 0,
     bag: {
       balls: {
         poke_ball: Math.max(0, Math.floor(Number(parsed.bag?.balls?.poke_ball) || 0)),
@@ -73,7 +78,7 @@ function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
     quests: syncQuestState(parsed.quests, parsed.totalDays || 1),
-  };
+  });
 }
 
 function sanitizeTrainerName(raw: string): string {
@@ -360,5 +365,53 @@ export async function loadGameFromCloud(
     return normalizeLoadedGameState(data.gameState as GameStateData);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function purgePokemonUidsFromCloudSaves(
+  user: User,
+  uids: Iterable<string>
+): Promise<boolean> {
+  const uidList = Array.from(uids).filter((u): u is string => typeof u === 'string' && u.length > 0);
+  if (uidList.length === 0) return false;
+  const uidSet = new Set(uidList);
+  const path = `users/${user.uid}/saves`;
+  let anyUpdated = false;
+  try {
+    const q = query(collection(db, 'users', user.uid, 'saves'), where('ownerUid', '==', user.uid));
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      const data = d.data();
+      const rawGs = data?.gameState as GameStateData | undefined;
+      if (!rawGs || !Array.isArray(rawGs.team)) continue;
+      const hasMatch =
+        rawGs.team.some((p) => p && uidSet.has(p.uid)) ||
+        (Array.isArray(rawGs.storage) && rawGs.storage.some((p) => p && uidSet.has(p.uid))) ||
+        (typeof rawGs.workerPokemonUid === 'string' && uidSet.has(rawGs.workerPokemonUid)) ||
+        (typeof rawGs.guardPokemonUid === 'string' && uidSet.has(rawGs.guardPokemonUid));
+      if (!hasMatch) continue;
+
+      const normalized = normalizeLoadedGameState(rawGs);
+      const { state: cleaned, changed } = removePokemonUidsFromGameState(normalized, uidList);
+      if (!changed) continue;
+
+      const safeState = JSON.parse(
+        JSON.stringify({
+          ...cleaned,
+          autoPlay: false,
+          savedAt: new Date().toISOString(),
+        })
+      ) as GameStateData;
+
+      await updateDoc(d.ref, {
+        gameState: safeState,
+        updatedAt: serverTimestamp(),
+      });
+      anyUpdated = true;
+    }
+    return anyUpdated;
+  } catch (error) {
+    console.warn('Gagal membersihkan Pokémon terjual di Cloud saves:', path, error);
+    return anyUpdated;
   }
 }

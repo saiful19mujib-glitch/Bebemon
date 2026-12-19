@@ -2,8 +2,12 @@ import React, { useEffect, useRef } from 'react';
 import { soundEngine } from '../audio/soundEngine';
 import {
   AREAS,
+  BERRIES,
   BERRY_MAP,
   BUILDINGS,
+  FUSION_FORMS,
+  FUSION_FORM_LIST,
+  HYPER_FORM_LIST,
   GAME_MINUTES_PER_REAL_SEC,
   GARDEN_ORIGIN,
   GARDEN_PLOT_COUNT,
@@ -19,12 +23,14 @@ import {
   getAreaHopDistance,
 } from '../data/gameData';
 import {
+  Area0Estate,
   Area0Layout,
   ActiveModal,
   AreaId,
   BuildingId,
   BuildingPlacement,
   ForageNodeDef,
+  FusionFormId,
   GameStateData,
   GardenPlot,
   OnlinePlayerPresence,
@@ -34,7 +40,7 @@ import {
   WildSpawnDef,
   ZoomLevel,
 } from '../types/game';
-import { isValidArea0Layout } from '../utils/area0Layout';
+import { clampArea0Layout, isValidArea0Layout } from '../utils/area0Layout';
 import {
   getCachedAsset,
   getCachedTrainerRigs,
@@ -51,10 +57,12 @@ import {
   findAreaGridPath,
   findNearestSafeWorldPoint,
   getCircleObstacles,
+  getEstateCollisionRects,
   getStaticCollisionRects,
   isWildWanderPointSafe,
   pickRandomWildTarget,
   resolvePlayerCollisions,
+  resolvePlayerSlidingMove,
 } from '../utils/worldNavigation';
 import {
   drawTilesetProp,
@@ -100,6 +108,9 @@ interface WorldCanvasProps {
   activeModal: ActiveModal;
   onlinePlayers?: OnlinePlayerPresence[];
   onClickOnlinePlayer?: (player: OnlinePlayerPresence) => void;
+  area0Estates?: Area0Estate[];
+  currentUid?: string | null;
+  onVisitEstate?: (ownerUid: string) => void;
   onSyncPlayerMove?: (
     areaId: AreaId,
     x: number,
@@ -142,6 +153,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   activeModal,
   onlinePlayers = [],
   onClickOnlinePlayer,
+  area0Estates = [],
+  currentUid = null,
+  onVisitEstate,
   onSyncPlayerMove,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -159,13 +173,19 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   const onlinePlayersRef = useRef<OnlinePlayerPresence[]>(onlinePlayers);
   onlinePlayersRef.current = onlinePlayers;
+  const area0EstatesRef = useRef<Area0Estate[]>(area0Estates);
+  area0EstatesRef.current = area0Estates;
+  const currentUidRef = useRef<string | null>(currentUid);
+  currentUidRef.current = currentUid;
   const area0LayoutRef = useRef(area0Layout);
   area0LayoutRef.current = area0Layout;
   const layoutDragRef = useRef<{
     kind: 'house' | 'garden';
+    pointerId: number;
     offsetX: number;
     offsetY: number;
     startLayout: Area0Layout;
+    currentLayout: Area0Layout;
   } | null>(null);
   const layoutBlockedRef = useRef(false);
 
@@ -182,6 +202,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onTriggerWildEncounter,
     onProximityChange,
     onClickOnlinePlayer,
+    onVisitEstate,
     onSyncPlayerMove,
     onArea0LayoutPreview,
     onArea0LayoutDrop,
@@ -200,6 +221,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onTriggerWildEncounter,
     onProximityChange,
     onClickOnlinePlayer,
+    onVisitEstate,
     onSyncPlayerMove,
     onArea0LayoutPreview,
     onArea0LayoutDrop,
@@ -219,6 +241,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     targetX: null as number | null,
     targetY: null as number | null,
     pendingBuilding: null as BuildingId | null,
+    pendingVisitEstate: null as string | null,
     pendingShip: null as ShipDockDef | null,
     pendingPlot: null as number | null,
     pendingRentedPlot: null as number | null,
@@ -295,6 +318,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       sim.targetX = null;
       sim.targetY = null;
       sim.pendingBuilding = null;
+      sim.pendingVisitEstate = null;
       sim.pendingShip = null;
       sim.pendingPlot = null;
       sim.pendingRentedPlot = null;
@@ -319,6 +343,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     preloadWorldMaps();
     Object.values(POKEMON_SPECIES).forEach((sp) => {
       void loadSpriteAsset(sp.spritePath, true);
+    });
+    FUSION_FORM_LIST.forEach((f) => {
+      void loadSpriteAsset(f.spritePath, true);
+    });
+    HYPER_FORM_LIST.forEach((h) => {
+      void loadSpriteAsset(h.spritePath, true);
     });
   }, []);
 
@@ -596,7 +626,18 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 sim.prevSteer = null;
               }
 
-              const staticRects = getStaticCollisionRects(activeAreaId);
+              const otherEstates =
+                activeAreaId === 'area_0'
+                  ? area0EstatesRef.current.filter((est) => est.ownerUid !== currentUidRef.current)
+                  : [];
+              const staticRects =
+                otherEstates.length > 0
+                  ? [...getStaticCollisionRects(activeAreaId), ...getEstateCollisionRects(otherEstates)]
+                  : getStaticCollisionRects(activeAreaId);
+              const dynamicExtraRects =
+                activeAreaId === 'area_0' && otherEstates.length > 0
+                  ? getEstateCollisionRects(otherEstates)
+                  : undefined;
               const autoPlayActive = gs.autoPlay && now > sim.manualOverrideUntil;
 
               // Gerakan Player (Manual WASD / Click-to-Walk / Play Otomatis)
@@ -637,17 +678,18 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 const dx = sim.targetX - sim.px;
                 const dy = sim.targetY - sim.py;
                 const dist = Math.hypot(dx, dy);
-                activeClickArriveDist = sim.pendingBuilding
-                  ? MAX_INTERACTION_DIST_DOOR - 2
-                  : sim.pendingShip
-                    ? 38
-                    : sim.pendingForage
-                      ? 40
-                      : sim.pendingRentedPlot !== null
-                        ? 34
-                        : sim.pendingPlot !== null
-                          ? 26
-                          : 10;
+                activeClickArriveDist =
+                  sim.pendingBuilding || sim.pendingVisitEstate
+                    ? MAX_INTERACTION_DIST_DOOR - 2
+                    : sim.pendingShip
+                      ? 38
+                      : sim.pendingForage
+                        ? 40
+                        : sim.pendingRentedPlot !== null
+                          ? 34
+                          : sim.pendingPlot !== null
+                            ? 26
+                            : 10;
 
                 if (dist <= activeClickArriveDist) {
                   sim.targetX = null;
@@ -660,6 +702,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                     sim.pendingBuilding = null;
                     soundEngine.playClick();
                     callbacksRef.current.onOpenBuilding(bId);
+                  } else if (sim.pendingVisitEstate) {
+                    const ownerUid = sim.pendingVisitEstate;
+                    sim.pendingVisitEstate = null;
+                    soundEngine.playClick();
+                    callbacksRef.current.onVisitEstate?.(ownerUid);
                   } else if (sim.pendingShip) {
                     const dock = sim.pendingShip;
                     sim.pendingShip = null;
@@ -691,7 +738,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.py,
                       sim.targetX,
                       sim.targetY,
-                      activeTargetForageId
+                      activeTargetForageId,
+                      dynamicExtraRects
                     );
                     sim.clickPathGoalKey = clickGoalKey;
                   }
@@ -705,6 +753,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.targetX = null;
                       sim.targetY = null;
                       sim.pendingBuilding = null;
+                      sim.pendingVisitEstate = null;
                       sim.pendingShip = null;
                       sim.pendingPlot = null;
                       sim.pendingRentedPlot = null;
@@ -718,11 +767,28 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                   }
 
                   if (sim.targetX !== null && sim.targetY !== null) {
-                    while (
-                      sim.clickPath.length > 1 &&
-                      Math.hypot(sim.clickPath[0].x - sim.px, sim.clickPath[0].y - sim.py) <= 18
-                    ) {
-                      sim.clickPath.shift();
+                    while (sim.clickPath.length > 1) {
+                      const wp0 = sim.clickPath[0];
+                      const dist0 = Math.hypot(wp0.x - sim.px, wp0.y - sim.py);
+                      if (dist0 <= 26) {
+                        sim.clickPath.shift();
+                        continue;
+                      }
+                      const wp1 = sim.clickPath[1];
+                      const segDx = wp1.x - wp0.x;
+                      const segDy = wp1.y - wp0.y;
+                      const segLen = Math.hypot(segDx, segDy);
+                      if (segLen > 0.001) {
+                        const toPx = sim.px - wp0.x;
+                        const toPy = sim.py - wp0.y;
+                        const proj = (toPx * segDx + toPy * segDy) / segLen;
+                        const perpDist = Math.abs(toPx * segDy - toPy * segDx) / segLen;
+                        if (proj > 0 && perpDist <= 32) {
+                          sim.clickPath.shift();
+                          continue;
+                        }
+                      }
+                      break;
                     }
                     const wp = sim.clickPath[0] ?? { x: sim.targetX, y: sim.targetY };
                     const wdx = wp.x - sim.px;
@@ -794,7 +860,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.py,
                       navX,
                       navY,
-                      plan.targetForageId
+                      plan.targetForageId,
+                      dynamicExtraRects
                     );
                     sim.aiPathArea = activeAreaId;
                     sim.aiPathGoalKey = goalKey;
@@ -802,14 +869,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                   }
 
                   // Cek progres gerak: jika tertahan oleh rintangan/Pokemon liar, aktifkan pass-through & hitung ulang jalur
-                  const checkInterval = Math.max(180, 360 / Math.min(speedMult, 3));
+                  const checkInterval = Math.max(160, 280 / Math.min(speedMult, 3));
                   if (!sim.aiStuckAnchor || sim.aiStuckAnchor.areaId !== activeAreaId) {
                     sim.aiStuckAnchor = { x: sim.px, y: sim.py, areaId: activeAreaId, at: now };
                   } else if (now - sim.aiStuckAnchor.at >= checkInterval) {
                     const moved = Math.hypot(sim.px - sim.aiStuckAnchor.x, sim.py - sim.aiStuckAnchor.y);
-                    if (moved < 10) {
+                    if (moved < 6) {
                       sim.aiStuckCount += 1;
-                      sim.aiWildPassThroughUntil = Math.max(sim.aiWildPassThroughUntil, now + 1500);
+                      if (sim.aiPath.length > 1) {
+                        sim.aiPath.shift();
+                      }
+                      sim.aiWildPassThroughUntil = Math.max(sim.aiWildPassThroughUntil, now + 1600);
                       passThroughWild = true;
                       sim.aiPathUpdatedAt = 0;
                       sim.prevSteer = null;
@@ -819,7 +889,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                           activeAreaId,
                           sim.px,
                           sim.py,
-                          plan.targetForageId
+                          plan.targetForageId,
+                          dynamicExtraRects
                         );
                         sim.px = safePt.x;
                         sim.py = safePt.y;
@@ -829,11 +900,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                           sim.py,
                           navX,
                           navY,
-                          plan.targetForageId
+                          plan.targetForageId,
+                          dynamicExtraRects
                         );
                         sim.aiPathArea = activeAreaId;
                         sim.aiPathGoalKey = goalKey;
                         sim.aiPathUpdatedAt = now;
+                        sim.prevSteer = null;
                         sim.aiStuckCount = 0;
                       }
                     } else {
@@ -842,11 +915,28 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                     sim.aiStuckAnchor = { x: sim.px, y: sim.py, areaId: activeAreaId, at: now };
                   }
 
-                  while (
-                    sim.aiPath.length > 1 &&
-                    Math.hypot(sim.aiPath[0].x - sim.px, sim.aiPath[0].y - sim.py) <= 18
-                  ) {
-                    sim.aiPath.shift();
+                  while (sim.aiPath.length > 1) {
+                    const wp0 = sim.aiPath[0];
+                    const dist0 = Math.hypot(wp0.x - sim.px, wp0.y - sim.py);
+                    if (dist0 <= 26) {
+                      sim.aiPath.shift();
+                      continue;
+                    }
+                    const wp1 = sim.aiPath[1];
+                    const segDx = wp1.x - wp0.x;
+                    const segDy = wp1.y - wp0.y;
+                    const segLen = Math.hypot(segDx, segDy);
+                    if (segLen > 0.001) {
+                      const toPx = sim.px - wp0.x;
+                      const toPy = sim.py - wp0.y;
+                      const proj = (toPx * segDx + toPy * segDy) / segLen;
+                      const perpDist = Math.abs(toPx * segDy - toPy * segDx) / segLen;
+                      if (proj > 0 && perpDist <= 32) {
+                        sim.aiPath.shift();
+                        continue;
+                      }
+                    }
+                    break;
                   }
                   const nextWp = sim.aiPath[0] ?? { x: navX, y: navY };
 
@@ -919,9 +1009,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 const stepDy = totalDy / subSteps;
 
                 for (let s = 0; s < subSteps; s++) {
-                  let resolved = resolvePlayerCollisions(
-                    sim.px + stepDx,
-                    sim.py + stepDy,
+                  let resolved = resolvePlayerSlidingMove(
+                    sim.px,
+                    sim.py,
+                    stepDx,
+                    stepDy,
                     staticRects,
                     activeCircles,
                     areaW,
@@ -939,9 +1031,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       false,
                       { skipWorker: true, ignoreForageId: activeTargetForageId }
                     );
-                    resolved = resolvePlayerCollisions(
-                      sim.px + stepDx,
-                      sim.py + stepDy,
+                    resolved = resolvePlayerSlidingMove(
+                      sim.px,
+                      sim.py,
+                      stepDx,
+                      stepDy,
                       staticRects,
                       activeCircles,
                       areaW,
@@ -1028,6 +1122,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       sim.pendingBuilding = null;
                       soundEngine.playClick();
                       callbacksRef.current.onOpenBuilding(bId);
+                    } else if (sim.pendingVisitEstate) {
+                      const ownerUid = sim.pendingVisitEstate;
+                      sim.pendingVisitEstate = null;
+                      soundEngine.playClick();
+                      callbacksRef.current.onVisitEstate?.(ownerUid);
                     } else if (sim.pendingShip) {
                       const dock = sim.pendingShip;
                       sim.pendingShip = null;
@@ -1162,6 +1261,38 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 }
               }
               if (!promptObj && activeAreaId === 'area_0') {
+                const house = BUILDINGS.rumah_player;
+                const gTotalW =
+                  GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW +
+                  (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap;
+                const gTotalH =
+                  GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH +
+                  (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap;
+
+                for (const est of otherEstates) {
+                  const doorX = est.houseX + house.width / 2;
+                  const doorY = est.houseY + house.height;
+                  const dDoor = Math.hypot(sim.px - doorX, sim.py - doorY);
+                  const nearGX = clamp(sim.px, est.gardenX, est.gardenX + gTotalW);
+                  const nearGY = clamp(sim.py, est.gardenY, est.gardenY + gTotalH);
+                  const dGarden = Math.hypot(sim.px - nearGX, sim.py - nearGY);
+                  if (dDoor <= MAX_INTERACTION_DIST_DOOR || dGarden <= MAX_INTERACTION_DIST_PLOT) {
+                    const guarded = Boolean(est.guardPokemon && !est.guardFainted);
+                    promptKey = `visit_${est.ownerUid}_${guarded ? 1 : 0}`;
+                    promptObj = {
+                      label: guarded
+                        ? `Kunjungi / Lawan Penjaga ${est.ownerName} (E / Klik)`
+                        : `Kunjungi / Jarah Lahan ${est.ownerName} (E / Klik)`,
+                      action: () => {
+                        soundEngine.playClick();
+                        callbacksRef.current.onVisitEstate?.(est.ownerUid);
+                      },
+                    };
+                    break;
+                  }
+                }
+              }
+              if (!promptObj && activeAreaId === 'area_0') {
                 const nearPlot = findNearestGardenPlot(sim.px, sim.py, MAX_INTERACTION_DIST_PLOT);
                 if (nearPlot !== null) {
                   const plot = gs.gardenPlots[nearPlot];
@@ -1261,7 +1392,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               : currentMode === 'TITLE'
                 ? 1
                 : (zoomRef.current || 1) / 0.75;
-          sim.renderScale += (targetScale - sim.renderScale) * Math.min(1, dt * 10);
+          if (currentMode === 'LAYOUT') {
+            sim.renderScale = targetScale;
+          } else {
+            sim.renderScale += (targetScale - sim.renderScale) * Math.min(1, dt * 10);
+          }
           const activeScale = currentMode === 'TITLE' ? 1 : sim.renderScale;
           const worldViewW = viewW / activeScale;
           const worldViewH = viewH / activeScale;
@@ -1360,7 +1495,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
-            // 3. Kebun 25 Petak (5×5) di Area 00
+            // 3. Kebun 25 Petak (5×5) milik Player + Kebun Pemain Lain di Area 00
+            const otherArea0Estates =
+              activeAreaId === 'area_0'
+                ? area0EstatesRef.current.filter((est) => est.ownerUid !== currentUidRef.current)
+                : [];
             const gardenTotalW =
               GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW +
               (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap +
@@ -1373,10 +1512,40 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               activeAreaId === 'area_0' &&
               GARDEN_ORIGIN.x - 10 + gardenTotalW >= viewMinX &&
               GARDEN_ORIGIN.x - 10 <= viewMaxX &&
-              GARDEN_ORIGIN.y - 10 + gardenTotalH >= viewMinY &&
-              GARDEN_ORIGIN.y - 10 <= viewMaxY
+              GARDEN_ORIGIN.y - 40 + gardenTotalH + 30 >= viewMinY &&
+              GARDEN_ORIGIN.y - 40 <= viewMaxY
             ) {
-              drawGardenPlots(ctx, gs.gardenPlots, now, gs.seasonIndex);
+              drawGardenPlots(
+                ctx,
+                gs.gardenPlots,
+                now,
+                gs.seasonIndex,
+                GARDEN_ORIGIN.x,
+                GARDEN_ORIGIN.y,
+                `Lahan ${gs.playerName || 'Trainer'}`,
+                true
+              );
+            }
+            if (activeAreaId === 'area_0') {
+              for (const est of otherArea0Estates) {
+                if (
+                  est.gardenX - 10 + gardenTotalW >= viewMinX &&
+                  est.gardenX - 10 <= viewMaxX &&
+                  est.gardenY - 40 + gardenTotalH + 30 >= viewMinY &&
+                  est.gardenY - 40 <= viewMaxY
+                ) {
+                  drawGardenPlots(
+                    ctx,
+                    est.gardenPlots,
+                    now,
+                    gs.seasonIndex,
+                    est.gardenX,
+                    est.gardenY,
+                    `Lahan ${est.ownerName}`,
+                    false
+                  );
+                }
+              }
             }
 
             // 3b. Lahan Pertanian Sewaan 5×8 (40 Petak) di Area 00 sebelah kiri jalan di atas rumah
@@ -1458,10 +1627,71 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                 b.y + b.height >= viewMinY &&
                 b.y - 60 <= viewMaxY
               ) {
+                const bannerLabel =
+                  b.id === 'rumah_player' ? `Rumah ${gs.playerName || 'Trainer'}` : undefined;
                 renderQueue.push({
                   sortY: b.y + b.height - 12,
-                  draw: () => drawBuilding(ctx, b, isEveningOrNight(gs.minuteOfDay)),
+                  draw: () =>
+                    drawBuilding(ctx, b, isEveningOrNight(gs.minuteOfDay), bannerLabel, true),
                 });
+              }
+            }
+
+            // Rumah, Penjaga Rumah, & Pekerja Kebun milik pemain lain di Area 00
+            if (activeAreaId === 'area_0') {
+              const houseTemplate = BUILDINGS.rumah_player;
+              for (const est of otherArea0Estates) {
+                const estHouse: BuildingPlacement = {
+                  ...houseTemplate,
+                  x: est.houseX,
+                  y: est.houseY,
+                  doorX: est.houseX + houseTemplate.width / 2,
+                  doorY: est.houseY + houseTemplate.height,
+                };
+                if (
+                  estHouse.x + estHouse.width >= viewMinX &&
+                  estHouse.x <= viewMaxX &&
+                  estHouse.y + estHouse.height >= viewMinY &&
+                  estHouse.y - 60 <= viewMaxY
+                ) {
+                  renderQueue.push({
+                    sortY: estHouse.y + estHouse.height - 12,
+                    draw: () =>
+                      drawBuilding(
+                        ctx,
+                        estHouse,
+                        isEveningOrNight(gs.minuteOfDay),
+                        `Rumah ${est.ownerName}`,
+                        false
+                      ),
+                  });
+                }
+
+                if (est.guardPokemon) {
+                  const gx = estHouse.doorX - 58;
+                  const gy = estHouse.doorY - 8;
+                  if (gx >= viewMinX && gx <= viewMaxX && gy >= viewMinY && gy <= viewMaxY) {
+                    const gSnap = est.guardPokemon;
+                    const fainted = est.guardFainted;
+                    renderQueue.push({
+                      sortY: gy + 10,
+                      draw: () =>
+                        drawGuardPokemon(ctx, gSnap.speciesId, gSnap.level, gx, gy, fainted, now),
+                    });
+                  }
+                }
+
+                if (est.workerSpeciesId) {
+                  const wx = est.gardenX + 60 + Math.sin(now * 0.001 + est.gardenX) * 44;
+                  const wy = est.gardenY + 120 + Math.cos(now * 0.0012 + est.gardenY) * 44;
+                  if (wx >= viewMinX && wx <= viewMaxX && wy >= viewMinY && wy <= viewMaxY) {
+                    const wSpeciesId = est.workerSpeciesId;
+                    renderQueue.push({
+                      sortY: wy + 10,
+                      draw: () => drawWorkerPokemon(ctx, wSpeciesId, wx, wy, now),
+                    });
+                  }
+                }
               }
             }
 
@@ -1493,7 +1723,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               });
             }
 
-            // Pekerja Kebun di Area 00
+            // Pekerja Kebun & Penjaga Rumah Player sendiri di Area 00
             if (
               activeAreaId === 'area_0' &&
               gs.workerPokemonUid &&
@@ -1510,6 +1740,31 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                   sortY: sim.workerPos.y + 10,
                   draw: () => drawWorkerPokemon(ctx, workerPoke.speciesId, sim.workerPos.x, sim.workerPos.y, now),
                 });
+              }
+            }
+
+            if (activeAreaId === 'area_0' && gs.guardPokemonUid) {
+              const guardPoke =
+                gs.storage.find((p) => p.uid === gs.guardPokemonUid) ||
+                gs.team.find((p) => p.uid === gs.guardPokemonUid);
+              if (guardPoke) {
+                const gx = BUILDINGS.rumah_player.doorX - 58;
+                const gy = BUILDINGS.rumah_player.doorY - 8;
+                if (gx >= viewMinX && gx <= viewMaxX && gy >= viewMinY && gy <= viewMaxY) {
+                  renderQueue.push({
+                    sortY: gy + 10,
+                    draw: () =>
+                      drawGuardPokemon(
+                        ctx,
+                        guardPoke.speciesId,
+                        guardPoke.level,
+                        gx,
+                        gy,
+                        Boolean(gs.guardFainted),
+                        now
+                      ),
+                  });
+                }
               }
             }
 
@@ -1679,7 +1934,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (modeRef.current === 'LAYOUT' && layoutEditing && area0LayoutRef.current) {
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       const point = getPointerWorldPosition(e);
       if (!point || point.areaId !== 'area_0') return;
 
@@ -1719,13 +1974,20 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
       if (kind) {
         e.preventDefault();
+        const initialCopy = { ...layout };
         layoutDragRef.current = {
           kind,
+          pointerId: e.pointerId,
           offsetX: point.worldX - originX,
           offsetY: point.worldY - originY,
-          startLayout: { ...layout },
+          startLayout: initialCopy,
+          currentLayout: initialCopy,
         };
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore pointer capture errors
+        }
       }
       return;
     }
@@ -1783,6 +2045,61 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       }
     }
 
+    // Cek klik langsung pada rumah atau kebun pemain lain di Area 00
+    if (sim.areaId === 'area_0') {
+      const otherEstates = area0EstatesRef.current.filter(
+        (est) => est.ownerUid !== currentUidRef.current
+      );
+      const houseTemplate = BUILDINGS.rumah_player;
+      const gTotalW =
+        GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW + (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap;
+      const gTotalH =
+        GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap;
+
+      for (const est of otherEstates) {
+        const doorX = est.houseX + houseTemplate.width / 2;
+        const doorY = est.houseY + houseTemplate.height;
+        const clickedHouse =
+          worldX >= est.houseX &&
+          worldX <= est.houseX + houseTemplate.width &&
+          worldY >= est.houseY - 34 &&
+          worldY <= est.houseY + houseTemplate.height + 36;
+        const clickedGarden =
+          worldX >= est.gardenX - 10 &&
+          worldX <= est.gardenX + gTotalW + 10 &&
+          worldY >= est.gardenY - 34 &&
+          worldY <= est.gardenY + gTotalH + 10;
+
+        if (clickedHouse || clickedGarden) {
+          const targetX = clickedHouse ? doorX : est.gardenX + gTotalW / 2;
+          const targetY = clickedHouse ? doorY : est.gardenY + gTotalH + 22;
+          const dDoor = Math.hypot(sim.px - doorX, sim.py - doorY);
+          const nearGX = clamp(sim.px, est.gardenX, est.gardenX + gTotalW);
+          const nearGY = clamp(sim.py, est.gardenY, est.gardenY + gTotalH);
+          const dGarden = Math.hypot(sim.px - nearGX, sim.py - nearGY);
+          if (dDoor <= MAX_INTERACTION_DIST_DOOR || dGarden <= MAX_INTERACTION_DIST_PLOT) {
+            soundEngine.playClick();
+            callbacksRef.current.onVisitEstate?.(est.ownerUid);
+            return;
+          }
+          sim.targetX = targetX;
+          sim.targetY = targetY;
+          sim.pendingVisitEstate = est.ownerUid;
+          sim.pendingBuilding = null;
+          sim.pendingShip = null;
+          sim.pendingPlot = null;
+          sim.pendingRentedPlot = null;
+          sim.pendingForage = null;
+          sim.clickPath = [];
+          sim.clickPathGoalKey = '';
+          sim.clickStuckAnchor = null;
+          sim.manualOverrideUntil = performance.now() + 1800;
+          sim.ripple = { x: targetX, y: targetY, startedAt: performance.now() };
+          return;
+        }
+      }
+    }
+
     // Cek klik langsung pada bangunan di area aktif
     for (const b of Object.values(BUILDINGS)) {
       if (
@@ -1800,6 +2117,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         sim.targetX = b.doorX;
         sim.targetY = b.doorY;
         sim.pendingBuilding = b.id;
+        sim.pendingVisitEstate = null;
         sim.pendingShip = null;
         sim.pendingPlot = null;
         sim.pendingRentedPlot = null;
@@ -1960,7 +2278,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     }
 
     // Click-to-walk biasa (proyeksikan titik tujuan agar di luar obyek padat)
-    const staticRects = getStaticCollisionRects(sim.areaId);
+    const otherClickEstates =
+      sim.areaId === 'area_0'
+        ? area0EstatesRef.current.filter((est) => est.ownerUid !== currentUidRef.current)
+        : [];
+    const staticRects =
+      otherClickEstates.length > 0
+        ? [...getStaticCollisionRects(sim.areaId), ...getEstateCollisionRects(otherClickEstates)]
+        : getStaticCollisionRects(sim.areaId);
     const safeCircles = getCircleObstacles(
       sim.areaId,
       stateRef.current,
@@ -1978,6 +2303,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     );
 
     sim.pendingBuilding = null;
+    sim.pendingVisitEstate = null;
     sim.pendingShip = null;
     sim.pendingPlot = null;
     sim.pendingRentedPlot = null;
@@ -1993,73 +2319,89 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = layoutDragRef.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
 
     const point = getPointerWorldPosition(e);
     if (!point) return;
-    const snap = (value: number) => Math.round(value);
-    let nextLayout: Area0Layout;
-    if (drag.kind === 'house') {
-      const houseX = snap(point.worldX - drag.offsetX);
-      const houseY = snap(point.worldY - drag.offsetY);
-      nextLayout = {
-        houseX,
-        houseY,
-        gardenX: drag.startLayout.gardenX + houseX - drag.startLayout.houseX,
-        gardenY: drag.startLayout.gardenY + houseY - drag.startLayout.houseY,
-      };
-    } else {
-      nextLayout = {
-        ...drag.startLayout,
-        gardenX: snap(point.worldX - drag.offsetX),
-        gardenY: snap(point.worldY - drag.offsetY),
-      };
-    }
+    const rawLayout: Area0Layout =
+      drag.kind === 'house'
+        ? {
+            ...drag.startLayout,
+            houseX: Math.round(point.worldX - drag.offsetX),
+            houseY: Math.round(point.worldY - drag.offsetY),
+          }
+        : {
+            ...drag.startLayout,
+            gardenX: Math.round(point.worldX - drag.offsetX),
+            gardenY: Math.round(point.worldY - drag.offsetY),
+          };
 
+    const otherEstates = area0EstatesRef.current.filter(
+      (est) => est.ownerUid !== currentUidRef.current
+    );
+    const nextLayout = clampArea0Layout(rawLayout, drag.kind, otherEstates);
+    drag.currentLayout = nextLayout;
     area0LayoutRef.current = nextLayout;
     callbacksRef.current.onArea0LayoutPreview?.(nextLayout);
-    const blocked = !isValidArea0Layout(nextLayout);
+
+    const blocked = !isValidArea0Layout(nextLayout, otherEstates);
     if (blocked !== layoutBlockedRef.current) {
       layoutBlockedRef.current = blocked;
       callbacksRef.current.onArea0LayoutBlocked?.(blocked);
     }
   };
 
-  const releaseLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const finalizeLayoutDrag = (pointerId?: number, canvasEl?: HTMLCanvasElement | null) => {
     const drag = layoutDragRef.current;
     if (!drag) return;
+    if (pointerId !== undefined && drag.pointerId !== pointerId) return;
     layoutDragRef.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+
+    if (canvasEl && pointerId !== undefined) {
+      try {
+        if (canvasEl.hasPointerCapture(pointerId)) {
+          canvasEl.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // ignore
+      }
     }
 
-    const layout = area0LayoutRef.current;
-    if (!layout || !isValidArea0Layout(layout)) {
-      area0LayoutRef.current = drag.startLayout;
-      callbacksRef.current.onArea0LayoutPreview?.(drag.startLayout);
-      layoutBlockedRef.current = true;
-      callbacksRef.current.onArea0LayoutBlocked?.(true);
-      return;
-    }
+    const otherEstates = area0EstatesRef.current.filter(
+      (est) => est.ownerUid !== currentUidRef.current
+    );
+    const finalLayout = clampArea0Layout(drag.currentLayout, drag.kind, otherEstates);
+    area0LayoutRef.current = finalLayout;
+    callbacksRef.current.onArea0LayoutPreview?.(finalLayout);
+    const blocked = !isValidArea0Layout(finalLayout, otherEstates);
+    layoutBlockedRef.current = blocked;
+    callbacksRef.current.onArea0LayoutBlocked?.(blocked);
+    callbacksRef.current.onArea0LayoutDrop?.(finalLayout);
+  };
 
-    layoutBlockedRef.current = false;
-    callbacksRef.current.onArea0LayoutBlocked?.(false);
-    callbacksRef.current.onArea0LayoutDrop?.(layout);
+  useEffect(() => {
+    const onGlobalPointerUp = (ev: PointerEvent) => {
+      if (!layoutDragRef.current) return;
+      finalizeLayoutDrag(ev.pointerId, canvasRef.current);
+    };
+    const onWindowBlur = () => {
+      if (!layoutDragRef.current) return;
+      finalizeLayoutDrag(undefined, canvasRef.current);
+    };
+    window.addEventListener('pointerup', onGlobalPointerUp);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('pointerup', onGlobalPointerUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, []);
+
+  const releaseLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    finalizeLayoutDrag(e.pointerId, e.currentTarget);
   };
 
   const cancelLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = layoutDragRef.current;
-    if (!drag) return;
-    layoutDragRef.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    area0LayoutRef.current = drag.startLayout;
-    callbacksRef.current.onArea0LayoutPreview?.(drag.startLayout);
-    if (layoutBlockedRef.current) {
-      layoutBlockedRef.current = false;
-      callbacksRef.current.onArea0LayoutBlocked?.(false);
-    }
+    finalizeLayoutDrag(e.pointerId, e.currentTarget);
   };
 
   return (
@@ -2258,6 +2600,16 @@ interface AutoPlayPlan {
   }) => void;
 }
 
+const MIN_SEED_PRICE = Math.min(...BERRIES.map((b) => b.seedPrice));
+
+function hasActiveFarmWorker(gs: GameStateData): boolean {
+  if (!gs.workerPokemonUid) return false;
+  return (
+    gs.team.some((p) => p.uid === gs.workerPokemonUid) ||
+    gs.storage.some((p) => p.uid === gs.workerPokemonUid)
+  );
+}
+
 function planAutoPlayStep(
   gs: GameStateData,
   activeAreaId: AreaId,
@@ -2275,42 +2627,48 @@ function planAutoPlayStep(
     };
   }
 
+  const hasWorker = hasActiveFarmWorker(gs);
   const readyPlot = gs.gardenPlots.find((p) => p.readyToHarvest && p.berryId);
   const unwateredPlot = gs.gardenPlots.find((p) => p.berryId && !p.readyToHarvest && !p.watered);
   const emptyPlot = gs.gardenPlots.find((p) => !p.berryId);
   const totalSeeds = Object.values(gs.bag.seeds).reduce((sum, n) => sum + (n || 0), 0);
   const sellableCount = getSellableBerryCount(gs);
 
-  // 1. Tugas Kebun 25 Petak (5×5) di Area 00 (Panen -> Siram -> Tanam)
-  if (readyPlot) {
-    const center = getGardenPlotCenter(readyPlot.index);
-    const berryName = BERRY_MAP[readyPlot.berryId!]?.name || 'Berry';
-    return {
-      status: `Panen ${berryName} · Petak #${readyPlot.index + 1}`,
-      destArea: 'area_0',
-      destX: center.x,
-      destY: center.y,
-      arrivalRadius: 30,
-      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'HARVEST', plotIndex: readyPlot.index }),
-    };
+  // 1. Jika TIDAK ada Pokémon pekerja, Player menangani Panen -> Siram secara klasik
+  if (!hasWorker) {
+    if (readyPlot) {
+      const center = getGardenPlotCenter(readyPlot.index);
+      const berryName = BERRY_MAP[readyPlot.berryId!]?.name || 'Berry';
+      return {
+        status: `Panen ${berryName} · Petak #${readyPlot.index + 1}`,
+        destArea: 'area_0',
+        destX: center.x,
+        destY: center.y,
+        arrivalRadius: 30,
+        onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'HARVEST', plotIndex: readyPlot.index }),
+      };
+    }
+
+    if (unwateredPlot) {
+      const center = getGardenPlotCenter(unwateredPlot.index);
+      return {
+        status: `Siram tanaman · Petak #${unwateredPlot.index + 1}`,
+        destArea: 'area_0',
+        destX: center.x,
+        destY: center.y,
+        arrivalRadius: 30,
+        onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'WATER', plotIndex: unwateredPlot.index }),
+      };
+    }
   }
 
-  if (unwateredPlot) {
-    const center = getGardenPlotCenter(unwateredPlot.index);
-    return {
-      status: `Siram tanaman · Petak #${unwateredPlot.index + 1}`,
-      destArea: 'area_0',
-      destX: center.x,
-      destY: center.y,
-      arrivalRadius: 30,
-      onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'WATER', plotIndex: unwateredPlot.index }),
-    };
-  }
-
+  // 2. Tanam tanah kosong bila punya bibit (berlaku baik saat ada pekerja maupun klasik)
   if (emptyPlot && totalSeeds > 0) {
     const center = getGardenPlotCenter(emptyPlot.index);
     return {
-      status: `Tanam bibit · Petak #${emptyPlot.index + 1}`,
+      status: hasWorker
+        ? `Tanam bibit · Petak #${emptyPlot.index + 1} (Pekerja aktif)`
+        : `Tanam bibit · Petak #${emptyPlot.index + 1}`,
       destArea: 'area_0',
       destX: center.x,
       destY: center.y,
@@ -2319,8 +2677,34 @@ function planAutoPlayStep(
     };
   }
 
-  // 2. Beli bibit musiman di Poke Market (Area 1A) jika masih ada petak kosong / stok bibit tipis
-  if ((emptyPlot || totalSeeds < 6) && totalSeeds < GARDEN_PLOT_COUNT && gs.coins >= 12) {
+  // 3. Beli bibit di Poke Market (Area 1A)
+  if (hasWorker) {
+    // Mode Pekerja Aktif: beli bibit hanya saat ada petak kosong dan belum punya bibit
+    if (emptyPlot && totalSeeds === 0) {
+      if (gs.coins >= MIN_SEED_PRICE) {
+        const market = BUILDINGS.poke_market;
+        return {
+          status: 'Beli bibit untuk petak kosong (Pekerja aktif)',
+          destArea: 'area_1',
+          destX: market.doorX,
+          destY: market.doorY,
+          arrivalRadius: 58,
+          onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'BUY_SEEDS' }),
+        };
+      }
+      if (sellableCount > 0) {
+        const mart = BUILDINGS.poke_center_mart;
+        return {
+          status: `Jual ${sellableCount} Berry untuk beli bibit`,
+          destArea: 'area_1b',
+          destX: mart.doorX,
+          destY: mart.doorY,
+          arrivalRadius: 58,
+          onArrive: (cbs) => cbs.onAutoPlayAction({ type: 'SELL_BERRIES' }),
+        };
+      }
+    }
+  } else if ((emptyPlot || totalSeeds < 6) && totalSeeds < GARDEN_PLOT_COUNT && gs.coins >= MIN_SEED_PRICE) {
     const market = BUILDINGS.poke_market;
     return {
       status: 'Ke Poke Market beli bibit musiman',
@@ -2332,7 +2716,7 @@ function planAutoPlayStep(
     };
   }
 
-  // 3. Jual hasil panen & foraging di Poke Center & Mart (Area 1B)
+  // 4. Jual hasil panen & foraging di Poke Center & Mart (Area 1B) agar modal beli bibit lancar
   if (sellableCount >= 6) {
     const mart = BUILDINGS.poke_center_mart;
     return {
@@ -2345,7 +2729,7 @@ function planAutoPlayStep(
     };
   }
 
-  // 4. Foraging Berry liar di seluruh area daratan yang terhubung portal
+  // 5. Foraging Berry liar di seluruh area daratan yang terhubung portal
   let bestNode: ForageNodeDef | null = null;
   let bestScore = Infinity;
   for (const areaObj of Object.values(AREAS)) {
@@ -2368,7 +2752,9 @@ function planAutoPlayStep(
     const targetNode = bestNode;
     const berryName = BERRY_MAP[targetNode.berryId]?.name || 'Berry';
     return {
-      status: `Foraging ${berryName} · Area ${AREAS[targetNode.areaId].code}`,
+      status: hasWorker
+        ? `Mode Foraging · ${berryName} (Area ${AREAS[targetNode.areaId].code})`
+        : `Foraging ${berryName} · Area ${AREAS[targetNode.areaId].code}`,
       destArea: targetNode.areaId,
       destX: targetNode.x,
       destY: targetNode.y,
@@ -2378,7 +2764,7 @@ function planAutoPlayStep(
     };
   }
 
-  // 5. Jika semua kebun sudah beres & tidak ada semak siap petik, jual sisa Berry >= 2 atau tunggu di Area 00
+  // 6. Jika tidak ada semak siap petik, jual sisa Berry >= 2 atau tunggu di Area 00
   if (sellableCount >= 2) {
     const mart = BUILDINGS.poke_center_mart;
     return {
@@ -2392,7 +2778,9 @@ function planAutoPlayStep(
   }
 
   return {
-    status: 'Menunggu kebun & semak Berry bertumbuh',
+    status: hasWorker
+      ? 'Mode Foraging · Menunggu semak Berry bertumbuh'
+      : 'Menunggu kebun & semak Berry bertumbuh',
     destArea: 'area_0',
     destX: 2350,
     destY: 940,
@@ -2882,11 +3270,46 @@ function drawWarmLanterns(
   }
 }
 
+function drawEstateBanner(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  topY: number,
+  label: string,
+  isSelf: boolean
+) {
+  ctx.save();
+  ctx.font = '700 13px "Plus Jakarta Sans", "DM Sans", sans-serif';
+  const textW = ctx.measureText(label).width;
+  const padX = 10;
+  const bw = textW + padX * 2;
+  const bh = 22;
+  const bx = centerX - bw / 2;
+  const by = topY - bh - 6;
+
+  ctx.fillStyle = isSelf ? 'rgba(47, 133, 90, 0.92)' : 'rgba(74, 55, 40, 0.92)';
+  roundRect(ctx, bx, by, bw, bh, 6);
+  ctx.fill();
+
+  ctx.strokeStyle = isSelf ? '#FDE68A' : '#D9CCB4';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFDF8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, centerX, by + bh / 2 + 0.5);
+  ctx.restore();
+}
+
 function drawGardenPlots(
   ctx: CanvasRenderingContext2D,
   plots: GardenPlot[],
   now: number,
-  seasonIndex: number
+  seasonIndex: number,
+  originX = GARDEN_ORIGIN.x,
+  originY = GARDEN_ORIGIN.y,
+  label?: string,
+  isSelf = true
 ) {
   const totalW =
     GARDEN_ORIGIN.cols * GARDEN_ORIGIN.cellW + (GARDEN_ORIGIN.cols - 1) * GARDEN_ORIGIN.gap + 20;
@@ -2894,18 +3317,25 @@ function drawGardenPlots(
     GARDEN_ORIGIN.rows * GARDEN_ORIGIN.cellH + (GARDEN_ORIGIN.rows - 1) * GARDEN_ORIGIN.gap + 20;
 
   ctx.save();
-  // Pagar kayu area kebun 25 petak (5×5) bingkai 4 sisi sama rata tanpa teks
-  ctx.fillStyle = 'rgba(92, 64, 40, 0.9)';
-  roundRect(ctx, GARDEN_ORIGIN.x - 10, GARDEN_ORIGIN.y - 10, totalW, totalH, 9);
+  // Pagar kayu area kebun 25 petak (5×5) bingkai 4 sisi sama rata
+  ctx.fillStyle = isSelf ? 'rgba(92, 64, 40, 0.92)' : 'rgba(110, 72, 38, 0.92)';
+  roundRect(ctx, originX - 10, originY - 10, totalW, totalH, 9);
   ctx.fill();
 
-  ctx.fillStyle = '#E8D8B9';
-  roundRect(ctx, GARDEN_ORIGIN.x - 7, GARDEN_ORIGIN.y - 7, totalW - 6, totalH - 6, 7);
+  ctx.fillStyle = isSelf ? '#E8D8B9' : '#EFE2C8';
+  roundRect(ctx, originX - 7, originY - 7, totalW - 6, totalH - 6, 7);
   ctx.fill();
 
   for (let i = 0; i < GARDEN_PLOT_COUNT; i++) {
     const plot = plots[i];
-    const r = getGardenPlotRect(i);
+    const col = i % GARDEN_ORIGIN.cols;
+    const row = Math.floor(i / GARDEN_ORIGIN.cols);
+    const r = {
+      x: originX + col * (GARDEN_ORIGIN.cellW + GARDEN_ORIGIN.gap),
+      y: originY + row * (GARDEN_ORIGIN.cellH + GARDEN_ORIGIN.gap),
+      w: GARDEN_ORIGIN.cellW,
+      h: GARDEN_ORIGIN.cellH,
+    };
 
     // Tanah kering vs disiram
     ctx.fillStyle = plot?.watered ? '#6B4423' : '#9C6B3F';
@@ -2996,6 +3426,9 @@ function drawGardenPlots(
     }
   }
   ctx.restore();
+  if (label) {
+    drawEstateBanner(ctx, originX - 10 + totalW / 2, originY - 10, label, isSelf);
+  }
 }
 
 function drawRentedGardenPlots(
@@ -3294,7 +3727,9 @@ function drawPortals(ctx: CanvasRenderingContext2D, portals: PortalDef[], now: n
 function drawBuilding(
   ctx: CanvasRenderingContext2D,
   b: BuildingPlacement,
-  nightGlow: boolean
+  nightGlow: boolean,
+  bannerLabel?: string,
+  isSelf = true
 ) {
   ctx.save();
   // Bayangan kontak bangunan proporsional
@@ -3324,13 +3759,15 @@ function drawBuilding(
     ctx.fill();
   }
 
-
-
   // Keset pintu
-  ctx.fillStyle = 'rgba(217, 78, 65, 0.88)';
+  ctx.fillStyle = isSelf ? 'rgba(217, 78, 65, 0.88)' : 'rgba(180, 83, 9, 0.88)';
   roundRect(ctx, b.doorX - 30, b.doorY - 6, 60, 16, 6);
   ctx.fill();
   ctx.restore();
+
+  if (bannerLabel) {
+    drawEstateBanner(ctx, b.x + b.width / 2, b.y, bannerLabel, isSelf);
+  }
 }
 
 function drawWildPokemon(
@@ -3358,6 +3795,18 @@ function drawWildPokemon(
   ctx.restore();
 }
 
+function resolveWorldPokemonSprite(speciesId: string): { spritePath: string; spriteSize: number } {
+  const regular = POKEMON_SPECIES[speciesId];
+  if (regular) {
+    return { spritePath: regular.spritePath, spriteSize: regular.spriteSize };
+  }
+  const fusion = FUSION_FORMS[speciesId as FusionFormId];
+  if (fusion) {
+    return { spritePath: fusion.spritePath, spriteSize: 72 };
+  }
+  return { spritePath: POKEMON_SPECIES.pikachu.spritePath, spriteSize: 56 };
+}
+
 function drawWorkerPokemon(
   ctx: CanvasRenderingContext2D,
   speciesId: string,
@@ -3365,8 +3814,7 @@ function drawWorkerPokemon(
   y: number,
   now: number
 ) {
-  const species = POKEMON_SPECIES[speciesId];
-  const size = species.spriteSize;
+  const { spritePath, spriteSize: size } = resolveWorldPokemonSprite(speciesId);
   const bob = Math.sin(now * 0.008) * 3;
   ctx.save();
   ctx.fillStyle = 'rgba(47, 133, 90, 0.25)';
@@ -3374,19 +3822,58 @@ function drawWorkerPokemon(
   ctx.ellipse(x, y + 8, Math.max(22, size * 0.32), Math.max(9, size * 0.12), 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const img = getCachedAsset(species.spritePath, true);
+  const img = getCachedAsset(spritePath, true);
   if (img) {
     ctx.drawImage(img, x - size / 2, y + 12 - size + bob, size, size);
   }
-  ctx.font = '700 15px "DM Sans", sans-serif';
+  ctx.font = '700 13px "DM Sans", sans-serif';
   ctx.textAlign = 'center';
   const lbl = `Pekerja Kebun`;
-  const lw = ctx.measureText(lbl).width + 18;
+  const lw = ctx.measureText(lbl).width + 16;
   ctx.fillStyle = 'rgba(47, 133, 90, 0.92)';
-  roundRect(ctx, x - lw / 2, y + 16, lw, 24, 6);
+  roundRect(ctx, x - lw / 2, y + 16, lw, 22, 6);
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(lbl, x, y + 16 + 17);
+  ctx.fillText(lbl, x, y + 16 + 15);
+  ctx.restore();
+}
+
+function drawGuardPokemon(
+  ctx: CanvasRenderingContext2D,
+  speciesId: string,
+  level: number,
+  x: number,
+  y: number,
+  fainted: boolean,
+  now: number
+) {
+  const { spritePath, spriteSize: size } = resolveWorldPokemonSprite(speciesId);
+  const bob = fainted ? 0 : Math.sin(now * 0.006 + x * 0.02) * 2.5;
+  ctx.save();
+  ctx.fillStyle = fainted ? 'rgba(100, 116, 139, 0.28)' : 'rgba(217, 78, 65, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 8, Math.max(22, size * 0.32), Math.max(9, size * 0.12), 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = getCachedAsset(spritePath, true);
+  if (img) {
+    if (fainted) {
+      ctx.globalAlpha = 0.45;
+      ctx.filter = 'grayscale(100%)';
+    }
+    ctx.drawImage(img, x - size / 2, y + 12 - size + bob, size, size);
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
+  }
+  ctx.font = '700 12px "DM Sans", sans-serif';
+  ctx.textAlign = 'center';
+  const lbl = fainted ? `Penjaga Lv.${level} (Pingsan)` : `Penjaga Lv.${level}`;
+  const lw = ctx.measureText(lbl).width + 14;
+  ctx.fillStyle = fainted ? 'rgba(100, 116, 139, 0.92)' : 'rgba(217, 78, 65, 0.94)';
+  roundRect(ctx, x - lw / 2, y + 16, lw, 22, 6);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(lbl, x, y + 16 + 15);
   ctx.restore();
 }
 

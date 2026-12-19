@@ -16,6 +16,10 @@ import {
   FUSION_FORM_LIST,
   FUSION_FORMS,
   FUSION_MIN_LEVEL,
+  HYPER_FORM_LIST,
+  HYPER_FORMS,
+  HYPER_MIN_LEVEL,
+  MAX_HYPER_LEVEL,
   MAX_POKEMON_LEVEL,
   MEGA_ELIGIBLE_SPECIES_COUNT,
   MEGA_MIN_LEVEL,
@@ -23,19 +27,23 @@ import {
   POKEMON_LEVEL_STEP,
   POKEMON_SPECIES,
   canMegaEvolve,
+  computeHyperFormStats,
   createFusionPokemonInstance,
+  createHyperPokemonInstance,
   getMegaDisplayInfo,
   getPokemonCategoryBySpeciesId,
   getPokemonCategoryColor,
   getPokemonCategoryLabel,
   getTypeBadgeColor,
   matchFusionRecipes,
+  matchHyperRecipes,
 } from '../data/gameData';
 import {
   ActiveBattleState,
   BallId,
   FusionFormId,
   GameStateData,
+  HyperFormId,
   ImproveCardId,
   MoveDef,
   PokemonInstance,
@@ -85,16 +93,50 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   onFinishBattle,
 }) => {
   const [subMenu, setSubMenu] = useState<'MOVES' | 'IMPROVE' | 'BAG' | 'SWITCH'>('MOVES');
-  const [improveView, setImproveView] = useState<'OVERVIEW' | 'FUSION' | 'MEGA_CHOICE'>('OVERVIEW');
+  const [improveView, setImproveView] = useState<'OVERVIEW' | 'FUSION' | 'MEGA_CHOICE' | 'HYPER_CHOICE'>('OVERVIEW');
   const [selectedFusionUids, setSelectedFusionUids] = useState<string[]>([]);
   const [chosenFusionFormId, setChosenFusionFormId] = useState<FusionFormId | null>(null);
+  const [selectedHyperUids, setSelectedHyperUids] = useState<string[]>([]);
+  const [chosenHyperFormId, setChosenHyperFormId] = useState<HyperFormId | null>(null);
   const [animProgress, setAnimProgress] = useState(0); // 0..1 sepanjang fase aktif
   const wobblePlayedRef = useRef<number>(0);
 
   const playerPoke =
     gameState.team.find((p) => p.uid === gameState.activePokemonUid) || gameState.team[0];
-  const playerSp = POKEMON_SPECIES[playerPoke.speciesId];
-  const enemySp = POKEMON_SPECIES[battle.enemy.speciesId];
+  const rawPlayerSp = POKEMON_SPECIES[playerPoke.speciesId];
+  const fusionPlayerSp = FUSION_FORMS[playerPoke.speciesId as FusionFormId];
+  const playerSp =
+    rawPlayerSp ||
+    (fusionPlayerSp
+      ? {
+          ...POKEMON_SPECIES.pikachu,
+          id: fusionPlayerSp.id,
+          name: fusionPlayerSp.name,
+          types: fusionPlayerSp.types,
+          spritePath: fusionPlayerSp.spritePath,
+          moves: fusionPlayerSp.moves,
+          category: 'strong' as const,
+        }
+      : POKEMON_SPECIES.pikachu);
+  const rawEnemySp = POKEMON_SPECIES[battle.enemy.speciesId];
+  const fusionEnemySp = FUSION_FORMS[battle.enemy.speciesId as FusionFormId];
+  const enemySp =
+    rawEnemySp ||
+    (fusionEnemySp
+      ? {
+          ...POKEMON_SPECIES.pikachu,
+          id: fusionEnemySp.id,
+          name: fusionEnemySp.name,
+          types: fusionEnemySp.types,
+          spritePath: fusionEnemySp.spritePath,
+          moves: fusionEnemySp.moves,
+          category: 'strong' as const,
+          uncatchable: true,
+          catchRate: 0,
+          baseExpYield: 180,
+          coinReward: 200,
+        }
+      : POKEMON_SPECIES.pikachu);
   const enemyUncatchable =
     Boolean(battle.isUncatchable) ||
     Boolean(enemySp?.uncatchable) ||
@@ -111,7 +153,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
   const stagePlayerPoke: PokemonInstance =
     battle.improve.hyperActive
-      ? battle.improve.fusionActive && battle.improve.fusionPokemon
+      ? battle.improve.hyperPokemon
+        ? battle.improve.hyperPokemon
+        : battle.improve.fusionActive && battle.improve.fusionPokemon
         ? {
             ...battle.improve.fusionPokemon,
             level: battle.improve.fusionPokemon.level + POKEMON_LEVEL_STEP,
@@ -143,7 +187,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     spritePath: string;
     moves: typeof playerSp.moves;
   } =
-    battle.improve.fusionActive && battle.improve.fusionFormId
+    battle.improve.hyperActive && battle.improve.hyperPokemon && battle.improve.hyperFormId
+      ? {
+          name: HYPER_FORMS[battle.improve.hyperFormId].name,
+          types: HYPER_FORMS[battle.improve.hyperFormId].types,
+          spritePath: HYPER_FORMS[battle.improve.hyperFormId].spritePath,
+          moves: HYPER_FORMS[battle.improve.hyperFormId].moves,
+        }
+      : battle.improve.fusionActive && battle.improve.fusionFormId
       ? {
           name: battle.improve.hyperActive
             ? `Hyper ${FUSION_FORMS[battle.improve.fusionFormId].name}`
@@ -271,6 +322,47 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           } else {
             // Serangan lawan selesai
             if (
+              b.improve.hyperActive &&
+              b.improve.hyperPokemon &&
+              b.improve.hyperFormId
+            ) {
+              const hyperSp = HYPER_FORMS[b.improve.hyperFormId];
+              if (act.targetNextHp <= 0) {
+                soundEngine.playFaint();
+                onUpdateBattle({
+                  ...b,
+                  improve: {
+                    ...b.improve,
+                    hyperPokemon: { ...b.improve.hyperPokemon, hp: 0 },
+                  },
+                  phase: 'FAINT_ANIM',
+                  phaseStartedAt: performance.now(),
+                  phaseDurationMs: BATTLE_FAINT_DURATION_MS,
+                  floatingDamage: null,
+                  pendingAction: {
+                    kind: 'FAINT',
+                    faintTarget: 'player',
+                    afterFaint: 'revert_fusion',
+                    faintedName: hyperSp.name,
+                  },
+                  logMessage: `HP ${hyperSp.name} = 0! Wujud Hyper terurai...`,
+                });
+              } else {
+                onUpdateBattle({
+                  ...b,
+                  improve: {
+                    ...b.improve,
+                    hyperPokemon: { ...b.improve.hyperPokemon, hp: act.targetNextHp },
+                  },
+                  phase: 'PLAYER_CHOICE',
+                  phaseStartedAt: performance.now(),
+                  phaseDurationMs: 0,
+                  floatingDamage: null,
+                  pendingAction: null,
+                  logMessage: `Giliran ${hyperSp.name}! Pilih tindakan selanjutnya.`,
+                });
+              }
+            } else if (
               b.improve.fusionActive &&
               b.improve.fusionPokemon &&
               b.improve.fusionFormId
@@ -372,19 +464,25 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               logMessage: `Menang! ${enemySp.name} dikalahkan (+${expGain} EXP, +${coinGain} Koin).`,
             });
           } else if (act.afterFaint === 'revert_fusion') {
+            const wasHyperArceus = Boolean(b.improve.hyperPokemon);
             onUpdateBattle({
               ...b,
               improve: {
                 ...b.improve,
                 fusionPokemon: undefined,
                 hyperActive: false,
+                hyperFormId: undefined,
+                hyperPokemon: undefined,
+                hyperIngredientNames: undefined,
               },
               phase: 'PLAYER_CHOICE',
               phaseStartedAt: performance.now(),
               phaseDurationMs: 0,
               floatingDamage: null,
               pendingAction: null,
-              logMessage: `Wujud Fusion ${act.faintedName} pingsan dan terurai! ${playerSpNameRef.current} kembali ke arena.`,
+              logMessage: wasHyperArceus
+                ? `Wujud Hyper ${act.faintedName} pingsan dan terurai! ${playerSpNameRef.current} kembali ke arena.`
+                : `Wujud Fusion ${act.faintedName} pingsan dan terurai! ${playerSpNameRef.current} kembali ke arena.`,
             });
           } else {
             const aliveOther = teamRef.current.find(
@@ -473,7 +571,15 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           });
         } else if (b.phase === 'ITEM_ANIM' && b.pendingAction?.kind === 'USE_BERRY') {
           const act = b.pendingAction;
-          if (b.improve.fusionActive && b.improve.fusionPokemon) {
+          if (b.improve.hyperActive && b.improve.hyperPokemon) {
+            onConsumeBerryOnly(act.berryId);
+            const updatedHyper = { ...b.improve.hyperPokemon, hp: act.targetNextHp };
+            triggerEnemyAttack(b.enemy, updatedHyper, {
+              ...b,
+              improve: { ...b.improve, hyperPokemon: updatedHyper },
+              logMessage: `${stagePlayerDisplay.name} memakan ${act.berryName}! Pemulihan +${act.healAmount} HP berhasil.`,
+            });
+          } else if (b.improve.fusionActive && b.improve.fusionPokemon) {
             onConsumeBerryOnly(act.berryId);
             const updatedFusion = { ...b.improve.fusionPokemon, hp: act.targetNextHp };
             triggerEnemyAttack(b.enemy, updatedFusion, {
@@ -547,7 +653,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         targetNextHp: nextHp,
         nextTurnAfterAnim: nextHp <= 0 ? 'end_lose' : 'player_choice',
       },
-      logMessage: `${enemySp.name} liar menggunakan ${move.name}! ${effectivenessLabel}`.trim(),
+      logMessage: currentBattle.raidTarget
+        ? `Penjaga ${enemySp.name} menggunakan ${move.name}! ${effectivenessLabel}`.trim()
+        : `${enemySp.name} liar menggunakan ${move.name}! ${effectivenessLabel}`.trim(),
     });
   };
 
@@ -628,11 +736,15 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
     soundEngine.playHeal();
     const currentHp =
-      battle.improve.fusionActive && battle.improve.fusionPokemon
+      battle.improve.hyperActive && battle.improve.hyperPokemon
+        ? battle.improve.hyperPokemon.hp
+        : battle.improve.fusionActive && battle.improve.fusionPokemon
         ? battle.improve.fusionPokemon.hp
         : stagePlayerPoke.hp;
     const maxHp =
-      battle.improve.fusionActive && battle.improve.fusionPokemon
+      battle.improve.hyperActive && battle.improve.hyperPokemon
+        ? battle.improve.hyperPokemon.maxHp
+        : battle.improve.fusionActive && battle.improve.fusionPokemon
         ? battle.improve.fusionPokemon.maxHp
         : stagePlayerPoke.maxHp;
     const newHp = Math.min(maxHp, currentHp + berry.healAmount);
@@ -685,6 +797,33 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     return matchedFusionForms[0];
   }, [matchedFusionForms, chosenFusionFormId]);
 
+  const selectedHyperPokemon = useMemo(
+    () =>
+      ownedRoster
+        .filter((item) => selectedHyperUids.includes(item.pokemon.uid))
+        .map((item) => item.pokemon),
+    [ownedRoster, selectedHyperUids]
+  );
+
+  const matchedHyperMatches = useMemo(
+    () => matchHyperRecipes(selectedHyperPokemon),
+    [selectedHyperPokemon]
+  );
+
+  const activeHyperPreview = useMemo(() => {
+    if (matchedHyperMatches.length === 0) return null;
+    if (chosenHyperFormId) {
+      const explicit = matchedHyperMatches.find((m) => m.form.id === chosenHyperFormId);
+      if (explicit) return explicit;
+    }
+    return matchedHyperMatches[0];
+  }, [matchedHyperMatches, chosenHyperFormId]);
+
+  const hyperEligibleCount = useMemo(
+    () => ownedRoster.filter((item) => item.pokemon.level >= HYPER_MIN_LEVEL).length,
+    [ownedRoster]
+  );
+
   const megaEligible = canMegaEvolve(playerPoke.speciesId);
   const megaLevelOk = playerPoke.level >= MEGA_MIN_LEVEL;
   const fusionEligibleCount = useMemo(
@@ -697,7 +836,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   const hyperBaseReady =
     battle.improve.megaActive ||
     Boolean(battle.improve.fusionActive && battle.improve.fusionPokemon && battle.improve.fusionFormId);
-  const hyperCanActivate =
+  const hyperCanOpenMenu = !battle.improve.hyperActive && hyperCardUses >= 1;
+  const hyperCanActivateLegacy =
     !battle.improve.hyperActive &&
     hyperBaseReady &&
     hyperCardUses >= 1;
@@ -818,8 +958,84 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     });
   };
 
+  const handleToggleHyperUid = (uid: string) => {
+    const entry = ownedRoster.find((item) => item.pokemon.uid === uid);
+    if (!entry || entry.pokemon.level < HYPER_MIN_LEVEL) return;
+    soundEngine.playClick();
+    setSelectedHyperUids((prev) => {
+      if (prev.includes(uid)) {
+        return prev.filter((id) => id !== uid);
+      }
+      if (prev.length >= 3) return prev;
+      return [...prev, uid];
+    });
+  };
+
+  const handleQuickFillHyperRecipe = (requiredSpeciesIds: string[], formId: HyperFormId) => {
+    soundEngine.playClick();
+    const picked: string[] = [];
+    for (const reqId of requiredSpeciesIds) {
+      const match = ownedRoster.find(
+        (item) =>
+          item.pokemon.speciesId === reqId &&
+          item.pokemon.level >= HYPER_MIN_LEVEL &&
+          !picked.includes(item.pokemon.uid)
+      );
+      if (match) picked.push(match.pokemon.uid);
+    }
+    setSelectedHyperUids(picked);
+    setChosenHyperFormId(formId);
+  };
+
+  const handleActivateHyperArceus = () => {
+    if (
+      battle.phase !== 'PLAYER_CHOICE' ||
+      battle.improve.hyperActive ||
+      hyperCardUses < 1 ||
+      !activeHyperPreview ||
+      selectedHyperPokemon.length < 2 ||
+      selectedHyperPokemon.length > 3 ||
+      !selectedHyperPokemon.every((p) => p.level >= HYPER_MIN_LEVEL)
+    ) {
+      return;
+    }
+    onConsumeImproveCard('hyper_card');
+    const form = activeHyperPreview.form;
+    const hyperInstance = createHyperPokemonInstance(form.id);
+    const ingredientNames = selectedHyperPokemon.map(
+      (p) => POKEMON_SPECIES[p.speciesId]?.name || p.speciesId
+    );
+    soundEngine.playImproveCharge(1);
+    setImproveView('OVERVIEW');
+    setSubMenu('MOVES');
+    onUpdateBattle({
+      ...battle,
+      phase: 'IMPROVE_ANIM',
+      phaseStartedAt: performance.now(),
+      phaseDurationMs: BATTLE_IMPROVE_DURATION_MS,
+      pendingAction: {
+        kind: 'IMPROVE',
+        improveType: 'HYPER',
+        nextImproveState: {
+          ...battle.improve,
+          megaActive: false,
+          megaForm: undefined,
+          fusionActive: false,
+          fusionFormId: undefined,
+          fusionPokemon: undefined,
+          hyperActive: true,
+          hyperFormId: form.id,
+          hyperPokemon: hyperInstance,
+          hyperIngredientNames: ingredientNames,
+        },
+        completionLog: `HYPER AKTIF! ${ingredientNames.join(' + ')} membangkitkan ${form.name} Lv.${MAX_HYPER_LEVEL} (Normal · Tahan 0.75×)!`,
+      },
+      logMessage: `Membangkitkan ${form.name} Lv.${MAX_HYPER_LEVEL} dari ${ingredientNames.join(' + ')}... (5 detik)`,
+    });
+  };
+
   const handleActivateHyper = () => {
-    if (battle.phase !== 'PLAYER_CHOICE' || !hyperCanActivate) {
+    if (battle.phase !== 'PLAYER_CHOICE' || !hyperCanActivateLegacy) {
       return;
     }
     onConsumeImproveCard('hyper_card');
@@ -840,7 +1056,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           ...battle.improve,
           hyperActive: true,
         },
-        completionLog: `⚡ HYPER AKTIF! ${hyperName} (Lv.${nextHyperLevel}) menggabungkan kekuatan Fusion & Mega dengan Hyper Card!`,
+        completionLog: `HYPER AKTIF! ${hyperName} (Lv.${nextHyperLevel}) menggabungkan kekuatan Fusion & Mega dengan Hyper Card!`,
       },
       logMessage: `Mengaktifkan Hyper (${stagePlayerDisplay.name} → ${hyperName} Lv.${nextHyperLevel}) dengan Hyper Card... (5 detik)`,
     });
@@ -985,7 +1201,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     ? '✨ Mega Evolution Transformasi ✨'
                     : improveType === 'FUSION'
                     ? '🔮 Konvergensi Energi Fusion 🔮'
-                    : '⚡ Transformasi Hyper (Mega + Fusion) ⚡'}
+                    : '⚡ Transformasi Hyper Pokémon ⚡'}
                 </span>
                 <span>{(5 * (1 - animProgress)).toFixed(1)}s</span>
               </div>
@@ -1011,7 +1227,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     style={{ animationDuration: '4s' }}
                   />
                   <img
-                    src={stagePlayerDisplay.spritePath}
+                    src={
+                      improveType === 'HYPER' &&
+                      battle.pendingAction?.kind === 'IMPROVE' &&
+                      battle.pendingAction.nextImproveState.hyperFormId
+                        ? HYPER_FORMS[battle.pendingAction.nextImproveState.hyperFormId].spritePath
+                        : stagePlayerDisplay.spritePath
+                    }
                     alt="Improving"
                     referrerPolicy="no-referrer"
                     className="w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-[0_0_25px_rgba(255,255,255,0.8)] scale-110 transition-transform duration-500"
@@ -1026,7 +1248,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                       ? `Membangkitkan Kekuatan Sejati ${playerSp.name}...`
                       : improveType === 'FUSION'
                       ? 'Menyatukan Jiwa & Raga Pokémon ke Wujud Tertinggi...'
-                      : 'Menggabungkan Kekuatan Fusion & Mega dengan Cyanmax Berry...'}
+                      : battle.pendingAction?.kind === 'IMPROVE' &&
+                        battle.pendingAction.nextImproveState.hyperFormId
+                      ? `Membangkitkan ${HYPER_FORMS[battle.pendingAction.nextImproveState.hyperFormId].name} dengan Hyper Card...`
+                      : 'Menggabungkan Kekuatan Fusion & Mega dengan Hyper Card...'}
                   </div>
                   <div className="text-xs text-[#E5D8BC]">
                     Transformasi 5 detik sedang berlangsung · Harap tunggu sebentar
@@ -1061,7 +1286,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               </div>
               <div className="mt-1 flex items-center justify-between gap-2 text-[16.5px] leading-snug text-[#7A6652] tabular-nums">
                 {(() => {
-                  const playerStageCatLabel = battle.improve.fusionActive
+                  const playerStageCatLabel = battle.improve.hyperActive && battle.improve.hyperPokemon
+                    ? 'Hyper'
+                    : battle.improve.fusionActive
                     ? 'Fusion'
                     : battle.improve.megaActive
                     ? 'Mega'
@@ -1108,7 +1335,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   )}
                   {stageMode === 'HYPER' && (
                     <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[15px] leading-tight font-bold">
-                      HYPER · MEGA + FUSION · CYANMAX
+                      {battle.improve.hyperPokemon
+                        ? 'HYPER · NORMAL · TAHAN 0.75×'
+                        : 'HYPER · MEGA + FUSION'}
                     </span>
                   )}
                 </div>
@@ -1344,7 +1573,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               </div>
               {enemyUncatchable ? (
                 <div className="mt-1 text-[14px] leading-tight font-bold text-[#DC2626]">
-                  Markas Tim Rocket · Tidak Bisa Ditangkap
+                  {battle.raidTarget
+                    ? `Penjaga Rumah ${battle.raidTarget.ownerName} · Tidak Bisa Ditangkap`
+                    : 'Markas Tim Rocket · Tidak Bisa Ditangkap'}
                 </div>
               ) : (
                 lowHpGuaranteed && (
@@ -1573,8 +1804,11 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
 
                   <button
                     type="button"
-                    disabled={!hyperCanActivate}
-                    onClick={handleActivateHyper}
+                    disabled={!hyperCanOpenMenu}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setImproveView('HYPER_CHOICE');
+                    }}
                     className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#0891B2] disabled:opacity-55 text-left transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1585,7 +1819,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                         className={`text-[15px] leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
                           battle.improve.hyperActive
                             ? 'bg-[#2F855A]'
-                            : hyperCanActivate
+                            : hyperCanOpenMenu
                             ? 'bg-[#0891B2]'
                             : 'bg-[#7A6652]'
                         }`}
@@ -1594,15 +1828,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                           ? 'Hyper Aktif'
                           : hyperCardUses < 1
                           ? 'Butuh Hyper Card'
-                          : !hyperBaseReady
-                          ? 'Butuh Mega/Fusion'
                           : `Kartu: ${hyperCardUses}×`}
                       </span>
                     </div>
                     <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
                       {hyperCardUses < 1
                         ? 'Hyper Card habis (0×). Beli di Poke Center & Mart (50.000 Koin · 10× pakai).'
-                        : `Gabungan Fusion & Mega (+${POKEMON_LEVEL_STEP} Lv) pakai 1× Hyper Card (Sisa: ${hyperCardUses}×).`}
+                        : `Arceus / Shadow / Shine (min. Lv.${HYPER_MIN_LEVEL}) atau upgrade Mega/Fusion (${hyperCardUses}×).`}
                     </div>
                   </button>
                 </div>
@@ -1818,6 +2050,201 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 </div>
               )}
 
+              {subMenu === 'IMPROVE' && improveView === 'HYPER_CHOICE' && (
+                <div className="space-y-2.5 p-3 rounded-xl bg-[#FFFDF8] border border-[#0891B2]/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setImproveView('OVERVIEW');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFE6D2] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Kembali</span>
+                      </button>
+                      <span className="font-display text-sm font-bold text-[#4A3728]">
+                        Hyper Pokémon (Min. Lv.{HYPER_MIN_LEVEL} · 1× Hyper Card)
+                      </span>
+                    </div>
+                    <span className="text-xs font-semibold text-[#0891B2] tabular-nums">
+                      Terpilih: {selectedHyperUids.length}/3 · Siap Lv.{HYPER_MIN_LEVEL}+: {hyperEligibleCount}
+                    </span>
+                  </div>
+
+                  {hyperBaseReady && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[#ECFEFF] border border-[#67E8F9]">
+                      <div className="text-xs text-[#155E75]">
+                        <span className="font-bold">Upgrade Mega/Fusion Aktif:</span>{' '}
+                        {stagePlayerDisplay.name} → Hyper (+{POKEMON_LEVEL_STEP} Lv)
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!hyperCanActivateLegacy}
+                        onClick={handleActivateHyper}
+                        className="px-3 py-1.5 rounded-lg bg-[#0891B2] text-white text-xs font-bold hover:bg-[#0E7490] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                      >
+                        Upgrade Sekarang (1× Kartu)
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 3 Wujud Hyper Arceus */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    {HYPER_FORM_LIST.map((form) => {
+                      const stats = computeHyperFormStats(form.id);
+                      const isMatchedForm = activeHyperPreview?.form.id === form.id;
+                      return (
+                        <div
+                          key={form.id}
+                          className={`p-2.5 rounded-xl border transition-colors ${
+                            isMatchedForm
+                              ? 'bg-[#ECFEFF] border-[#0891B2]'
+                              : 'bg-[#F7F1E3] border-[#D9CCB4]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 mb-2">
+                            <img
+                              src={form.spritePath}
+                              alt={form.name}
+                              referrerPolicy="no-referrer"
+                              className="w-11 h-11 object-contain rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] p-0.5 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-display text-xs font-bold text-[#4A3728] truncate">
+                                {form.name}
+                              </div>
+                              <div className="text-[11px] font-semibold text-[#0891B2] tabular-nums">
+                                Lv.{MAX_HYPER_LEVEL} · Power {stats.total.toLocaleString('id-ID')}
+                              </div>
+                              <div className="text-[10px] text-[#7A6652]">
+                                Normal · Tahan 0.75×
+                              </div>
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            {form.recipes.map((recipe, idx) => {
+                              const hasAll = recipe.every((reqId) =>
+                                ownedRoster.some(
+                                  (item) =>
+                                    item.pokemon.speciesId === reqId &&
+                                    item.pokemon.level >= HYPER_MIN_LEVEL
+                                )
+                              );
+                              const recipeLabel = recipe
+                                .map((id) => POKEMON_SPECIES[id]?.name || id)
+                                .join(' + ');
+                              return (
+                                <button
+                                  key={`${form.id}_rec_${idx}`}
+                                  type="button"
+                                  disabled={!hasAll}
+                                  onClick={() => handleQuickFillHyperRecipe(recipe, form.id)}
+                                  className={`w-full px-2 py-1 rounded border text-[10px] font-semibold flex items-center justify-between gap-1 text-left transition-colors ${
+                                    hasAll
+                                      ? 'bg-[#FFFDF8] border-[#0891B2]/60 text-[#0E7490] hover:bg-[#CFFAFE] cursor-pointer'
+                                      : 'bg-[#EFE6D2]/60 border-[#D9CCB4] text-[#7A6652] opacity-70 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <span className="truncate">{recipeLabel}</span>
+                                  <span className="shrink-0">{hasAll ? 'Isi' : 'Kurang'}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Daftar Pokémon Tim + Simpanan untuk Hyper (Min. Lv.80) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto parchment-scroll pr-1">
+                    {ownedRoster.map(({ pokemon, source }) => {
+                      const sp = POKEMON_SPECIES[pokemon.speciesId];
+                      const selected = selectedHyperUids.includes(pokemon.uid);
+                      const levelOk = pokemon.level >= HYPER_MIN_LEVEL;
+                      return (
+                        <button
+                          key={pokemon.uid}
+                          type="button"
+                          disabled={!levelOk}
+                          onClick={() => handleToggleHyperUid(pokemon.uid)}
+                          className={`flex items-center justify-between gap-1.5 p-1.5 rounded-lg border text-left transition-colors ${
+                            !levelOk
+                              ? 'bg-[#EFE6D2]/40 border-[#D9CCB4] opacity-50 cursor-not-allowed'
+                              : selected
+                              ? 'bg-[#ECFEFF] border-[#0891B2] cursor-pointer'
+                              : 'bg-[#F7F1E3]/70 border-[#D9CCB4] hover:border-[#0891B2]/60 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <img
+                              src={sp?.spritePath || ''}
+                              alt={sp?.name || pokemon.speciesId}
+                              referrerPolicy="no-referrer"
+                              className="w-6 h-6 object-contain shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#4A3728] truncate">
+                                {sp?.name || pokemon.speciesId}
+                              </div>
+                              <div className="text-[11px] leading-tight text-[#7A6652] tabular-nums">
+                                Lv.{pokemon.level} · {levelOk ? source : `Min. Lv.${HYPER_MIN_LEVEL}`}
+                              </div>
+                            </div>
+                          </div>
+                          {selected && <Check className="w-3.5 h-3.5 text-[#0891B2] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Preview & Tombol Aktifkan */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#D9CCB4]">
+                    {activeHyperPreview ? (
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={activeHyperPreview.form.spritePath}
+                          alt={activeHyperPreview.form.name}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 object-contain rounded-lg bg-[#F7F1E3] border border-[#0891B2] p-0.5 shrink-0"
+                        />
+                        <div className="min-w-0 text-xs">
+                          <div className="font-bold text-[#4A3728] truncate">
+                            Hasil: {activeHyperPreview.form.name} Lv.{MAX_HYPER_LEVEL} (Power{' '}
+                            {computeHyperFormStats(activeHyperPreview.form.id).total.toLocaleString('id-ID')})
+                          </div>
+                          <div className="text-[11px] text-[#7A6652] truncate">
+                            Normal · Tahan 0.75× · Bahan tetap aman di Tim/Simpanan
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[#7A6652]">
+                        Klik resep siap di atas atau pilih 2–3 Pokémon minimal Lv.{HYPER_MIN_LEVEL}.
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={
+                        hyperCardUses < 1 ||
+                        !activeHyperPreview ||
+                        selectedHyperPokemon.length < 2 ||
+                        selectedHyperPokemon.length > 3 ||
+                        !selectedHyperPokemon.every((p) => p.level >= HYPER_MIN_LEVEL)
+                      }
+                      onClick={handleActivateHyperArceus}
+                      className="px-3.5 py-2 rounded-lg bg-[#0891B2] text-white text-xs font-bold hover:bg-[#0E7490] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    >
+                      Aktifkan Hyper (1× Kartu)
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {subMenu === 'BAG' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* 3 Poké Ball */}
@@ -1920,7 +2347,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto parchment-scroll">
                   {gameState.team.map((p) => {
                     const sp = POKEMON_SPECIES[p.speciesId];
-                    const isActive = !battle.improve.fusionActive && p.uid === playerPoke.uid;
+                    const isActive =
+                      !battle.improve.fusionActive &&
+                      !battle.improve.hyperPokemon &&
+                      p.uid === playerPoke.uid;
                     return (
                       <button
                         key={p.uid}
@@ -1939,6 +2369,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                               fusionPokemon: undefined,
                               fusionIngredientNames: undefined,
                               hyperActive: false,
+                              hyperFormId: undefined,
+                              hyperPokemon: undefined,
+                              hyperIngredientNames: undefined,
                             },
                             logMessage: `${sp.name} maju menggantikan di arena!`,
                           });

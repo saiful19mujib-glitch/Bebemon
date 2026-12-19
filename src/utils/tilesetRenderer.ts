@@ -1,4 +1,11 @@
-import { AREAS, WORLD_HEIGHT, WORLD_WIDTH } from '../data/gameData';
+import {
+  AREAS,
+  BUILDINGS,
+  GARDEN_ORIGIN,
+  RENTED_GARDEN_ORIGIN,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../data/gameData';
 import { AreaId, BuildingId } from '../types/game';
 import { getCachedAsset, loadSpriteAsset } from './imageCache';
 
@@ -431,6 +438,17 @@ let tileset5Ready = false;
 const spriteCache = new Map<TilesetSpriteKey, HTMLCanvasElement>();
 const MAX_CACHED_AREA_TERRAINS = 6;
 const areaTerrainCache = new Map<AreaId, HTMLCanvasElement>();
+const areaSatelliteThumbCache = new Map<AreaId, HTMLCanvasElement>();
+const areaSatelliteThumbSignatures = new Map<AreaId, string>();
+
+function clearAreaSatelliteThumbCache(): void {
+  areaSatelliteThumbCache.forEach((canvas) => {
+    canvas.width = 0;
+    canvas.height = 0;
+  });
+  areaSatelliteThumbCache.clear();
+  areaSatelliteThumbSignatures.clear();
+}
 const tilesetStaticCollisionCache = new Map<AreaId, TilesetCollisionBox[]>();
 let area4DPavingTileCanvas: HTMLCanvasElement | null = null;
 let area4DTallGrassTileCanvas: HTMLCanvasElement | null = null;
@@ -600,6 +618,7 @@ export function ensureTilesetReady(): boolean {
         clean.height = 0;
         tileset1Ready = true;
         areaTerrainCache.clear();
+        clearAreaSatelliteThumbCache();
       }
     }
   }
@@ -622,6 +641,7 @@ export function ensureTilesetReady(): boolean {
         raw2.height = 0;
         tileset2Ready = true;
         areaTerrainCache.clear();
+        clearAreaSatelliteThumbCache();
       }
     }
   }
@@ -644,6 +664,7 @@ export function ensureTilesetReady(): boolean {
         raw3.height = 0;
         tileset3Ready = true;
         areaTerrainCache.clear();
+        clearAreaSatelliteThumbCache();
       }
     }
   }
@@ -666,6 +687,7 @@ export function ensureTilesetReady(): boolean {
         raw4.height = 0;
         tileset4Ready = true;
         areaTerrainCache.clear();
+        clearAreaSatelliteThumbCache();
       }
     }
   }
@@ -688,6 +710,7 @@ export function ensureTilesetReady(): boolean {
         raw5.height = 0;
         tileset5Ready = true;
         areaTerrainCache.clear();
+        clearAreaSatelliteThumbCache();
       }
     }
   }
@@ -6482,7 +6505,7 @@ function renderArea2ForestRiverTerrain(
   }
 }
 
-function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
+function buildAreaTerrainCanvas(areaId: AreaId, omitBorder = false): HTMLCanvasElement {
   const areaDef = AREAS[areaId];
   const w = areaDef?.width ?? WORLD_WIDTH;
   const h = areaDef?.height ?? WORLD_HEIGHT;
@@ -6534,13 +6557,142 @@ function buildAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement {
   }
 
   // Bingkai alam halus di sekeliling tepi dunia
-  ctx.save();
-  ctx.strokeStyle = areaId === 'area_underwater' ? 'rgba(4, 18, 42, 0.72)' : 'rgba(43, 33, 24, 0.45)';
-  ctx.lineWidth = 18;
-  ctx.strokeRect(9, 9, w - 18, h - 18);
-  ctx.restore();
+  if (!omitBorder) {
+    ctx.save();
+    ctx.strokeStyle = areaId === 'area_underwater' ? 'rgba(4, 18, 42, 0.72)' : 'rgba(43, 33, 24, 0.45)';
+    ctx.lineWidth = 18;
+    ctx.strokeRect(9, 9, w - 18, h - 18);
+    ctx.restore();
+  }
 
   return canvas;
+}
+
+export function getAreaSatelliteThumbnail(
+  areaId: AreaId,
+  scale = 0.12
+): { canvas: HTMLCanvasElement; ready: boolean } {
+  const ready = ensureTilesetReady();
+  const house = BUILDINGS.rumah_player;
+  const sig =
+    areaId === 'area_0'
+      ? `${ready ? 1 : 0}:${scale}:${house.x},${house.y}:${GARDEN_ORIGIN.x},${GARDEN_ORIGIN.y}`
+      : `${ready ? 1 : 0}:${scale}`;
+
+  const cached = areaSatelliteThumbCache.get(areaId);
+  if (cached && areaSatelliteThumbSignatures.get(areaId) === sig) {
+    return { canvas: cached, ready };
+  }
+
+  const areaDef = AREAS[areaId];
+  const w = areaDef?.width ?? WORLD_WIDTH;
+  const h = areaDef?.height ?? WORLD_HEIGHT;
+
+  // Buat kanvas sementara resolusi penuh tanpa menyentuh cache gameplay
+  const temp = buildAreaTerrainCanvas(areaId, true);
+  const tctx = temp.getContext('2d');
+  if (tctx) {
+    // Gambar petak kebun pribadi & sewaan di Area 00 agar tampak nyata dari udara
+    if (areaId === 'area_0') {
+      const drawFarmPatch = (
+        ox: number,
+        oy: number,
+        cols: number,
+        rows: number,
+        cellW: number,
+        cellH: number,
+        gap: number,
+        borderColor: string,
+        soilColor: string
+      ) => {
+        const totalW = cols * cellW + (cols - 1) * gap;
+        const totalH = rows * cellH + (rows - 1) * gap;
+        tctx.save();
+        tctx.fillStyle = borderColor;
+        tctx.fillRect(ox - 10, oy - 10, totalW + 20, totalH + 20);
+        tctx.fillStyle = soilColor;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            tctx.fillRect(ox + c * (cellW + gap), oy + r * (cellH + gap), cellW, cellH);
+          }
+        }
+        tctx.restore();
+      };
+      drawFarmPatch(
+        GARDEN_ORIGIN.x,
+        GARDEN_ORIGIN.y,
+        GARDEN_ORIGIN.cols,
+        GARDEN_ORIGIN.rows,
+        GARDEN_ORIGIN.cellW,
+        GARDEN_ORIGIN.cellH,
+        GARDEN_ORIGIN.gap,
+        '#7C5A37',
+        '#9A6B41'
+      );
+      drawFarmPatch(
+        RENTED_GARDEN_ORIGIN.x,
+        RENTED_GARDEN_ORIGIN.y,
+        RENTED_GARDEN_ORIGIN.cols,
+        RENTED_GARDEN_ORIGIN.rows,
+        RENTED_GARDEN_ORIGIN.cellW,
+        RENTED_GARDEN_ORIGIN.cellH,
+        RENTED_GARDEN_ORIGIN.gap,
+        '#6E5032',
+        '#8A5E36'
+      );
+    }
+
+    // Gambar seluruh objek/prop dan bangunan utama terurut kedalaman Y
+    type DrawItem = { sortY: number; draw: () => void };
+    const items: DrawItem[] = [];
+
+    const props = getAreaSceneProps(areaId);
+    for (let i = 0; i < props.length; i++) {
+      const prop = props[i];
+      items.push({
+        sortY: prop.y + prop.h + (prop.sortYOffset ?? 0),
+        draw: () => drawTilesetProp(tctx, prop, false),
+      });
+    }
+
+    const buildings = Object.values(BUILDINGS).filter((b) => b.areaId === areaId);
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      items.push({
+        sortY: b.y + b.height,
+        draw: () => {
+          const sprite = getTilesetBuildingCanvas(b.id);
+          if (sprite) {
+            tctx.drawImage(sprite, b.x, b.y, b.width, b.height);
+          }
+        },
+      });
+    }
+
+    items.sort((a, b) => a.sortY - b.sortY);
+    for (let i = 0; i < items.length; i++) {
+      items[i].draw();
+    }
+  }
+
+  const thumb = cached ?? document.createElement('canvas');
+  thumb.width = Math.max(1, Math.round(w * scale));
+  thumb.height = Math.max(1, Math.round(h * scale));
+  const outCtx = thumb.getContext('2d');
+  if (outCtx) {
+    outCtx.clearRect(0, 0, thumb.width, thumb.height);
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = 'high';
+    outCtx.drawImage(temp, 0, 0, thumb.width, thumb.height);
+  }
+
+  // Segera bebaskan kanvas sementara resolusi penuh
+  temp.width = 0;
+  temp.height = 0;
+
+  areaSatelliteThumbCache.set(areaId, thumb);
+  areaSatelliteThumbSignatures.set(areaId, sig);
+  return { canvas: thumb, ready };
 }
 
 export function getAreaTerrainCanvas(areaId: AreaId): HTMLCanvasElement | null {

@@ -6,6 +6,7 @@ import {
   BookOpen,
   Coins,
   Heart,
+  Shield,
   Swords,
   Users,
   X,
@@ -108,6 +109,8 @@ interface BuildingModalsProps {
   onHealAndSleep: (skipToMorning: boolean) => void;
   onMoveHomeItemToBag: (berryId: string, amount: number) => void;
   onSetWorkerPokemon: (uid: string | null) => void;
+  onSetGuardPokemon: (uid: string | null) => void;
+  onHealGuardPokemon: () => void;
   onBuySeed: (berryId: string, qty: number) => void;
   onSellSeed: (berryId: string, qty: number) => void;
   onHealTeamFree: () => void;
@@ -135,6 +138,8 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
   onHealAndSleep,
   onMoveHomeItemToBag,
   onSetWorkerPokemon,
+  onSetGuardPokemon,
+  onHealGuardPokemon,
   onBuySeed,
   onSellSeed,
   onHealTeamFree,
@@ -225,7 +230,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                 {[
                   { id: 'REST' as const, label: 'Istirahat' },
                   { id: 'INVENTORY' as const, label: 'Inventori Rumah' },
-                  { id: 'WORKER' as const, label: 'Pekerja Kebun' },
+                  { id: 'WORKER' as const, label: 'Tugas Pokémon (2)' },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -325,72 +330,225 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                 </div>
               )}
 
-              {rumahTab === 'WORKER' && (
-                <div className="space-y-3">
-                  <p className="text-xs text-[#7A6652]">
-                    Pilih satu Pokémon untuk bekerja otomatis menyiram dan memanen 25 petak kebun di Area 00 (hasil panen 2× langsung masuk ke Inventori Rumah).
-                  </p>
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => onSetWorkerPokemon(null)}
-                      className={`w-full flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer ${
-                        gameState.workerPokemonUid === null
-                          ? 'bg-[#FFFDF8] border-[#D94E41]'
-                          : 'bg-[#EFE6D2]/60 border-[#D9CCB4]'
-                      }`}
-                    >
-                      <span className="text-sm font-semibold text-[#4A3728]">
-                        Tidak Ada Pekerja Kebun
-                      </span>
-                      <span className="text-xs text-[#7A6652]">
-                        {gameState.workerPokemonUid === null ? 'Aktif' : 'Pilih'}
-                      </span>
-                    </button>
+              {rumahTab === 'WORKER' && (() => {
+                const workerPoke = allOwnedPokemon.find((p) => p.uid === gameState.workerPokemonUid) || null;
+                const guardPoke = allOwnedPokemon.find((p) => p.uid === gameState.guardPokemonUid) || null;
+                const workerMeta = workerPoke ? resolvePokemonSpeciesMeta(workerPoke.speciesId) : null;
+                const guardMeta = guardPoke ? resolvePokemonSpeciesMeta(guardPoke.speciesId) : null;
 
-                    {allOwnedPokemon.map((poke) => {
-                      const sp = POKEMON_SPECIES[poke.speciesId];
-                      const isWorker = gameState.workerPokemonUid === poke.uid;
-                      return (
-                        <button
-                          key={poke.uid}
-                          type="button"
-                          onClick={() => onSetWorkerPokemon(poke.uid)}
-                          className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left cursor-pointer ${
-                            isWorker
-                              ? 'bg-[#FFFDF8] border-[#2F855A]'
-                              : 'bg-[#EFE6D2]/50 border-[#D9CCB4] hover:bg-[#EFE6D2]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
+                return (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      Pokémon yang sedang bertugas sebagai <strong>Pekerja Kebun</strong> atau <strong>Penjaga Rumah</strong> otomatis keluar dari Tas/Tim dan tidak dapat dibawa berpetualang sampai ditarik kembali.
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* Slot 1: Pekerja Kebun */}
+                      <div className="rounded-xl border border-[#D9CCB4] bg-[#FFFDF8] p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wide text-[#2F855A]">
+                            Tugas 1 · Pekerja Kebun
+                          </span>
+                          {workerPoke && (
+                            <button
+                              type="button"
+                              onClick={() => onSetWorkerPokemon(null)}
+                              className="px-2.5 py-1 rounded-md border border-[#D9CCB4] bg-[#EFE6D2] text-[11px] font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer"
+                            >
+                              Tarik Tugas
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#7A6652]">
+                          Menyiram dan memanen 25 petak kebun Area 00 otomatis ke Inventori Rumah.
+                        </p>
+                        {workerPoke && workerMeta ? (
+                          <div className="flex items-center gap-2.5 pt-1">
                             <img
-                              src={sp.spritePath}
-                              alt={sp.name}
+                              src={workerMeta.spritePath}
+                              alt={workerMeta.name}
                               referrerPolicy="no-referrer"
-                              className="w-9 h-9 object-contain shrink-0"
+                              className="w-10 h-10 object-contain shrink-0"
                             />
                             <div className="min-w-0">
-                              <div className="text-sm font-semibold text-[#4A3728] truncate">
-                                {sp.name} · Lv.{poke.level}
+                              <div className="text-sm font-bold text-[#4A3728] truncate">
+                                {workerMeta.name} · Lv.{workerPoke.level}
                               </div>
-                              <div className="text-xs text-[#7A6652]">
-                                {isWorker ? 'Sedang merawat Kebun 25 Petak' : 'Siap membantu di kebun'}
+                              <div className="text-[11px] text-[#2F855A] font-semibold">
+                                Aktif merawat kebun (Di luar Tim)
                               </div>
                             </div>
                           </div>
-                          <span
-                            className={`text-xs font-semibold whitespace-nowrap ${
-                              isWorker ? 'text-[#2F855A]' : 'text-[#7A6652]'
+                        ) : (
+                          <div className="text-xs text-[#7A6652] italic pt-1">
+                            Belum ada Pekerja Kebun yang ditugaskan.
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Slot 2: Penjaga Rumah */}
+                      <div className="rounded-xl border border-[#D9CCB4] bg-[#FFFDF8] p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-[#D94E41]">
+                            <Shield className="w-3.5 h-3.5" />
+                            Tugas 2 · Penjaga Rumah
+                          </span>
+                          {guardPoke && (
+                            <button
+                              type="button"
+                              onClick={() => onSetGuardPokemon(null)}
+                              className="px-2.5 py-1 rounded-md border border-[#D9CCB4] bg-[#EFE6D2] text-[11px] font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer"
+                            >
+                              Tarik Tugas
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#7A6652]">
+                          Melindungi lahan &amp; inventori dari penjarah lain + memberi bonus +1 hasil panen!
+                        </p>
+                        {guardPoke && guardMeta ? (
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={guardMeta.spritePath}
+                                alt={guardMeta.name}
+                                referrerPolicy="no-referrer"
+                                className={`w-10 h-10 object-contain shrink-0 ${
+                                  gameState.guardFainted ? 'grayscale opacity-60' : ''
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-sm font-bold text-[#4A3728] truncate">
+                                  {guardMeta.name} · Lv.{guardPoke.level}
+                                </div>
+                                <div
+                                  className={`text-[11px] font-semibold tabular-nums ${
+                                    gameState.guardFainted ? 'text-red-600' : 'text-[#2F855A]'
+                                  }`}
+                                >
+                                  {gameState.guardFainted
+                                    ? 'Pingsan! Perlu dipulihkan'
+                                    : `Siaga · HP ${guardPoke.hp}/${guardPoke.maxHp}`}
+                                </div>
+                              </div>
+                            </div>
+                            {(gameState.guardFainted || guardPoke.hp < guardPoke.maxHp) && (
+                              <button
+                                type="button"
+                                onClick={onHealGuardPokemon}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#2F855A] text-white text-[11px] font-semibold hover:bg-[#276749] cursor-pointer shrink-0"
+                              >
+                                Pulihkan
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-[#7A6652] italic pt-1">
+                            Rumah tidak dijaga — pemain lain dapat langsung menjarah!
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-[#4A3728]">
+                        Daftar Pokémon Milik Anda ({allOwnedPokemon.length})
+                      </div>
+                      {allOwnedPokemon.map((poke) => {
+                        const meta = resolvePokemonSpeciesMeta(poke.speciesId);
+                        const isWorker = gameState.workerPokemonUid === poke.uid;
+                        const isGuard = gameState.guardPokemonUid === poke.uid;
+                        const inTeam = gameState.team.some((t) => t.uid === poke.uid);
+                        const idleCount = allOwnedPokemon.filter(
+                          (p) =>
+                            p.uid !== poke.uid &&
+                            p.uid !== gameState.workerPokemonUid &&
+                            p.uid !== gameState.guardPokemonUid
+                        ).length;
+                        const wouldLeaveNoTeam = !isWorker && !isGuard && idleCount === 0;
+
+                        return (
+                          <div
+                            key={poke.uid}
+                            className={`w-full flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border ${
+                              isWorker
+                                ? 'bg-[#FFFDF8] border-[#2F855A]'
+                                : isGuard
+                                  ? 'bg-[#FFFDF8] border-[#D94E41]'
+                                  : 'bg-[#EFE6D2]/50 border-[#D9CCB4]'
                             }`}
                           >
-                            {isWorker ? 'Bertugas' : 'Tugaskan'}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={meta.spritePath}
+                                alt={meta.name}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-9 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-[#4A3728] truncate">
+                                  {meta.name} · Lv.{poke.level}
+                                </div>
+                                <div className="text-xs text-[#7A6652] tabular-nums">
+                                  {isWorker
+                                    ? 'Bertugas: Pekerja Kebun (Di luar Tim)'
+                                    : isGuard
+                                      ? gameState.guardFainted
+                                        ? 'Bertugas: Penjaga Rumah (Pingsan)'
+                                        : 'Bertugas: Penjaga Rumah (Di luar Tim)'
+                                      : inTeam
+                                        ? `Di Tim Aktif · HP ${poke.hp}/${poke.maxHp}`
+                                        : `Di Kotak Penyimpanan · HP ${poke.hp}/${poke.maxHp}`}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {isWorker ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSetWorkerPokemon(null)}
+                                  className="px-3 py-1.5 rounded-lg border border-[#2F855A] bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] cursor-pointer"
+                                >
+                                  Tarik Pekerja
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isGuard || wouldLeaveNoTeam}
+                                  onClick={() => onSetWorkerPokemon(poke.uid)}
+                                  className="px-3 py-1.5 rounded-lg border border-[#D9CCB4] bg-[#FFFDF8] text-[#4A3728] text-xs font-semibold hover:bg-[#EFE6D2] disabled:opacity-40 cursor-pointer"
+                                >
+                                  Jadi Pekerja Kebun
+                                </button>
+                              )}
+
+                              {isGuard ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSetGuardPokemon(null)}
+                                  className="px-3 py-1.5 rounded-lg border border-[#D94E41] bg-[#D94E41] text-white text-xs font-semibold hover:bg-[#B83D32] cursor-pointer"
+                                >
+                                  Tarik Penjaga
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isWorker || wouldLeaveNoTeam}
+                                  onClick={() => onSetGuardPokemon(poke.uid)}
+                                  className="px-3 py-1.5 rounded-lg border border-[#D9CCB4] bg-[#FFFDF8] text-[#4A3728] text-xs font-semibold hover:bg-[#EFE6D2] disabled:opacity-40 cursor-pointer"
+                                >
+                                  Jadi Penjaga Rumah
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
 
             </>
@@ -1121,6 +1279,9 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                           filteredTrainStorage.map((poke) => {
                             const meta = resolvePokemonSpeciesMeta(poke.speciesId);
                             const maxed = poke.level >= meta.maxLevel;
+                            const isWorker = poke.uid === gameState.workerPokemonUid;
+                            const isGuard = poke.uid === gameState.guardPokemonUid;
+                            const onDuty = isWorker || isGuard;
                             return (
                               <div
                                 key={poke.uid}
@@ -1143,6 +1304,11 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                       >
                                         {meta.categoryLabel}
                                       </span>
+                                      {onDuty && (
+                                        <span className="ml-2 text-xs font-semibold text-amber-700">
+                                          ({isGuard ? 'Penjaga Rumah' : 'Pekerja Kebun'})
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="text-xs text-[#7A6652] tabular-nums">
                                       {meta.types.join(' / ')} · HP {poke.hp}/{poke.maxHp} · EXP{' '}
@@ -1155,7 +1321,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={gameState.team.length >= 6}
+                                  disabled={gameState.team.length >= 6 || onDuty}
                                   onClick={() => {
                                     onSwapTeamStorage(null, poke.uid);
                                     setSelectedTrainUid(poke.uid);
@@ -1163,7 +1329,7 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
                                 >
                                   <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Masukkan ke Tim</span>
+                                  <span>{onDuty ? 'Sedang Bertugas' : 'Masukkan ke Tim'}</span>
                                 </button>
                               </div>
                             );

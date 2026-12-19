@@ -129,6 +129,8 @@ export const TradePanel: React.FC<TradePanelProps> = ({
         disabledReason = 'Pokémon Fusion tidak dapat dijual di Trade.';
       } else if (poke.uid === gameState.workerPokemonUid) {
         disabledReason = 'Sedang bekerja di Kebun (istirahatkan dulu di Rumah).';
+      } else if (poke.uid === gameState.guardPokemonUid) {
+        disabledReason = 'Sedang menjaga Rumah (istirahatkan dulu di Rumah).';
       } else if (source === 'team' && gameState.team.length <= 1) {
         disabledReason = 'Minimal 1 Pokémon harus tetap berada di Tim utama.';
       }
@@ -151,7 +153,7 @@ export const TradePanel: React.FC<TradePanelProps> = ({
       pushEntry(p, 'team');
     }
     return items;
-  }, [gameState.storage, gameState.team, gameState.workerPokemonUid]);
+  }, [gameState.storage, gameState.team, gameState.workerPokemonUid, gameState.guardPokemonUid]);
 
   const openBidEditor = (listing: TradeListing) => {
     soundEngine.playClick();

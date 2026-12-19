@@ -189,6 +189,7 @@ var QUEST_ID_TO_PERIOD = QUEST_DEFS.reduce((acc, q) => {
 // src/data/gameData.ts
 var WORLD_WIDTH = 2400;
 var WORLD_HEIGHT = 1350;
+var AREA_0_HEIGHT = WORLD_HEIGHT * 2;
 var MAX_POKEMON_LEVEL = 80;
 var MAX_MEGA_FUSION_LEVEL = 85;
 var MAX_HYPER_LEVEL = 90;
@@ -322,24 +323,123 @@ var TRAINING_PACKAGES = [
     id: "train_basic",
     name: "Latihan Dasar",
     exp: 500,
-    cost: 1e3,
-    note: `Menambah +500 EXP instan untuk menaikkan level & statistik Pok\xE9mon tim (maksimal Lv. ${MAX_POKEMON_LEVEL}).`
+    cost: 3e3,
+    note: `Menambah +500 EXP instan untuk menaikkan level & statistik Pok\xE9mon tim (maksimal Lv. ${MAX_POKEMON_LEVEL}, 6,00 Koin/EXP).`
   },
   {
     id: "train_mid",
     name: "Latihan Menengah",
     exp: 2e3,
-    cost: 1900,
-    note: "Paket +2.000 EXP dengan efisiensi biaya lebih tinggi dibanding 4\xD7 Latihan Dasar (0,95 Koin/EXP)."
+    cost: 5700,
+    note: "Paket +2.000 EXP dengan efisiensi biaya lebih tinggi dibanding 4\xD7 Latihan Dasar (2,85 Koin/EXP)."
   },
   {
     id: "train_hard",
     name: "Latihan Super",
     exp: 3e3,
-    cost: 2700,
-    note: `Paket terbaik +3.000 EXP (0,90 Koin/EXP) untuk cepat mencapai Lv. ${MAX_POKEMON_LEVEL} menghadapi lawan tangguh.`
+    cost: 8100,
+    note: `Paket terbaik +3.000 EXP (2,70 Koin/EXP) untuk cepat mencapai Lv. ${MAX_POKEMON_LEVEL} menghadapi lawan tangguh.`
   }
 ];
+var BUILDINGS = {
+  rumah_player: {
+    id: "rumah_player",
+    name: "Rumah Player",
+    subtitle: "Tempat Istirahat",
+    areaId: "area_0",
+    x: 1545,
+    y: 215,
+    width: 168,
+    height: 182,
+    doorX: 1629,
+    doorY: 397,
+    spritePath: "/assets/aistudio/house_sprite.png"
+  },
+  poke_market: {
+    id: "poke_market",
+    name: "Poke Market",
+    subtitle: "Toko Bola & Bibit",
+    areaId: "area_1",
+    x: 1326,
+    y: 230,
+    width: 300,
+    height: 260,
+    doorX: 1476,
+    doorY: 490,
+    spritePath: "/assets/aistudio/market_sprite.png"
+  },
+  poke_center_mart: {
+    id: "poke_center_mart",
+    name: "Poke Center Mart",
+    subtitle: "Pusat Pemulihan",
+    areaId: "area_1b",
+    x: 1354,
+    y: 294,
+    width: 320,
+    height: 270,
+    doorX: 1514,
+    doorY: 564,
+    spritePath: "/assets/aistudio/centermart_sprite.png"
+  },
+  poke_center_mart_2d: {
+    id: "poke_center_mart_2d",
+    name: "Poke Center & Mart",
+    subtitle: "Pos Pemulihan & Toko Volkanik",
+    areaId: "area_2d",
+    x: 1730,
+    y: 788,
+    width: 320,
+    height: 270,
+    doorX: 1890,
+    doorY: 1058,
+    spritePath: "/assets/aistudio/centermart_sprite.png"
+  },
+  poke_training_center: {
+    id: "poke_training_center",
+    name: "Poke Training Center",
+    subtitle: "Pusat Latihan, Tim & Daftar Jurus",
+    areaId: "area_3a",
+    x: 560,
+    y: 372,
+    width: 255,
+    height: 210,
+    doorX: 688,
+    doorY: 582,
+    spritePath: "/assets/aistudio/training_sprite.png"
+  },
+  poke_training_center_2b: {
+    id: "poke_training_center_2b",
+    name: "Poke Training Center",
+    subtitle: "Pusat Latihan, Tim & Daftar Jurus",
+    areaId: "area_2b",
+    x: 1965,
+    y: 416,
+    width: 255,
+    height: 210,
+    doorX: 2092,
+    doorY: 626,
+    spritePath: "/assets/aistudio/training_sprite.png"
+  },
+  lahan_sewa_00: {
+    id: "lahan_sewa_00",
+    name: "Lahan Pertanian Sewaan (5\xD78)",
+    subtitle: "Sewa Lahan 40 Petak (Area 00)",
+    areaId: "area_0",
+    x: 982,
+    y: 575,
+    width: 104,
+    height: 116,
+    doorX: 1034,
+    doorY: 691,
+    spritePath: "/assets/aistudio/house_sprite.png"
+  }
+};
+var DEFAULT_AREA0_LAYOUT = {
+  houseX: BUILDINGS.rumah_player.x,
+  houseY: BUILDINGS.rumah_player.y,
+  gardenX: BUILDINGS.rumah_player.x + BUILDINGS.rumah_player.width + 10,
+  gardenY: BUILDINGS.rumah_player.y - 35
+};
 var areasRecord = {
   area_0: {
     id: "area_0",
@@ -348,14 +448,14 @@ var areasRecord = {
     subtitle: "Pusat Pertanian & Istirahat (Rekomendasi Lv. 30)",
     bgPath: "",
     width: WORLD_WIDTH,
-    height: WORLD_HEIGHT,
+    height: AREA_0_HEIGHT,
     portals: [
       { id: "p_0_to_1", x: 1193, y: 73, radius: 48, targetArea: "area_1", targetX: 1193, targetY: 1160, label: "Area 1 \xB7 Kota Pallet", directionHint: "Utara" },
-      { id: "p_0_to_3a", x: 1193, y: 1279, radius: 48, targetArea: "area_3a", targetX: 1193, targetY: 190, label: "Area 3A \xB7 Pantai & Pelabuhan", directionHint: "Selatan" },
+      { id: "p_0_to_3a", x: 1193, y: 2620, radius: 48, targetArea: "area_3a", targetX: 1193, targetY: 190, label: "Area 3A \xB7 Pantai & Pelabuhan", directionHint: "Selatan" },
       { id: "p_0_to_2a", x: 2320, y: 1108, radius: 48, targetArea: "area_2a", targetX: 190, targetY: 678, label: "Area 2A \xB7 Hutan Lebat", directionHint: "Timur" }
     ],
     signposts: [
-      { id: "sp_0_1", x: 1526, y: 405, title: "Rumah & Kebun Pelatih", subtitle: "Istirahat & rawat kebun 40 petak (8\xD75)" },
+      { id: "sp_0_1", x: 1526, y: 405, title: "Rumah & Kebun Pelatih", subtitle: "Istirahat & rawat kebun 25 petak (5\xD75)" },
       { id: "sp_0_2", x: 632, y: 760, title: "Lahan Sewaan (5\xD78)", subtitle: "40 petak pertanian sewa di kiri jalan bawah Area 00" }
     ],
     roadMarkings: [],
@@ -392,8 +492,8 @@ var areasRecord = {
     spawns: [
       { spawnId: "sp_1_ditto", speciesId: "ditto", level: 30, patrolSpeed: 44, waypoints: [{ x: 600, y: 350 }, { x: 820, y: 350 }, { x: 820, y: 460 }, { x: 600, y: 460 }] },
       { spawnId: "sp_1_jiggly", speciesId: "jigglypuff", level: 40, patrolSpeed: 42, waypoints: [{ x: 1e3, y: 350 }, { x: 1220, y: 350 }, { x: 1220, y: 460 }, { x: 1e3, y: 460 }] },
-      { spawnId: "sp_1_venu", speciesId: "venusaur", level: 60, patrolSpeed: 40, waypoints: [{ x: 1500, y: 950 }, { x: 1720, y: 950 }, { x: 1720, y: 1080 }, { x: 1500, y: 1080 }] },
-      { spawnId: "sp_1_chari", speciesId: "charizard", level: 70, patrolSpeed: 52, waypoints: [{ x: 700, y: 750 }, { x: 920, y: 750 }, { x: 920, y: 880 }, { x: 700, y: 880 }] }
+      { spawnId: "sp_1_venu", speciesId: "venusaur", level: 40, patrolSpeed: 40, waypoints: [{ x: 1500, y: 950 }, { x: 1720, y: 950 }, { x: 1720, y: 1080 }, { x: 1500, y: 1080 }] },
+      { spawnId: "sp_1_chari", speciesId: "charizard", level: 60, patrolSpeed: 52, waypoints: [{ x: 700, y: 750 }, { x: 920, y: 750 }, { x: 920, y: 880 }, { x: 700, y: 880 }] }
     ],
     forageNodes: [
       { id: "fn_1_1", areaId: "area_1", x: 600, y: 350, berryId: "sitrus", respawnMinutes: 1440 },
@@ -417,9 +517,9 @@ var areasRecord = {
     ],
     roadMarkings: [],
     spawns: [
-      { spawnId: "sp_1b_snorlax", speciesId: "snorlax", level: 30, patrolSpeed: 40, waypoints: [{ x: 500, y: 400 }, { x: 720, y: 400 }, { x: 720, y: 520 }, { x: 500, y: 520 }] },
+      { spawnId: "sp_1b_snorlax", speciesId: "snorlax", level: 50, patrolSpeed: 40, waypoints: [{ x: 500, y: 400 }, { x: 720, y: 400 }, { x: 720, y: 520 }, { x: 500, y: 520 }] },
       { spawnId: "sp_1b_garde", speciesId: "gardevoir", level: 40, patrolSpeed: 48, waypoints: [{ x: 550, y: 700 }, { x: 800, y: 700 }, { x: 800, y: 850 }, { x: 550, y: 850 }] },
-      { spawnId: "sp_1b_gall", speciesId: "gallade", level: 50, patrolSpeed: 50, waypoints: [{ x: 1450, y: 700 }, { x: 1700, y: 700 }, { x: 1700, y: 850 }, { x: 1450, y: 850 }] },
+      { spawnId: "sp_1b_gall", speciesId: "gallade", level: 40, patrolSpeed: 50, waypoints: [{ x: 1450, y: 700 }, { x: 1700, y: 700 }, { x: 1700, y: 850 }, { x: 1450, y: 850 }] },
       { spawnId: "sp_1b_raikou", speciesId: "raikou", level: 60, patrolSpeed: 52, waypoints: [{ x: 900, y: 350 }, { x: 1120, y: 350 }, { x: 1120, y: 480 }, { x: 900, y: 480 }] },
       { spawnId: "sp_1b_miraidon", speciesId: "miraidon", level: 70, patrolSpeed: 54, waypoints: [{ x: 1e3, y: 750 }, { x: 1250, y: 750 }, { x: 1250, y: 900 }, { x: 1e3, y: 900 }] }
     ],
@@ -448,8 +548,8 @@ var areasRecord = {
     spawns: [
       { spawnId: "sp_1c_mimikyu", speciesId: "mimikyu", level: 30, patrolSpeed: 48, waypoints: [{ x: 460, y: 200 }, { x: 860, y: 200 }, { x: 860, y: 280 }, { x: 460, y: 280 }] },
       { spawnId: "sp_1c_zoroark", speciesId: "zoroark", level: 40, patrolSpeed: 52, waypoints: [{ x: 1400, y: 200 }, { x: 1800, y: 200 }, { x: 1800, y: 280 }, { x: 1400, y: 280 }] },
-      { spawnId: "sp_1c_blaziken", speciesId: "blaziken", level: 50, patrolSpeed: 50, waypoints: [{ x: 460, y: 1080 }, { x: 860, y: 1080 }, { x: 860, y: 1180 }, { x: 460, y: 1180 }] },
-      { spawnId: "sp_1c_golisopod", speciesId: "golisopod", level: 60, patrolSpeed: 46, waypoints: [{ x: 420, y: 1595 }, { x: 920, y: 1595 }, { x: 920, y: 1655 }, { x: 420, y: 1655 }] },
+      { spawnId: "sp_1c_blaziken", speciesId: "blaziken", level: 40, patrolSpeed: 50, waypoints: [{ x: 460, y: 1080 }, { x: 860, y: 1080 }, { x: 860, y: 1180 }, { x: 460, y: 1180 }] },
+      { spawnId: "sp_1c_golisopod", speciesId: "golisopod", level: 40, patrolSpeed: 46, waypoints: [{ x: 420, y: 1595 }, { x: 920, y: 1595 }, { x: 920, y: 1655 }, { x: 420, y: 1655 }] },
       { spawnId: "sp_1c_deoxis", speciesId: "deoxis", level: 70, patrolSpeed: 54, waypoints: [{ x: 750, y: 1995 }, { x: 1650, y: 1995 }, { x: 1650, y: 2055 }, { x: 750, y: 2055 }] }
     ],
     forageNodes: []
@@ -472,7 +572,7 @@ var areasRecord = {
     roadMarkings: [],
     spawns: [
       { spawnId: "sp_1d_eevee", speciesId: "eevee", level: 30, patrolSpeed: 46, waypoints: [{ x: 460, y: 200 }, { x: 860, y: 200 }, { x: 860, y: 280 }, { x: 460, y: 280 }] },
-      { spawnId: "sp_1d_terapagos", speciesId: "terapagos", level: 40, patrolSpeed: 46, waypoints: [{ x: 1400, y: 200 }, { x: 1800, y: 200 }, { x: 1800, y: 280 }, { x: 1400, y: 280 }] },
+      { spawnId: "sp_1d_terapagos", speciesId: "terapagos", level: 50, patrolSpeed: 46, waypoints: [{ x: 1400, y: 200 }, { x: 1800, y: 200 }, { x: 1800, y: 280 }, { x: 1400, y: 280 }] },
       { spawnId: "sp_1d_nihilego", speciesId: "nihilego", level: 50, patrolSpeed: 48, waypoints: [{ x: 460, y: 1095 }, { x: 860, y: 1095 }, { x: 860, y: 1185 }, { x: 460, y: 1185 }] },
       { spawnId: "sp_1d_silvally", speciesId: "silvally", level: 60, patrolSpeed: 50, waypoints: [{ x: 1420, y: 1595 }, { x: 1920, y: 1595 }, { x: 1920, y: 1655 }, { x: 1420, y: 1655 }] },
       { spawnId: "sp_1d_nekrozma", speciesId: "nekrozma", level: 70, patrolSpeed: 50, waypoints: [{ x: 750, y: 1995 }, { x: 1650, y: 1995 }, { x: 1650, y: 2055 }, { x: 750, y: 2055 }] }
@@ -498,10 +598,10 @@ var areasRecord = {
     roadMarkings: [],
     spawns: [
       { spawnId: "sp_2a_pinsir", speciesId: "pinsir", level: 30, patrolSpeed: 48, waypoints: [{ x: 1560, y: 400 }, { x: 1780, y: 400 }, { x: 1780, y: 500 }, { x: 1560, y: 500 }] },
-      { spawnId: "sp_2a_dragonite", speciesId: "dragonite", level: 40, patrolSpeed: 50, waypoints: [{ x: 1050, y: 840 }, { x: 1350, y: 840 }, { x: 1350, y: 980 }, { x: 1050, y: 980 }] },
+      { spawnId: "sp_2a_dragonite", speciesId: "dragonite", level: 50, patrolSpeed: 50, waypoints: [{ x: 1050, y: 840 }, { x: 1350, y: 840 }, { x: 1350, y: 980 }, { x: 1050, y: 980 }] },
       { spawnId: "sp_2a_lilligant", speciesId: "lilligant", level: 40, patrolSpeed: 46, waypoints: [{ x: 800, y: 1e3 }, { x: 1050, y: 1e3 }, { x: 1050, y: 1120 }, { x: 800, y: 1120 }] },
       { spawnId: "sp_2a_diancie", speciesId: "diancie", level: 60, patrolSpeed: 46, waypoints: [{ x: 450, y: 840 }, { x: 700, y: 840 }, { x: 700, y: 980 }, { x: 450, y: 980 }] },
-      { spawnId: "sp_2a_zarude", speciesId: "zarude", level: 60, patrolSpeed: 50, waypoints: [{ x: 1400, y: 1e3 }, { x: 1650, y: 1e3 }, { x: 1650, y: 1120 }, { x: 1400, y: 1120 }] },
+      { spawnId: "sp_2a_zarude", speciesId: "zarude", level: 70, patrolSpeed: 50, waypoints: [{ x: 1400, y: 1e3 }, { x: 1650, y: 1e3 }, { x: 1650, y: 1120 }, { x: 1400, y: 1120 }] },
       { spawnId: "sp_2a_chien_pao", speciesId: "chien_pao", level: 70, patrolSpeed: 54, waypoints: [{ x: 1860, y: 480 }, { x: 2080, y: 480 }, { x: 2080, y: 580 }, { x: 1860, y: 580 }] }
     ],
     forageNodes: [
@@ -528,8 +628,8 @@ var areasRecord = {
     spawns: [
       { spawnId: "sp_2b_victini", speciesId: "victini", level: 30, patrolSpeed: 50, waypoints: [{ x: 520, y: 400 }, { x: 780, y: 400 }, { x: 780, y: 540 }, { x: 520, y: 540 }] },
       { spawnId: "sp_2b_scolipede", speciesId: "scolipede", level: 40, patrolSpeed: 50, waypoints: [{ x: 1560, y: 400 }, { x: 1780, y: 400 }, { x: 1780, y: 500 }, { x: 1560, y: 500 }] },
-      { spawnId: "sp_2b_roserade", speciesId: "roserade", level: 50, patrolSpeed: 48, waypoints: [{ x: 800, y: 1e3 }, { x: 1050, y: 1e3 }, { x: 1050, y: 1120 }, { x: 800, y: 1120 }] },
-      { spawnId: "sp_2b_wo_chien", speciesId: "wo_chien", level: 60, patrolSpeed: 50, waypoints: [{ x: 1400, y: 1e3 }, { x: 1650, y: 1e3 }, { x: 1650, y: 1120 }, { x: 1400, y: 1120 }] },
+      { spawnId: "sp_2b_roserade", speciesId: "roserade", level: 40, patrolSpeed: 48, waypoints: [{ x: 800, y: 1e3 }, { x: 1050, y: 1e3 }, { x: 1050, y: 1120 }, { x: 800, y: 1120 }] },
+      { spawnId: "sp_2b_wo_chien", speciesId: "wo_chien", level: 70, patrolSpeed: 50, waypoints: [{ x: 1400, y: 1e3 }, { x: 1650, y: 1e3 }, { x: 1650, y: 1120 }, { x: 1400, y: 1120 }] },
       { spawnId: "sp_2b_rayquaza", speciesId: "rayquaza", level: 70, patrolSpeed: 54, waypoints: [{ x: 950, y: 840 }, { x: 1250, y: 840 }, { x: 1250, y: 980 }, { x: 950, y: 980 }] }
     ],
     forageNodes: [
@@ -553,7 +653,7 @@ var areasRecord = {
     roadMarkings: [],
     spawns: [
       { spawnId: "sp_2c_steelix", speciesId: "steelix", level: 30, patrolSpeed: 38, waypoints: [{ x: 600, y: 420 }, { x: 880, y: 420 }, { x: 880, y: 560 }, { x: 600, y: 560 }] },
-      { spawnId: "sp_2c_melmetal", speciesId: "melmetal", level: 40, patrolSpeed: 44, waypoints: [{ x: 500, y: 720 }, { x: 780, y: 720 }, { x: 780, y: 860 }, { x: 500, y: 860 }] },
+      { spawnId: "sp_2c_melmetal", speciesId: "melmetal", level: 50, patrolSpeed: 44, waypoints: [{ x: 500, y: 720 }, { x: 780, y: 720 }, { x: 780, y: 860 }, { x: 500, y: 860 }] },
       { spawnId: "sp_2c_molt", speciesId: "moltres", level: 50, patrolSpeed: 50, waypoints: [{ x: 1350, y: 680 }, { x: 1650, y: 680 }, { x: 1650, y: 840 }, { x: 1350, y: 840 }] },
       { spawnId: "sp_2c_calyrex", speciesId: "calyrex", level: 50, patrolSpeed: 48, waypoints: [{ x: 800, y: 1e3 }, { x: 1050, y: 1e3 }, { x: 1050, y: 1120 }, { x: 800, y: 1120 }] },
       { spawnId: "sp_2c_reshiram", speciesId: "reshiram", level: 70, patrolSpeed: 52, waypoints: [{ x: 1800, y: 420 }, { x: 2100, y: 420 }, { x: 2100, y: 560 }, { x: 1800, y: 560 }] },
@@ -581,10 +681,10 @@ var areasRecord = {
     roadMarkings: [],
     spawns: [
       { spawnId: "sp_2d_lucario", speciesId: "lucario", level: 30, patrolSpeed: 52, waypoints: [{ x: 480, y: 400 }, { x: 740, y: 400 }, { x: 740, y: 540 }, { x: 480, y: 540 }] },
-      { spawnId: "sp_2d_zap", speciesId: "zapdos", level: 40, patrolSpeed: 52, waypoints: [{ x: 1200, y: 400 }, { x: 1480, y: 400 }, { x: 1480, y: 540 }, { x: 1200, y: 540 }] },
+      { spawnId: "sp_2d_zap", speciesId: "zapdos", level: 50, patrolSpeed: 52, waypoints: [{ x: 1200, y: 400 }, { x: 1480, y: 400 }, { x: 1480, y: 540 }, { x: 1200, y: 540 }] },
       { spawnId: "sp_2d_zekrom", speciesId: "zekrom", level: 70, patrolSpeed: 52, waypoints: [{ x: 1650, y: 780 }, { x: 1950, y: 780 }, { x: 1950, y: 940 }, { x: 1650, y: 940 }] },
-      { spawnId: "sp_2d_centiskorch", speciesId: "centiskorch", level: 50, patrolSpeed: 48, waypoints: [{ x: 1260, y: 640 }, { x: 1480, y: 640 }, { x: 1480, y: 740 }, { x: 1260, y: 740 }] },
-      { spawnId: "sp_2d_ogerpon", speciesId: "ogerpon", level: 60, patrolSpeed: 50, waypoints: [{ x: 800, y: 1e3 }, { x: 1050, y: 1e3 }, { x: 1050, y: 1120 }, { x: 800, y: 1120 }] },
+      { spawnId: "sp_2d_centiskorch", speciesId: "centiskorch", level: 40, patrolSpeed: 48, waypoints: [{ x: 1260, y: 640 }, { x: 1480, y: 640 }, { x: 1480, y: 740 }, { x: 1260, y: 740 }] },
+      { spawnId: "sp_2d_ogerpon", speciesId: "ogerpon", level: 70, patrolSpeed: 50, waypoints: [{ x: 800, y: 1e3 }, { x: 1050, y: 1e3 }, { x: 1050, y: 1120 }, { x: 800, y: 1120 }] },
       { spawnId: "sp_2d_groudon", speciesId: "groudon", level: 70, patrolSpeed: 46, waypoints: [{ x: 650, y: 780 }, { x: 950, y: 780 }, { x: 950, y: 940 }, { x: 650, y: 940 }] }
     ],
     forageNodes: [
@@ -601,7 +701,7 @@ var areasRecord = {
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
     portals: [
-      { id: "p_3a_to_0", x: 1193, y: 73, radius: 48, targetArea: "area_0", targetX: 1193, targetY: 1160, label: "Area 0 \xB7 Rumah & Kebun", directionHint: "Utara" },
+      { id: "p_3a_to_0", x: 1193, y: 73, radius: 48, targetArea: "area_0", targetX: 1193, targetY: 2500, label: "Area 0 \xB7 Rumah & Kebun", directionHint: "Utara" },
       { id: "p_3a_to_3b", x: 2320, y: 672, radius: 48, targetArea: "area_3b", targetX: 195, targetY: 672, label: "Area 3B \xB7 Pesisir Palung Dimensi", directionHint: "Timur" },
       { id: "p_3a_to_3d", x: 75, y: 672, radius: 48, targetArea: "area_3d", targetX: 2210, targetY: 672, label: "Area 3D \xB7 Tanjung Bukit & Samudera", directionHint: "Barat" }
     ],
@@ -614,7 +714,7 @@ var areasRecord = {
       { spawnId: "sp_3a_starmie", speciesId: "starmie", level: 40, patrolSpeed: 52, waypoints: [{ x: 500, y: 760 }, { x: 760, y: 760 }, { x: 760, y: 920 }, { x: 500, y: 920 }] },
       { spawnId: "sp_3a_armaldo", speciesId: "armaldo", level: 40, patrolSpeed: 46, waypoints: [{ x: 1440, y: 280 }, { x: 1660, y: 280 }, { x: 1660, y: 380 }, { x: 1440, y: 380 }] },
       { spawnId: "sp_3a_jirachi", speciesId: "jirachi", level: 50, patrolSpeed: 48, waypoints: [{ x: 880, y: 760 }, { x: 1140, y: 760 }, { x: 1140, y: 880 }, { x: 880, y: 880 }] },
-      { spawnId: "sp_3a_blastoise", speciesId: "blastoise", level: 60, patrolSpeed: 44, waypoints: [{ x: 800, y: 400 }, { x: 1050, y: 400 }, { x: 1050, y: 540 }, { x: 800, y: 540 }] },
+      { spawnId: "sp_3a_blastoise", speciesId: "blastoise", level: 40, patrolSpeed: 44, waypoints: [{ x: 800, y: 400 }, { x: 1050, y: 400 }, { x: 1050, y: 540 }, { x: 800, y: 540 }] },
       { spawnId: "sp_3a_dialga", speciesId: "dialga", level: 70, patrolSpeed: 46, waypoints: [{ x: 400, y: 400 }, { x: 650, y: 400 }, { x: 650, y: 540 }, { x: 400, y: 540 }] }
     ],
     forageNodes: [
@@ -663,7 +763,7 @@ var areasRecord = {
     roadMarkings: [],
     spawns: [
       { spawnId: "sp_3c_cleavor", speciesId: "cleavor", level: 40, patrolSpeed: 50, waypoints: [{ x: 540, y: 580 }, { x: 820, y: 580 }, { x: 820, y: 740 }, { x: 540, y: 740 }] },
-      { spawnId: "sp_3c_shaymin", speciesId: "shaymin", level: 40, patrolSpeed: 48, waypoints: [{ x: 540, y: 1860 }, { x: 840, y: 1860 }, { x: 840, y: 2040 }, { x: 540, y: 2040 }] },
+      { spawnId: "sp_3c_shaymin", speciesId: "shaymin", level: 50, patrolSpeed: 48, waypoints: [{ x: 540, y: 1860 }, { x: 840, y: 1860 }, { x: 840, y: 2040 }, { x: 540, y: 2040 }] },
       { spawnId: "sp_3c_buzzwole", speciesId: "buzzwole", level: 50, patrolSpeed: 50, waypoints: [{ x: 1520, y: 580 }, { x: 1820, y: 580 }, { x: 1820, y: 740 }, { x: 1520, y: 740 }] },
       { spawnId: "sp_3c_zygarde", speciesId: "zygarde", level: 60, patrolSpeed: 48, waypoints: [{ x: 1040, y: 1860 }, { x: 1360, y: 1860 }, { x: 1360, y: 2040 }, { x: 1040, y: 2040 }] },
       { spawnId: "sp_3c_solgaleo", speciesId: "solgaleo", level: 70, patrolSpeed: 52, waypoints: [{ x: 1580, y: 1240 }, { x: 1880, y: 1240 }, { x: 1880, y: 1460 }, { x: 1580, y: 1460 }] },
@@ -735,10 +835,10 @@ var areasRecord = {
     spawns: [
       { spawnId: "sp_4a_gengar", speciesId: "gengar", level: 30, patrolSpeed: 50, waypoints: [{ x: 600, y: 340 }, { x: 880, y: 340 }, { x: 880, y: 470 }, { x: 600, y: 470 }] },
       { spawnId: "sp_4a_lapras", speciesId: "lapras", level: 40, patrolSpeed: 42, waypoints: [{ x: 1450, y: 800 }, { x: 1750, y: 800 }, { x: 1750, y: 940 }, { x: 1450, y: 940 }] },
-      { spawnId: "sp_4a_lunala", speciesId: "lunala", level: 50, patrolSpeed: 50, waypoints: [{ x: 1e3, y: 340 }, { x: 1280, y: 340 }, { x: 1280, y: 470 }, { x: 1e3, y: 470 }] },
-      { spawnId: "sp_4a_baxcalibur", speciesId: "baxcalibur", level: 50, patrolSpeed: 50, waypoints: [{ x: 1380, y: 160 }, { x: 1600, y: 160 }, { x: 1600, y: 260 }, { x: 1380, y: 260 }] },
-      { spawnId: "sp_4a_xerneas", speciesId: "xerneas", level: 60, patrolSpeed: 50, waypoints: [{ x: 400, y: 700 }, { x: 650, y: 700 }, { x: 650, y: 840 }, { x: 400, y: 840 }] },
-      { spawnId: "sp_4a_suicune", speciesId: "suicune", level: 70, patrolSpeed: 48, waypoints: [{ x: 1200, y: 700 }, { x: 1450, y: 700 }, { x: 1450, y: 840 }, { x: 1200, y: 840 }] }
+      { spawnId: "sp_4a_lunala", speciesId: "lunala", level: 70, patrolSpeed: 50, waypoints: [{ x: 1e3, y: 340 }, { x: 1280, y: 340 }, { x: 1280, y: 470 }, { x: 1e3, y: 470 }] },
+      { spawnId: "sp_4a_baxcalibur", speciesId: "baxcalibur", level: 70, patrolSpeed: 50, waypoints: [{ x: 1380, y: 160 }, { x: 1600, y: 160 }, { x: 1600, y: 260 }, { x: 1380, y: 260 }] },
+      { spawnId: "sp_4a_xerneas", speciesId: "xerneas", level: 70, patrolSpeed: 50, waypoints: [{ x: 400, y: 700 }, { x: 650, y: 700 }, { x: 650, y: 840 }, { x: 400, y: 840 }] },
+      { spawnId: "sp_4a_suicune", speciesId: "suicune", level: 60, patrolSpeed: 48, waypoints: [{ x: 1200, y: 700 }, { x: 1450, y: 700 }, { x: 1450, y: 840 }, { x: 1200, y: 840 }] }
     ],
     forageNodes: []
   },
@@ -758,12 +858,12 @@ var areasRecord = {
     signposts: [],
     roadMarkings: [],
     spawns: [
-      { spawnId: "sp_4b_articuno", speciesId: "articuno", level: 30, patrolSpeed: 50, waypoints: [{ x: 550, y: 350 }, { x: 850, y: 350 }, { x: 850, y: 490 }, { x: 550, y: 490 }] },
-      { spawnId: "sp_4b_metagross", speciesId: "metagross", level: 40, patrolSpeed: 46, waypoints: [{ x: 1450, y: 800 }, { x: 1750, y: 800 }, { x: 1750, y: 950 }, { x: 1450, y: 950 }] },
+      { spawnId: "sp_4b_articuno", speciesId: "articuno", level: 50, patrolSpeed: 50, waypoints: [{ x: 550, y: 350 }, { x: 850, y: 350 }, { x: 850, y: 490 }, { x: 550, y: 490 }] },
+      { spawnId: "sp_4b_metagross", speciesId: "metagross", level: 50, patrolSpeed: 46, waypoints: [{ x: 1450, y: 800 }, { x: 1750, y: 800 }, { x: 1750, y: 950 }, { x: 1450, y: 950 }] },
       { spawnId: "sp_4b_kyurem", speciesId: "kyurem", level: 70, patrolSpeed: 48, waypoints: [{ x: 950, y: 500 }, { x: 1250, y: 500 }, { x: 1250, y: 640 }, { x: 950, y: 640 }] },
       { spawnId: "sp_4b_glastrier", speciesId: "glastrier", level: 50, patrolSpeed: 48, waypoints: [{ x: 1380, y: 160 }, { x: 1600, y: 160 }, { x: 1600, y: 260 }, { x: 1380, y: 260 }] },
       { spawnId: "sp_4b_mew", speciesId: "mew", level: 60, patrolSpeed: 48, waypoints: [{ x: 1125, y: 545 }, { x: 1350, y: 545 }, { x: 1350, y: 680 }, { x: 1125, y: 680 }] },
-      { spawnId: "sp_4b_entei", speciesId: "entei", level: 70, patrolSpeed: 50, waypoints: [{ x: 400, y: 400 }, { x: 650, y: 400 }, { x: 650, y: 540 }, { x: 400, y: 540 }] },
+      { spawnId: "sp_4b_entei", speciesId: "entei", level: 60, patrolSpeed: 50, waypoints: [{ x: 400, y: 400 }, { x: 650, y: 400 }, { x: 650, y: 540 }, { x: 400, y: 540 }] },
       { spawnId: "sp_4b_alakazam", speciesId: "alakazam", level: 50, patrolSpeed: 50, waypoints: [{ x: 500, y: 820 }, { x: 760, y: 820 }, { x: 760, y: 960 }, { x: 500, y: 960 }] }
     ],
     forageNodes: []
@@ -785,9 +885,9 @@ var areasRecord = {
     spawns: [
       { spawnId: "sp_4c_mr_mime", speciesId: "mr_mime", level: 30, patrolSpeed: 46, waypoints: [{ x: 480, y: 200 }, { x: 700, y: 200 }, { x: 700, y: 300 }, { x: 480, y: 300 }] },
       { spawnId: "sp_4c_mr_rime", speciesId: "mr_rime", level: 40, patrolSpeed: 48, waypoints: [{ x: 1320, y: 200 }, { x: 1540, y: 200 }, { x: 1540, y: 300 }, { x: 1320, y: 300 }] },
-      { spawnId: "sp_4c_scizor", speciesId: "scizor", level: 50, patrolSpeed: 52, waypoints: [{ x: 1020, y: 160 }, { x: 1240, y: 160 }, { x: 1240, y: 260 }, { x: 1020, y: 260 }] },
-      { spawnId: "sp_4c_magearna", speciesId: "magearna", level: 70, patrolSpeed: 48, waypoints: [{ x: 1050, y: 890 }, { x: 1350, y: 890 }, { x: 1350, y: 1010 }, { x: 1050, y: 1010 }] },
-      { spawnId: "sp_4c_cresselia", speciesId: "cresselia", level: 70, patrolSpeed: 48, waypoints: [{ x: 1650, y: 890 }, { x: 1950, y: 890 }, { x: 1950, y: 1010 }, { x: 1650, y: 1010 }] }
+      { spawnId: "sp_4c_scizor", speciesId: "scizor", level: 40, patrolSpeed: 52, waypoints: [{ x: 1020, y: 160 }, { x: 1240, y: 160 }, { x: 1240, y: 260 }, { x: 1020, y: 260 }] },
+      { spawnId: "sp_4c_magearna", speciesId: "magearna", level: 60, patrolSpeed: 48, waypoints: [{ x: 1050, y: 890 }, { x: 1350, y: 890 }, { x: 1350, y: 1010 }, { x: 1050, y: 1010 }] },
+      { spawnId: "sp_4c_cresselia", speciesId: "cresselia", level: 60, patrolSpeed: 48, waypoints: [{ x: 1650, y: 890 }, { x: 1950, y: 890 }, { x: 1950, y: 1010 }, { x: 1650, y: 1010 }] }
     ],
     forageNodes: [
       { id: "fn_4c_1", areaId: "area_4c", x: 650, y: 450, berryId: "es_abadi", respawnMinutes: 1440 },
@@ -815,9 +915,9 @@ var areasRecord = {
       { spawnId: "sp_4d_weezing", speciesId: "weezing", level: 40, patrolSpeed: 44, waypoints: [{ x: 3150, y: 350 }, { x: 3400, y: 350 }, { x: 3400, y: 480 }, { x: 3150, y: 480 }] },
       { spawnId: "sp_4d_darkrai", speciesId: "darkrai", level: 50, patrolSpeed: 50, waypoints: [{ x: 3850, y: 350 }, { x: 4100, y: 350 }, { x: 4100, y: 480 }, { x: 3850, y: 480 }] },
       { spawnId: "sp_4d_garchomp", speciesId: "garchomp", level: 70, patrolSpeed: 52, waypoints: [{ x: 3850, y: 660 }, { x: 4150, y: 660 }, { x: 4150, y: 800 }, { x: 3850, y: 800 }] },
-      { spawnId: "sp_4d_genesect", speciesId: "genesect", level: 70, patrolSpeed: 54, waypoints: [{ x: 1200, y: 960 }, { x: 1550, y: 960 }, { x: 1550, y: 1120 }, { x: 1200, y: 1120 }] },
+      { spawnId: "sp_4d_genesect", speciesId: "genesect", level: 60, patrolSpeed: 54, waypoints: [{ x: 1200, y: 960 }, { x: 1550, y: 960 }, { x: 1550, y: 1120 }, { x: 1200, y: 1120 }] },
       { spawnId: "sp_4d_mewtwo", speciesId: "mewtwo", level: 70, patrolSpeed: 52, waypoints: [{ x: 2950, y: 960 }, { x: 3300, y: 960 }, { x: 3300, y: 1120 }, { x: 2950, y: 1120 }] },
-      { spawnId: "sp_4d_marshadow", speciesId: "marshadow", level: 50, patrolSpeed: 52, waypoints: [{ x: 1850, y: 660 }, { x: 2150, y: 660 }, { x: 2150, y: 800 }, { x: 1850, y: 800 }] }
+      { spawnId: "sp_4d_marshadow", speciesId: "marshadow", level: 70, patrolSpeed: 52, waypoints: [{ x: 1850, y: 660 }, { x: 2150, y: 660 }, { x: 2150, y: 800 }, { x: 1850, y: 800 }] }
     ],
     forageNodes: []
   }
@@ -2421,10 +2521,10 @@ var POKEMON_SPECIES = {
     types: ["Psikis", "Baja"],
     spritePath: "/assets/aistudio/nekrozma_30fe052d.png",
     spriteSize: 76,
-    baseHp: 238,
-    baseAtk: 173,
-    baseDef: 137,
-    baseSpd: 115,
+    baseHp: 214,
+    baseAtk: 156,
+    baseDef: 123,
+    baseSpd: 104,
     catchRate: 0.1,
     baseExpYield: 340,
     coinReward: 450,
@@ -2573,10 +2673,10 @@ var POKEMON_SPECIES = {
     types: ["Psikis"],
     spritePath: "/assets/aistudio/deoxis_9957c0b4.png",
     spriteSize: 74,
-    baseHp: 182,
-    baseAtk: 211,
-    baseDef: 77,
-    baseSpd: 202,
+    baseHp: 164,
+    baseAtk: 190,
+    baseDef: 69,
+    baseSpd: 182,
     catchRate: 0.1,
     baseExpYield: 350,
     coinReward: 500,
@@ -3295,6 +3395,77 @@ var FUSION_FORMS = {
   }
 };
 var FUSION_FORM_LIST = Object.values(FUSION_FORMS);
+var HYPER_MIN_LEVEL = 80;
+var HYPER_DAMAGE_RESISTANCE_MULT = 0.75;
+var HYPER_FORMS = {
+  arceus: {
+    id: "arceus",
+    name: "Arceus",
+    types: ["Normal"],
+    spritePath: "/assets/aistudio/arceus_a2d9f462.png",
+    recipes: [
+      ["pikachu", "starmie", "steelix"],
+      ["ditto", "mew"],
+      ["venusaur", "charizard", "blastoise"]
+    ],
+    powerMultiplierVsArceus: 1,
+    resistanceMultiplier: HYPER_DAMAGE_RESISTANCE_MULT,
+    accentColor: "#CA8A04",
+    moves: [
+      { id: "judgment", name: "Judgment", type: "Normal", power: 115, accuracy: 100, description: "Cahaya penghakiman absolut yang menghancurkan lawan." },
+      { id: "hyper_beam", name: "Hyper Beam", type: "Normal", power: 120, accuracy: 90, description: "Sinar energi puncak berdaya hancur besar." },
+      { id: "cosmic_ray", name: "Cosmic Ray", type: "Psikis", power: 95, accuracy: 100, description: "Gelombang kosmik penembus pertahanan." },
+      { id: "earth_power", name: "Earth Power", type: "Tanah", power: 95, accuracy: 100, description: "Retakan energi bumi dahsyat di bawah lawan." }
+    ],
+    description: "Wujud Hyper pencipta bertipe Normal dengan daya tahan tinggi (damage masuk 0.75\xD7). Kekuatan +5% di atas Pok\xE9mon Mega/Fusion terkuat."
+  },
+  shadow_arceus: {
+    id: "shadow_arceus",
+    name: "Shadow Arceus",
+    types: ["Normal"],
+    spritePath: "/assets/aistudio/shadow_arceus_c3dd782f.png",
+    recipes: [
+      ["meowth", "weezing", "arbok"],
+      ["ditto", "marshadow"],
+      ["mew", "marshadow"],
+      ["ditto", "darkrai"],
+      ["mew", "darkrai"]
+    ],
+    powerMultiplierVsArceus: 1,
+    resistanceMultiplier: HYPER_DAMAGE_RESISTANCE_MULT,
+    accentColor: "#334155",
+    moves: [
+      { id: "shadow_judgment", name: "Shadow Judgment", type: "Normal", power: 115, accuracy: 100, description: "Hantaman siluet penghakiman pekat tanpa celah." },
+      { id: "void_pulse", name: "Void Pulse", type: "Hantu", power: 100, accuracy: 100, description: "Gelombang kekosongan dari dimensi bayangan." },
+      { id: "giga_impact", name: "Giga Impact", type: "Normal", power: 120, accuracy: 90, description: "Tubrukan bayangan berkecepatan tinggi." },
+      { id: "night_eclipse", name: "Night Eclipse", type: "Hantu", power: 95, accuracy: 100, description: "Kegelapan gerhana yang menekan lawan." }
+    ],
+    description: "Wujud bayangan Hyper bertipe Normal dengan daya tahan tinggi (damage masuk 0.75\xD7). Kekuatan setara Arceus."
+  },
+  shine_arceus: {
+    id: "shine_arceus",
+    name: "Shine Arceus",
+    types: ["Normal"],
+    spritePath: "/assets/aistudio/shine_arceus_51b5baac.png",
+    recipes: [
+      ["kyogre", "groudon", "rayquaza"],
+      ["reshiram", "zekrom", "kyurem"],
+      ["xerneas", "yveltal", "zygarde"],
+      ["solgaleo", "lunala", "nekrozma"]
+    ],
+    powerMultiplierVsArceus: 1.05,
+    resistanceMultiplier: HYPER_DAMAGE_RESISTANCE_MULT,
+    accentColor: "#0891B2",
+    moves: [
+      { id: "prismatic_judgment", name: "Prismatic Judgment", type: "Normal", power: 125, accuracy: 100, description: "Penghakiman cahaya pelangi terkuat di seluruh dunia." },
+      { id: "radiant_beam", name: "Radiant Beam", type: "Normal", power: 115, accuracy: 100, description: "Pancaran spektrum murni yang tak terhindarkan." },
+      { id: "stellar_flare", name: "Stellar Flare", type: "Api", power: 105, accuracy: 95, description: "Ledakan cahaya bintang yang membara." },
+      { id: "astral_roar", name: "Astral Roar", type: "Naga", power: 105, accuracy: 95, description: "Auman energi astral dari luar dimensi." }
+    ],
+    description: "Wujud puncak Hyper bercahaya pelangi bertipe Normal dengan daya tahan tinggi (damage masuk 0.75\xD7). Kekuatan +5% di atas Arceus."
+  }
+};
+var HYPER_FORM_LIST = Object.values(HYPER_FORMS);
 var TRAINER_CHARACTERS = {
   ash: {
     id: "ash",
@@ -3491,7 +3662,37 @@ function computeFusionBaseStats(form) {
     baseSpd: Math.round(avgSpd * scale)
   };
 }
+function getStrongestMegaFusionTotal() {
+  let maxTotal = 0;
+  for (const m of MEGA_FORM_SPECS) {
+    const s = computeRealPokemonStats(m.baseSpeciesId, MAX_MEGA_FUSION_LEVEL);
+    const total = s.maxHp + Math.round(s.atk * 1.5) + Math.round(s.def * 1.5) + s.spd;
+    if (total > maxTotal) maxTotal = total;
+  }
+  for (const f of FUSION_FORM_LIST) {
+    const s = computeRealPokemonStats(f.id, MAX_MEGA_FUSION_LEVEL);
+    const total = s.maxHp + s.atk + s.def + s.spd;
+    if (total > maxTotal) maxTotal = total;
+  }
+  return maxTotal;
+}
+function computeHyperFormStats(formId) {
+  const form = HYPER_FORMS[formId];
+  const strongestMegaFusion = getStrongestMegaFusionTotal();
+  const arceusTotal = Math.round(strongestMegaFusion * 1.05);
+  const targetTotal = Math.round(arceusTotal * form.powerMultiplierVsArceus);
+  const maxHp = Math.round(targetTotal * 0.3247);
+  const atk = Math.round(targetTotal * 0.2333);
+  const def = Math.round(targetTotal * 0.221);
+  const spd = Math.max(100, targetTotal - maxHp - atk - def);
+  return { maxHp, atk, def, spd, total: maxHp + atk + def + spd };
+}
 function computeRealPokemonStats(speciesId, level) {
+  const hyperForm = HYPER_FORMS[speciesId];
+  if (hyperForm) {
+    const h = computeHyperFormStats(hyperForm.id);
+    return { maxHp: h.maxHp, atk: h.atk, def: h.def, spd: h.spd };
+  }
   const fusionForm = FUSION_FORMS[speciesId];
   const sp = fusionForm ? computeFusionBaseStats(fusionForm) : POKEMON_SPECIES[speciesId] || POKEMON_SPECIES["pikachu"];
   const l = Math.max(10, Math.min(MAX_HYPER_LEVEL, level));
@@ -3524,10 +3725,57 @@ function getTradeCategoryForSpecies(speciesId) {
 }
 
 // src/shared/coopCatalog.ts
+function getCatchProbability(ballId, hpRatio) {
+  const ratio = Math.max(0, Math.min(1, hpRatio));
+  const eps = 1e-4;
+  switch (ballId) {
+    case "poke_ball":
+      if (ratio <= 0.025 + eps) return 0.5;
+      return 0;
+    case "ultra_ball":
+      if (ratio <= 0.025 + eps) return 1;
+      if (ratio <= 0.05 + eps) return 0.5;
+      if (ratio <= 0.075 + eps) return 0.25;
+      return 0;
+    case "master_ball":
+      if (ratio <= 0.05 + eps) return 1;
+      if (ratio <= 0.075 + eps) return 0.5;
+      return 0;
+    default:
+      return 0;
+  }
+}
 var BALL_CATCH_INFO = {
-  poke_ball: { name: "Pok\xE9 Ball", catchThreshold: 0.1 },
-  ultra_ball: { name: "Ultra Ball", catchThreshold: 0.25 },
-  master_ball: { name: "Master Ball", catchThreshold: 0.5 }
+  poke_ball: {
+    name: "Pok\xE9 Ball",
+    catchThreshold: 0.025,
+    maxThreshold: 0.025,
+    tiers: [
+      { maxHpPct: 2.5, chancePct: 50, label: "HP \u2264 2,5% \u2192 50% Peluang" }
+    ],
+    summary: "HP \u2264 2,5% = 50% Peluang"
+  },
+  ultra_ball: {
+    name: "Ultra Ball",
+    catchThreshold: 0.075,
+    maxThreshold: 0.075,
+    tiers: [
+      { maxHpPct: 2.5, chancePct: 100, label: "HP \u2264 2,5% \u2192 100% Tangkap" },
+      { maxHpPct: 5, chancePct: 50, label: "HP \u2264 5,0% \u2192 50% Peluang" },
+      { maxHpPct: 7.5, chancePct: 25, label: "HP \u2264 7,5% \u2192 25% Peluang" }
+    ],
+    summary: "HP \u2264 2,5% = 100%, \u2264 5% = 50%, \u2264 7,5% = 25%"
+  },
+  master_ball: {
+    name: "Master Ball",
+    catchThreshold: 0.075,
+    maxThreshold: 0.075,
+    tiers: [
+      { maxHpPct: 5, chancePct: 100, label: "HP \u2264 5,0% \u2192 100% Tangkap" },
+      { maxHpPct: 7.5, chancePct: 50, label: "HP \u2264 7,5% \u2192 50% Peluang" }
+    ],
+    summary: "HP \u2264 5% = 100%, \u2264 7,5% = 50%"
+  }
 };
 var AREA_WILD_POOL = {
   area_0: ["pikachu", "celebi", "latias", "latios", "greninja", "ho_oh"],
@@ -4671,10 +4919,10 @@ var WILD_SPECIES_TEMPLATES = {
     name: "Necrozma",
     types: ["Psikis", "Baja"],
     spritePath: "/assets/aistudio/nekrozma_30fe052d.png",
-    baseHp: 238,
-    baseAtk: 173,
-    baseDef: 137,
-    baseSpd: 115,
+    baseHp: 214,
+    baseAtk: 156,
+    baseDef: 123,
+    baseSpd: 104,
     baseExpYield: 340,
     coinReward: 7,
     isBoss: true,
@@ -4781,10 +5029,10 @@ var WILD_SPECIES_TEMPLATES = {
     name: "Deoxys",
     types: ["Psikis"],
     spritePath: "/assets/aistudio/deoxis_9957c0b4.png",
-    baseHp: 182,
-    baseAtk: 211,
-    baseDef: 77,
-    baseSpd: 202,
+    baseHp: 164,
+    baseAtk: 190,
+    baseDef: 69,
+    baseSpd: 182,
     baseExpYield: 350,
     coinReward: 7,
     isBoss: true,
@@ -5211,9 +5459,31 @@ var WILD_SPECIES_TEMPLATES = {
     ]
   }
 };
-function clampCoopLevel(level) {
-  const snapped = Math.round(level / 10) * 10;
-  return Math.max(30, Math.min(70, snapped));
+function normalizeLevelForCategory(speciesId, level) {
+  const snapped = Math.max(30, Math.min(70, Math.round(level / 10) * 10));
+  const category = POKEMON_SPECIES[speciesId]?.category;
+  if (category === "basic") {
+    return snapped <= 35 ? 30 : 40;
+  }
+  if (category === "median") {
+    return snapped <= 55 ? 50 : 60;
+  }
+  if (category === "strong") {
+    return 70;
+  }
+  return snapped;
+}
+function isValidLevelForCategory(speciesId, level) {
+  const category = POKEMON_SPECIES[speciesId]?.category;
+  if (category === "basic") return level === 30 || level === 40;
+  if (category === "median") return level === 50 || level === 60;
+  if (category === "strong") return level === 70;
+  return level >= 30 && level <= 70;
+}
+function resolveCoopWildLevel(speciesId, preferredLevel, areaId) {
+  const areaSpawn = areaId ? AREAS[areaId]?.spawns.find((s) => s.speciesId === speciesId) : void 0;
+  const baseLevel = areaSpawn ? areaSpawn.level : preferredLevel;
+  return normalizeLevelForCategory(speciesId, baseLevel);
 }
 function pickRandomAreaWildSpecies(areaId, excludeSpeciesId) {
   const pool = AREA_WILD_POOL[areaId] || AREA_WILD_POOL.area_0;
@@ -5222,11 +5492,11 @@ function pickRandomAreaWildSpecies(areaId, excludeSpeciesId) {
   if (candidates.length === 0) return "celebi";
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
-function buildCoopWildEnemy(speciesId, level, slotIndex, _areaId) {
+function buildCoopWildEnemy(speciesId, level, slotIndex, areaId) {
   const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
   const canonical = POKEMON_SPECIES[sp.id];
   const isUncatchable = Boolean(sp.uncatchable ?? canonical?.uncatchable);
-  const lv = clampCoopLevel(level);
+  const lv = slotIndex === 0 && isValidLevelForCategory(sp.id, level) ? level : resolveCoopWildLevel(sp.id, level, areaId);
   const stats = computeRealPokemonStats(sp.id, lv);
   return {
     slotIndex,
@@ -5315,12 +5585,22 @@ function resetImproveOnSwitch(improve) {
     megaActive: false,
     megaForm: void 0,
     fusionPokemon: void 0,
-    hyperActive: false
+    hyperActive: false,
+    hyperFormId: void 0,
+    hyperPokemon: void 0,
+    hyperIngredientNames: void 0
   };
 }
 function getEffectiveStagePokemon(team, activeIndex, improve) {
   const basePokemon = team[activeIndex] || team[0];
   if (improve?.hyperActive) {
+    if (improve.hyperPokemon) {
+      return {
+        mode: "HYPER",
+        basePokemon,
+        pokemon: improve.hyperPokemon
+      };
+    }
     if (improve.fusionActive && improve.fusionPokemon) {
       return {
         mode: "HYPER",
@@ -5485,12 +5765,51 @@ function sanitizeAndApplyRemoteImprove(team, activeIndex, improve, action) {
     if (improve.hyperActive) {
       return { ok: false, error: "Mode Hyper sudah aktif pada pertarungan ini." };
     }
+    if (action.hyperFormId) {
+      const form = HYPER_FORMS[action.hyperFormId];
+      if (!form) {
+        return { ok: false, error: "Wujud Hyper Pok\xE9mon tidak valid." };
+      }
+      const stats = computeHyperFormStats(form.id);
+      const hyperPokemon = {
+        uid: `hyper_${form.id}_${Date.now()}`,
+        speciesId: form.id,
+        name: form.name,
+        types: form.types,
+        level: MAX_HYPER_LEVEL,
+        hp: stats.maxHp,
+        maxHp: stats.maxHp,
+        atk: stats.atk,
+        def: stats.def,
+        spd: stats.spd,
+        spritePath: form.spritePath,
+        moves: form.moves,
+        isHyper: true
+      };
+      const names = Array.isArray(action.ingredientNames) ? action.ingredientNames.filter((n) => typeof n === "string" && n.trim().length > 0).slice(0, 5).map((n) => n.slice(0, 24)) : [];
+      return {
+        ok: true,
+        nextImprove: {
+          ...improve,
+          megaActive: false,
+          megaForm: void 0,
+          fusionActive: false,
+          fusionFormId: void 0,
+          fusionPokemon: void 0,
+          hyperActive: true,
+          hyperFormId: form.id,
+          hyperPokemon,
+          hyperIngredientNames: names
+        },
+        improveLabel: names.length >= 2 ? `Hyper ${form.name} Lv.${MAX_HYPER_LEVEL} (${names.join(" + ")})` : `Hyper ${form.name} Lv.${MAX_HYPER_LEVEL} (Min. Bahan Lv.${HYPER_MIN_LEVEL})`
+      };
+    }
     const hasFusionStage = Boolean(improve.fusionActive && improve.fusionPokemon);
     const hasMegaStage = Boolean(improve.megaActive);
     if (!hasFusionStage && !hasMegaStage) {
       return {
         ok: false,
-        error: "Aktifkan Mega atau Fusion terlebih dahulu sebelum menggunakan Hyper dengan Cyanmax Berry."
+        error: "Pilih resep Hyper Arceus atau aktifkan Mega/Fusion terlebih dahulu."
       };
     }
     const stageLabel = hasFusionStage ? `Hyper ${improve.fusionPokemon.name} Lv.${improve.fusionPokemon.level + POKEMON_LEVEL_STEP}` : `Hyper ${getMegaDisplayInfo(basePoke.speciesId, basePoke.name, basePoke.spritePath, improve.megaForm).name} Lv.${basePoke.level + POKEMON_LEVEL_STEP * 2}`;
@@ -5500,7 +5819,7 @@ function sanitizeAndApplyRemoteImprove(team, activeIndex, improve, action) {
         ...improve,
         hyperActive: true
       },
-      improveLabel: `${stageLabel} (Mega + Fusion \xB7 Cyanmax)`
+      improveLabel: `${stageLabel} (Mega + Fusion \xB7 Hyper Card)`
     };
   }
   return { ok: false, error: "Jenis Improve tidak dikenal." };
@@ -5512,7 +5831,10 @@ function applyRemoteBerryHeal(team, activeIndex, improve, berryId) {
   }
   let mutableTarget;
   let displayName = "";
-  if (improve.fusionActive && improve.fusionPokemon) {
+  if (improve.hyperActive && improve.hyperPokemon) {
+    mutableTarget = improve.hyperPokemon;
+    displayName = improve.hyperPokemon.name;
+  } else if (improve.fusionActive && improve.fusionPokemon) {
     mutableTarget = improve.fusionPokemon;
     displayName = improve.hyperActive ? `Hyper ${improve.fusionPokemon.name}` : improve.fusionPokemon.name;
   } else {
@@ -5542,6 +5864,23 @@ function applyRemoteBerryHeal(team, activeIndex, improve, berryId) {
   };
 }
 function applyDamageToStageTarget(team, activeIndex, improve, damage) {
+  if (improve.hyperActive && improve.hyperPokemon) {
+    improve.hyperPokemon.hp = Math.max(0, improve.hyperPokemon.hp - damage);
+    const remHp = improve.hyperPokemon.hp;
+    if (remHp <= 0) {
+      improve.hyperPokemon = void 0;
+      improve.hyperFormId = void 0;
+      improve.hyperActive = false;
+      improve.hyperIngredientNames = void 0;
+      return {
+        targetRemainingHp: 0,
+        fainted: true,
+        revertedFromMode: "FUSION",
+        revertedToName: team[activeIndex]?.name
+      };
+    }
+    return { targetRemainingHp: remHp, fainted: false };
+  }
   if (improve.fusionActive && improve.fusionPokemon) {
     improve.fusionPokemon.hp = Math.max(0, improve.fusionPokemon.hp - damage);
     const remHp = improve.fusionPokemon.hp;
@@ -5585,7 +5924,11 @@ function computePvpDamage(attacker, move, defender) {
   const { multiplier, label } = computePvpEffectiveness(move.type, defender.types);
   const stab = attacker.types.includes(move.type) ? 1.2 : 1;
   const levelFactor = 2 * attacker.level / 5 + 2;
-  const raw = (levelFactor * move.power * (attacker.atk / Math.max(10, defender.def)) / 50 + 2) * stab * multiplier;
+  let raw = (levelFactor * move.power * (attacker.atk / Math.max(10, defender.def)) / 50 + 2) * stab * multiplier;
+  const defenderHyperForm = HYPER_FORMS[defender.speciesId];
+  if (defenderHyperForm) {
+    raw *= defenderHyperForm.resistanceMultiplier;
+  }
   const variance = 0.92 + Math.random() * 0.16;
   const damage = Math.max(2, Math.round(raw * variance));
   return { damage, effectivenessLabel: label };
@@ -6662,8 +7005,9 @@ function resolveCoopTurn(room) {
       continue;
     }
     const hpRatio = targetEnemy.hp / Math.max(1, targetEnemy.maxHp);
-    const threshold = BALL_CATCH_INFO[ballId]?.catchThreshold ?? 0.1;
-    if (hpRatio <= threshold) {
+    const chance = getCatchProbability(ballId, hpRatio);
+    const roll = Math.random();
+    if (chance > 0 && roll < chance) {
       targetEnemy.status = "CAUGHT";
       targetEnemy.hp = 0;
       targetEnemy.caughtByUid = m.uid;
@@ -7533,17 +7877,62 @@ async function startServer() {
       if (fs.existsSync(TRADE_STORE_PATH)) {
         const raw = fs.readFileSync(TRADE_STORE_PATH, "utf8");
         const parsed = JSON.parse(raw);
+        const rawSold = parsed.soldUidsBySeller && typeof parsed.soldUidsBySeller === "object" ? parsed.soldUidsBySeller : {};
+        const soldUidsBySeller = {};
+        for (const [uid, list] of Object.entries(rawSold)) {
+          if (typeof uid === "string" && Array.isArray(list)) {
+            const clean = Array.from(
+              new Set(list.filter((item) => typeof item === "string" && item.length > 0))
+            );
+            if (clean.length > 0) soldUidsBySeller[uid] = clean;
+          }
+        }
         return {
           listings: Array.isArray(parsed.listings) ? parsed.listings : [],
-          settlements: Array.isArray(parsed.settlements) ? parsed.settlements : []
+          settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [],
+          soldUidsBySeller
         };
       }
     } catch (err) {
       console.error("Failed to load trade store:", err);
     }
-    return { listings: [], settlements: [] };
+    return { listings: [], settlements: [], soldUidsBySeller: {} };
   }
   const tradeStore = loadTradeStore();
+  function addSoldPokemonUid(sellerUid, pokemonUid) {
+    if (!sellerUid || !pokemonUid) return;
+    const list = tradeStore.soldUidsBySeller[sellerUid] || [];
+    if (!list.includes(pokemonUid)) {
+      list.push(pokemonUid);
+      if (list.length > 500) {
+        list.splice(0, list.length - 500);
+      }
+      tradeStore.soldUidsBySeller[sellerUid] = list;
+    }
+  }
+  function removeSoldPokemonUid(ownerUid, pokemonUid) {
+    if (!ownerUid || !pokemonUid) return;
+    const list = tradeStore.soldUidsBySeller[ownerUid];
+    if (!list || list.length === 0) return;
+    const next = list.filter((u) => u !== pokemonUid);
+    if (next.length > 0) {
+      tradeStore.soldUidsBySeller[ownerUid] = next;
+    } else {
+      delete tradeStore.soldUidsBySeller[ownerUid];
+    }
+  }
+  function getLockedPokemonUidsForUid(uid) {
+    const set = /* @__PURE__ */ new Set();
+    for (const l of tradeStore.listings) {
+      if (l.sellerUid === uid && l.pokemon?.uid) {
+        set.add(l.pokemon.uid);
+      }
+    }
+    for (const soldUid of tradeStore.soldUidsBySeller[uid] || []) {
+      if (soldUid) set.add(soldUid);
+    }
+    return Array.from(set);
+  }
   function saveTradeStore() {
     try {
       fs.writeFileSync(TRADE_STORE_PATH, JSON.stringify(tradeStore), "utf8");
@@ -7592,7 +7981,8 @@ async function startServer() {
   function getTradeSnapshotForUid(uid) {
     return {
       listings: tradeStore.listings,
-      pendingSettlements: tradeStore.settlements.filter((s) => s.recipientUid === uid)
+      pendingSettlements: tradeStore.settlements.filter((s) => s.recipientUid === uid),
+      lockedPokemonUids: getLockedPokemonUidsForUid(uid)
     };
   }
   function broadcastTradeUpdate(affectedUids = [], noticeByUid = {}) {
@@ -7600,7 +7990,8 @@ async function startServer() {
     for (const p of players.values()) {
       sendJson(p.ws, {
         type: "trade:sync",
-        listings: tradeStore.listings
+        listings: tradeStore.listings,
+        lockedPokemonUids: getLockedPokemonUidsForUid(p.uid)
       });
       if (affectedSet.has(p.uid)) {
         const settlements = tradeStore.settlements.filter((s) => s.recipientUid === p.uid);
@@ -7654,6 +8045,10 @@ async function startServer() {
       res.status(400).json({ error: "Pok\xE9mon ini sudah terpajang di etalase Trade." });
       return;
     }
+    if ((tradeStore.soldUidsBySeller[authed.uid] || []).includes(sanitized.pokemon.uid)) {
+      res.status(400).json({ error: "Pok\xE9mon ini sudah terjual sebelumnya dan tidak dapat dipajang ulang." });
+      return;
+    }
     const sellerName = String(req.body?.sellerName || authed.name || "Pelatih").trim().slice(0, 30) || "Pelatih";
     const adminFee = getTradeAdminFee(sanitized.category);
     const listing = {
@@ -7687,6 +8082,7 @@ async function startServer() {
       return;
     }
     tradeStore.listings.splice(idx, 1);
+    removeSoldPokemonUid(authed.uid, listing.pokemon.uid);
     const affectedUids = [authed.uid];
     const noticeByUid = {};
     const now = Date.now();
@@ -7860,6 +8256,8 @@ async function startServer() {
       return;
     }
     tradeStore.listings.splice(listingIdx, 1);
+    addSoldPokemonUid(listing.sellerUid, listing.pokemon.uid);
+    removeSoldPokemonUid(chosenOffer.buyerUid, listing.pokemon.uid);
     affectedUids.push(listing.sellerUid, chosenOffer.buyerUid);
     const sellerMsg = `${listing.speciesName} terjual ke ${chosenOffer.buyerName}! Anda menerima +${chosenOffer.offerCoins.toLocaleString("id-ID")} Koin.`;
     noticeByUid[listing.sellerUid] = sellerMsg;
@@ -7868,6 +8266,7 @@ async function startServer() {
       recipientUid: listing.sellerUid,
       kind: "PAYOUT_COINS",
       coinsDelta: chosenOffer.offerCoins,
+      soldPokemonUid: listing.pokemon.uid,
       message: sellerMsg,
       createdAt: now
     });
@@ -7976,7 +8375,11 @@ async function startServer() {
           };
           players.set(uid, player2);
           sendJson(ws, { type: "auth:ok", uid, onlineCount: players.size });
-          sendJson(ws, { type: "trade:sync", listings: tradeStore.listings });
+          sendJson(ws, {
+            type: "trade:sync",
+            listings: tradeStore.listings,
+            lockedPokemonUids: getLockedPokemonUidsForUid(uid)
+          });
           const pendingTradeSettlements = tradeStore.settlements.filter((s) => s.recipientUid === uid);
           if (pendingTradeSettlements.length > 0) {
             sendJson(ws, { type: "trade:settled", settlements: pendingTradeSettlements });

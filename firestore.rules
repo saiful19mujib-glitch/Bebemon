@@ -181,6 +181,169 @@ service cloud.firestore {
       }
     }
 
+    function isValidGuardPokemon(guard) {
+      return guard is map
+        && guard.keys().hasAll(['uid', 'speciesId', 'level', 'hp', 'maxHp', 'atk', 'def', 'spd'])
+        && guard.keys().hasOnly(['uid', 'speciesId', 'level', 'hp', 'maxHp', 'atk', 'def', 'spd'])
+        && guard.uid is string
+        && guard.uid.size() >= 1
+        && guard.uid.size() <= 64
+        && guard.speciesId is string
+        && guard.speciesId.size() >= 1
+        && guard.speciesId.size() <= 40
+        && guard.level is int
+        && guard.level >= 1
+        && guard.level <= 200
+        && guard.hp is int
+        && guard.hp >= 0
+        && guard.hp <= 50000
+        && guard.maxHp is int
+        && guard.maxHp >= 1
+        && guard.maxHp <= 50000
+        && guard.atk is int
+        && guard.atk >= 1
+        && guard.atk <= 20000
+        && guard.def is int
+        && guard.def >= 1
+        && guard.def <= 20000
+        && guard.spd is int
+        && guard.spd >= 1
+        && guard.spd <= 20000;
+    }
+
+    function isValidArea0Estate(data, estateId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'ownerName',
+          'houseX',
+          'houseY',
+          'gardenX',
+          'gardenY',
+          'gardenPlots',
+          'homeInventory',
+          'guardHp',
+          'guardFainted',
+          'lastRaidedAt',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'ownerName',
+          'houseX',
+          'houseY',
+          'gardenX',
+          'gardenY',
+          'gardenPlots',
+          'homeInventory',
+          'workerSpeciesId',
+          'guardPokemon',
+          'guardHp',
+          'guardFainted',
+          'lastRaidedBy',
+          'lastRaidedAt',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerUid is string
+        && data.ownerUid == estateId
+        && isValidId(data.ownerUid)
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 30
+        && data.houseX is int
+        && data.houseX >= 24
+        && data.houseX <= 2208
+        && data.houseY is int
+        && data.houseY >= 24
+        && data.houseY <= 2494
+        && data.gardenX is int
+        && data.gardenX >= 34
+        && data.gardenX <= 2112
+        && data.gardenY is int
+        && data.gardenY >= 34
+        && data.gardenY <= 2412
+        && data.gardenPlots is list
+        && data.gardenPlots.size() == 25
+        && data.homeInventory is map
+        && data.homeInventory.size() <= 40
+        && (!('workerSpeciesId' in data) || data.workerSpeciesId == null || (data.workerSpeciesId is string && data.workerSpeciesId.size() <= 40))
+        && (!('guardPokemon' in data) || data.guardPokemon == null || isValidGuardPokemon(data.guardPokemon))
+        && data.guardHp is int
+        && data.guardHp >= 0
+        && data.guardHp <= 50000
+        && data.guardFainted is bool
+        && (!('lastRaidedBy' in data) || data.lastRaidedBy == null || (data.lastRaidedBy is string && data.lastRaidedBy.size() <= 30))
+        && data.lastRaidedAt is int
+        && data.lastRaidedAt >= 0
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /area0Estates/{estateId} {
+      allow get: if isValidId(estateId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow create: if isValidId(estateId)
+        && isVerifiedOwner(estateId)
+        && isValidArea0Estate(incoming(), estateId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(estateId)
+        && isVerified()
+        && isValidArea0Estate(incoming(), estateId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isVerifiedOwner(estateId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName',
+              'houseX',
+              'houseY',
+              'gardenX',
+              'gardenY',
+              'gardenPlots',
+              'homeInventory',
+              'workerSpeciesId',
+              'guardPokemon',
+              'guardHp',
+              'guardFainted',
+              'isPublic',
+              'updatedAt'
+            ])
+          )
+          || (
+            request.auth.uid != estateId
+            && existing().guardPokemon != null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guardHp', 'guardFainted', 'updatedAt'])
+            && incoming().guardHp >= 0
+            && incoming().guardHp <= existing().guardPokemon.maxHp
+            && (incoming().guardHp > 0 || incoming().guardFainted == true)
+          )
+          || (
+            request.auth.uid != estateId
+            && (existing().guardPokemon == null || existing().guardFainted == true)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'gardenPlots',
+              'homeInventory',
+              'lastRaidedBy',
+              'lastRaidedAt',
+              'updatedAt'
+            ])
+            && incoming().lastRaidedBy is string
+            && incoming().lastRaidedBy.size() >= 1
+            && incoming().lastRaidedBy.size() <= 30
+            && incoming().lastRaidedAt >= existing().lastRaidedAt
+          )
+        );
+      allow delete: if false;
+    }
+
     match /trainers/{trainerId} {
       allow get: if isValidId(trainerId) && isSignedIn();
       allow list: if isSignedIn() && resource.data.isPublic == true;

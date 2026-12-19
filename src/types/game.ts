@@ -270,6 +270,9 @@ export interface GameStateData {
   team: PokemonInstance[];
   storage: PokemonInstance[];
   workerPokemonUid: string | null;
+  guardPokemonUid: string | null;
+  guardFainted?: boolean;
+  lastRaidAckAt?: number;
   gardenPlots: GardenPlot[];
   rentedGardenPlots: GardenPlot[];
   rentedGardenExpiryDay: number;
@@ -350,7 +353,7 @@ export type AppScreen =
   | 'TOURNAMENT'
   | 'ENCYCLOPEDIA';
 
-export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'SIMPAN' | 'ENSIKLOPEDIA';
+export type TasTab = 'TIM' | 'BERRY' | 'POKEBALL' | 'LETAK_RUMAH' | 'SIMPAN' | 'ENSIKLOPEDIA';
 
 export type ActiveModal =
   | null
@@ -361,6 +364,7 @@ export type ActiveModal =
   | { type: 'CODE_AD' }
   | { type: 'WORLD_MAP' }
   | { type: 'Q_AND_T'; initialTab?: 'QUEST' | 'TOURNAMENT' }
+  | { type: 'VISIT_ESTATE'; ownerUid: string }
   | {
       type: 'SHIP_TRAVEL';
       fromArea: AreaId;
@@ -401,6 +405,24 @@ export interface FusionFormDef {
   description: string;
 }
 
+export type HyperFormId = 'arceus' | 'shadow_arceus' | 'shine_arceus';
+
+export interface HyperFormDef {
+  id: HyperFormId;
+  name: string;
+  types: PokemonType[];
+  spritePath: string;
+  /** Tiap elemen adalah satu resep kombinasi spesies yang valid (bahan minimal Lv. 80) */
+  recipes: string[][];
+  /** Pengali kekuatan relatif terhadap Arceus (Arceus = 1.0, Shadow = 1.0, Shine = 1.05) */
+  powerMultiplierVsArceus: number;
+  /** Pengurang damage serangan masuk (daya tahan tinggi tipe Normal) */
+  resistanceMultiplier: number;
+  accentColor: string;
+  moves: MoveDef[];
+  description: string;
+}
+
 export interface BattleImproveState {
   megaActive: boolean;
   megaForm?: 'x' | 'y' | 'primal' | 'mega';
@@ -409,6 +431,9 @@ export interface BattleImproveState {
   fusionPokemon?: PokemonInstance;
   fusionIngredientNames?: string[];
   hyperActive: boolean;
+  hyperFormId?: HyperFormId;
+  hyperPokemon?: PokemonInstance;
+  hyperIngredientNames?: string[];
 }
 
 export interface ActiveBattleState {
@@ -478,6 +503,42 @@ export interface ActiveBattleState {
     amount: number;
     label: string;
   } | null;
+  raidTarget?: {
+    ownerUid: string;
+    ownerName: string;
+    guardMaxHp: number;
+    guardSpeciesId: string;
+    guardLevel: number;
+  };
+}
+
+export interface Area0GuardSnapshot {
+  uid: string;
+  speciesId: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  spd: number;
+}
+
+export interface Area0Estate {
+  ownerUid: string;
+  ownerName: string;
+  houseX: number;
+  houseY: number;
+  gardenX: number;
+  gardenY: number;
+  gardenPlots: GardenPlot[];
+  homeInventory: Record<string, number>;
+  workerSpeciesId: string | null;
+  guardPokemon: Area0GuardSnapshot | null;
+  guardHp: number;
+  guardFainted: boolean;
+  lastRaidedBy?: string | null;
+  lastRaidedAt?: number;
+  isPublic: boolean;
 }
 
 export interface TrainerProfile {
@@ -573,6 +634,9 @@ export interface RemoteSideImproveState {
   fusionFormId?: FusionFormId;
   fusionPokemon?: PvpBattlePokemon;
   hyperActive: boolean;
+  hyperFormId?: HyperFormId;
+  hyperPokemon?: PvpBattlePokemon;
+  hyperIngredientNames?: string[];
 }
 
 export type PvpBattleActionPayload =
@@ -585,6 +649,7 @@ export type PvpBattleActionPayload =
       megaForm?: 'x' | 'y' | 'primal' | 'mega';
       fusionFormId?: FusionFormId;
       fusionPokemon?: PvpBattlePokemon;
+      hyperFormId?: HyperFormId;
       ingredientNames?: string[];
     };
 
@@ -600,6 +665,7 @@ export type CoopBattleActionPayload =
       megaForm?: 'x' | 'y' | 'primal' | 'mega';
       fusionFormId?: FusionFormId;
       fusionPokemon?: PvpBattlePokemon;
+      hyperFormId?: HyperFormId;
       ingredientNames?: string[];
     };
 
@@ -810,6 +876,7 @@ export interface TradeSettlement {
   kind: 'PAYOUT_COINS' | 'REFUND_COINS' | 'DELIVER_POKEMON';
   coinsDelta: number;
   pokemon?: PokemonInstance;
+  soldPokemonUid?: string;
   message: string;
   createdAt: number;
 }
@@ -817,6 +884,7 @@ export interface TradeSettlement {
 export interface TradeSnapshot {
   listings: TradeListing[];
   pendingSettlements: TradeSettlement[];
+  lockedPokemonUids?: string[];
 }
 
 

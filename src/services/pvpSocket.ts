@@ -27,7 +27,7 @@ type PvpSocketEvent =
   | { type: 'pvp_state'; state: PvpBattleState }
   | { type: 'coop_party_sync'; party: CoopPartyState | null; notice?: string }
   | { type: 'coop_state'; state: CoopBattleState }
-  | { type: 'trade_sync'; listings: TradeListing[] }
+  | { type: 'trade_sync'; listings: TradeListing[]; lockedPokemonUids?: string[] }
   | { type: 'trade_settled'; settlements: TradeSettlement[]; notice?: string }
   | { type: 'trade_notice'; message: string };
 
@@ -212,6 +212,9 @@ class PvpSocketClient {
             this.emit({
               type: 'trade_sync',
               listings: Array.isArray(msg.listings) ? msg.listings : [],
+              lockedPokemonUids: Array.isArray(msg.lockedPokemonUids)
+                ? msg.lockedPokemonUids.map(String)
+                : undefined,
             });
             break;
           case 'trade:settled':

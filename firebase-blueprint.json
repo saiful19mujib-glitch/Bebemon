@@ -147,6 +147,134 @@
         }
       },
       "required": ["uid", "displayName", "pvpRating", "wins", "losses", "activeSpeciesId", "teamCount", "isPublic", "createdAt", "updatedAt"]
+    },
+    "WorldLayout": {
+      "title": "WorldLayout",
+      "description": "Shared Area 00 placement coordinates for player house and 5x5 garden.",
+      "type": "object",
+      "properties": {
+        "houseX": {
+          "type": "integer",
+          "description": "House top-left X coordinate in Area 00."
+        },
+        "houseY": {
+          "type": "integer",
+          "description": "House top-left Y coordinate in Area 00."
+        },
+        "gardenX": {
+          "type": "integer",
+          "description": "Garden 5x5 origin X coordinate in Area 00."
+        },
+        "gardenY": {
+          "type": "integer",
+          "description": "Garden 5x5 origin Y coordinate in Area 00."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["houseX", "houseY", "gardenX", "gardenY", "updatedAt"]
+    },
+    "Area0Estate": {
+      "title": "Area0Estate",
+      "description": "Per-account house, 5x5 farm, house duties, and raid state on shared Area 00.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the estate owner matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Account/trainer name shown above Rumah and Lahan.",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "houseX": {
+          "type": "integer",
+          "description": "House top-left X coordinate in Area 00."
+        },
+        "houseY": {
+          "type": "integer",
+          "description": "House top-left Y coordinate in Area 00."
+        },
+        "gardenX": {
+          "type": "integer",
+          "description": "5x5 garden origin X coordinate in Area 00."
+        },
+        "gardenY": {
+          "type": "integer",
+          "description": "5x5 garden origin Y coordinate in Area 00."
+        },
+        "gardenPlots": {
+          "type": "array",
+          "description": "25 garden plots for this estate.",
+          "maxItems": 25
+        },
+        "homeInventory": {
+          "type": "object",
+          "description": "Harvested berries stored in this estate house."
+        },
+        "workerSpeciesId": {
+          "type": ["string", "null"],
+          "description": "Species ID of the assigned garden worker Pokémon."
+        },
+        "guardPokemon": {
+          "type": ["object", "null"],
+          "description": "Combat snapshot of the assigned house guard Pokémon."
+        },
+        "guardHp": {
+          "type": "integer",
+          "description": "Current remaining HP of the guard Pokémon."
+        },
+        "guardFainted": {
+          "type": "boolean",
+          "description": "Whether the house guard has fainted."
+        },
+        "lastRaidedBy": {
+          "type": ["string", "null"],
+          "description": "Name of the last raider who looted this estate."
+        },
+        "lastRaidedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the last raid."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Explicit opt-in flag for Area 00 public estate listing."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "houseX",
+        "houseY",
+        "gardenX",
+        "gardenY",
+        "gardenPlots",
+        "homeInventory",
+        "guardHp",
+        "guardFainted",
+        "lastRaidedAt",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -161,6 +289,14 @@
     "/trainers/{trainerId}": {
       "schema": { "$ref": "#/entities/TrainerProfile" },
       "description": "Public non-PII trainer profile and PvP leaderboard stats."
+    },
+    "/worldLayouts/{layoutId}": {
+      "schema": { "$ref": "#/entities/WorldLayout" },
+      "description": "Shared Area 00 layout configuration document."
+    },
+    "/area0Estates/{estateId}": {
+      "schema": { "$ref": "#/entities/Area0Estate" },
+      "description": "Per-account houses, 5x5 gardens, house guards, and raidable harvests in Area 00."
     }
   }
 }

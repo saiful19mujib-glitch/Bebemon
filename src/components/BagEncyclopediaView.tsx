@@ -163,10 +163,10 @@ export const BagEncyclopediaView: React.FC<BagEncyclopediaViewProps> = ({ gameSt
       },
       {
         id: 'improve_hyper',
-        name: '3. Hyper (Mega + Fusion)',
+        name: '3. Hyper (Arceus / Shadow / Shine & Upgrade)',
         cost: `Biaya 1× pakai Hyper Card (${IMPROVE_CARDS.hyper_card.buyPrice.toLocaleString('id-ID')} Koin / 10× pakai)`,
-        location: 'Aktifkan setelah Mega atau Fusion selama pertarungan',
-        summary: `Menggabungkan kekuatan Fusion dan Mega memakai 1× pakai Hyper Card! Meningkatkan level +${POKEMON_LEVEL_STEP} (maksimal Lv. ${MAX_MEGA_FUSION_LEVEL} → Lv. ${MAX_HYPER_LEVEL}).`,
+        location: 'Aktifkan langsung dengan resep Hyper (Min. Lv. 80) atau setelah Mega/Fusion',
+        summary: `Transformasi sementara memakai 1× Hyper Card: panggil Arceus (1.629), Shadow Arceus (1.629), atau Shine Arceus (1.710) bertipe Normal dengan daya tahan 0.75× dari bahan min. Lv. 80, atau tingkatkan Mega/Fusion aktif +${POKEMON_LEVEL_STEP} Lv (maks. Lv. ${MAX_HYPER_LEVEL}).`,
       },
     ];
   }, []);

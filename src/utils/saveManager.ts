@@ -6,6 +6,7 @@ import {
   RENTED_GARDEN_PLOT_COUNT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  createPokemonInstance,
   normalizeImproveCardBag,
   normalizePokemonInstance,
 } from '../data/gameData';
@@ -75,6 +76,140 @@ function normalizeRentedGardenPlots(plots: GardenPlot[] | undefined): GardenPlot
 
 const REMOVED_SPECIES_IDS = new Set(['arbzeewing', 'blachasaur']);
 
+export function enforceDutyTeamExclusion(state: GameStateData): GameStateData {
+  let workerUid = typeof state.workerPokemonUid === 'string' ? state.workerPokemonUid : null;
+  let guardUid = typeof state.guardPokemonUid === 'string' ? state.guardPokemonUid : null;
+  if (workerUid && guardUid && workerUid === guardUid) {
+    workerUid = null;
+  }
+
+  let nextTeam = [...state.team];
+  let nextStorage = [...state.storage];
+
+  const allExists = new Set([...nextTeam, ...nextStorage].map((p) => p.uid));
+  if (workerUid && !allExists.has(workerUid)) workerUid = null;
+  if (guardUid && !allExists.has(guardUid)) guardUid = null;
+
+  const isDuty = (uid: string) => uid === workerUid || uid === guardUid;
+
+  // Move any duty Pokémon out of active team into storage (ensure at least 1 idle Pokémon stays in team)
+  for (const dutyUid of [guardUid, workerUid]) {
+    if (!dutyUid) continue;
+    const idx = nextTeam.findIndex((p) => p.uid === dutyUid);
+    if (idx === -1) continue;
+
+    if (nextTeam.length > 1) {
+      const [removed] = nextTeam.splice(idx, 1);
+      nextStorage.push(removed);
+    } else {
+      const idleStorageIdx = nextStorage.findIndex((p) => !isDuty(p.uid));
+      if (idleStorageIdx !== -1) {
+        const [replacement] = nextStorage.splice(idleStorageIdx, 1);
+        const [removed] = nextTeam.splice(idx, 1);
+        nextTeam.push(replacement);
+        nextStorage.push(removed);
+      } else {
+        if (dutyUid === guardUid) guardUid = null;
+        if (dutyUid === workerUid) workerUid = null;
+      }
+    }
+  }
+
+  const nextActiveUid = nextTeam.some((p) => p.uid === state.activePokemonUid)
+    ? state.activePokemonUid
+    : nextTeam[0]?.uid || state.activePokemonUid;
+
+  return {
+    ...state,
+    activePokemonUid: nextActiveUid,
+    team: nextTeam,
+    storage: nextStorage,
+    workerPokemonUid: workerUid,
+    guardPokemonUid: guardUid,
+    guardFainted: Boolean(guardUid ? state.guardFainted : false),
+  };
+}
+
+export function removePokemonUidsFromGameState(
+  state: GameStateData,
+  uids: Iterable<string>
+): { state: GameStateData; changed: boolean } {
+  const uidSet = new Set(Array.from(uids).filter((u): u is string => typeof u === 'string' && u.length > 0));
+  if (uidSet.size === 0) {
+    return { state, changed: false };
+  }
+
+  const teamHas = state.team.some((p) => uidSet.has(p.uid));
+  const storageHas = state.storage.some((p) => uidSet.has(p.uid));
+  const workerHas = Boolean(state.workerPokemonUid && uidSet.has(state.workerPokemonUid));
+  const guardHas = Boolean(state.guardPokemonUid && uidSet.has(state.guardPokemonUid));
+  const activeHas = uidSet.has(state.activePokemonUid);
+
+  if (!teamHas && !storageHas && !workerHas && !guardHas && !activeHas) {
+    return { state, changed: false };
+  }
+
+  let nextTeam = state.team.filter((p) => !uidSet.has(p.uid));
+  const nextStorage = state.storage.filter((p) => !uidSet.has(p.uid));
+  let nextWorkerUid = workerHas ? null : state.workerPokemonUid;
+  let nextGuardUid = guardHas ? null : state.guardPokemonUid;
+  let nextGuardFainted = nextGuardUid ? state.guardFainted : false;
+
+  if (nextTeam.length === 0) {
+    if (nextStorage.length > 0) {
+      const idleIdx = nextStorage.findIndex(
+        (p) => p.uid !== nextWorkerUid && p.uid !== nextGuardUid
+      );
+      const pickIdx = idleIdx >= 0 ? idleIdx : 0;
+      const [promoted] = nextStorage.splice(pickIdx, 1);
+      if (promoted) {
+        if (promoted.uid === nextWorkerUid) nextWorkerUid = null;
+        if (promoted.uid === nextGuardUid) {
+          nextGuardUid = null;
+          nextGuardFainted = false;
+        }
+        nextTeam = [promoted];
+      }
+    }
+    if (nextTeam.length === 0) {
+      nextTeam = [createPokemonInstance('pikachu', 10)];
+    }
+  }
+
+  const nextActiveUid = nextTeam.some((p) => p.uid === state.activePokemonUid)
+    ? state.activePokemonUid
+    : nextTeam[0].uid;
+
+  return {
+    state: enforceDutyTeamExclusion({
+      ...state,
+      team: nextTeam,
+      storage: nextStorage,
+      activePokemonUid: nextActiveUid,
+      workerPokemonUid: nextWorkerUid,
+      guardPokemonUid: nextGuardUid,
+      guardFainted: nextGuardFainted,
+    }),
+    changed: true,
+  };
+}
+
+export function purgePokemonUidsFromAllLocalSlots(uids: Iterable<string>): boolean {
+  const uidList = Array.from(uids).filter((u): u is string => typeof u === 'string' && u.length > 0);
+  if (uidList.length === 0) return false;
+  let anyChanged = false;
+  for (const slotIndex of [1, 2, 3]) {
+    const loaded = loadGameFromSlot(slotIndex);
+    if (!loaded) continue;
+    const { state: cleaned, changed } = removePokemonUidsFromGameState(loaded, uidList);
+    if (changed) {
+      saveGameToSlot(slotIndex, cleaned);
+      anyChanged = true;
+    }
+  }
+  return anyChanged;
+}
+
 export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const prevVersion = parsed.version ?? 1;
   const needsWorldScaleMigration = prevVersion < CURRENT_SAVE_VERSION;
@@ -87,6 +222,9 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const areaWidth = areaDef?.width ?? WORLD_WIDTH;
   const areaHeight = areaDef?.height ?? WORLD_HEIGHT;
 
+  const cleanedTeam = (parsed.team || [])
+    .filter((p) => p && !REMOVED_SPECIES_IDS.has(p.speciesId))
+    .map(normalizePokemonInstance);
   const cleanedStorage = (parsed.storage || [])
     .filter((p) => p && !REMOVED_SPECIES_IDS.has(p.speciesId))
     .map(normalizePokemonInstance);
@@ -98,15 +236,19 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
     sanitizeBerryStock(parsed.homeInventory)
   );
 
-  return {
+  return enforceDutyTeamExclusion({
     ...parsed,
     version: CURRENT_SAVE_VERSION,
     areaId: migratedAreaId,
     characterId: normalizeCharacterId(parsed.characterId),
     playerX: Math.max(30, Math.min(areaWidth - 30, scaledX)),
     playerY: Math.max(30, Math.min(areaHeight - 30, scaledY)),
-    team: parsed.team.map(normalizePokemonInstance),
+    team: cleanedTeam,
     storage: cleanedStorage,
+    workerPokemonUid: typeof parsed.workerPokemonUid === 'string' ? parsed.workerPokemonUid : null,
+    guardPokemonUid: typeof parsed.guardPokemonUid === 'string' ? parsed.guardPokemonUid : null,
+    guardFainted: Boolean(parsed.guardFainted),
+    lastRaidAckAt: typeof parsed.lastRaidAckAt === 'number' ? parsed.lastRaidAckAt : 0,
     caughtSpeciesIds: cleanedCaught,
     bag: {
       balls: {
@@ -130,7 +272,7 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
       ? parsed.claimedTournamentSessions
       : [],
     lastAdWatchedTimestamp: typeof parsed.lastAdWatchedTimestamp === 'number' ? parsed.lastAdWatchedTimestamp : 0,
-  };
+  });
 }
 
 export const AREA_LABELS: Record<AreaId, string> = {

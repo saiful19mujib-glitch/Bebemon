@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
@@ -26,15 +26,23 @@ import { SideDrawers } from './components/SideDrawers';
 import { StarterSelectScreen } from './components/StarterSelectScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { TournamentScene } from './components/TournamentScene';
+import { VisitEstateModal } from './components/VisitEstateModal';
 import { WorldCanvas, AutoPlayAction } from './components/WorldCanvas';
 import { WorldMapModal } from './components/WorldMapModal';
 import { auth, signInWithGooglePopup, signOutFirebase } from './firebase';
 import { preloadWorldMaps } from './utils/imageCache';
 import {
+  damageEstateGuard,
+  lootEstateFarming,
+  subscribeToArea0Estates,
+  upsertMyArea0Estate,
+} from './services/area0EstateService';
+import {
   ensureTrainerProfile,
   ensureUserAccountDoc,
   listCloudSaves,
   loadGameFromCloud,
+  purgePokemonUidsFromCloudSaves,
   recordPvpResultToProfile,
   saveGameToCloud,
   syncTrainerSnapshot,
@@ -73,6 +81,7 @@ import {
   BUILDINGS,
   DAYS_PER_SEASON,
   FUSION_FORMS,
+  GARDEN_PLOT_COUNT,
   IMPROVE_CARDS,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
@@ -88,6 +97,8 @@ import {
 import { claimQuestReward, incrementQuestProgress, syncQuestState } from './data/quests';
 import {
   ActiveBattleState,
+  Area0Estate,
+  Area0GuardSnapshot,
   Area0Layout,
   ActiveModal,
   AppScreen,
@@ -119,6 +130,7 @@ import {
 } from './types/game';
 import { grantPokemonExp } from './utils/battleLogic';
 import {
+  findFreeArea0Layout,
   getDefaultArea0Layout,
   isValidArea0Layout,
 } from './utils/area0Layout';
@@ -127,15 +139,61 @@ import {
   subscribeToArea0Layout,
 } from './services/worldLayoutService';
 import {
+  enforceDutyTeamExclusion,
   exportSaveAsJsonFile,
   getAllSlotSummaries,
   loadGameFromSlot,
   normalizeLoadedGameState,
+  purgePokemonUidsFromAllLocalSlots,
+  removePokemonUidsFromGameState,
   saveGameToSlot,
 } from './utils/saveManager';
 import { invalidateNavigationCache } from './utils/worldNavigation';
 
 const SEASON_IDS: SeasonId[] = ['semi', 'panas', 'gugur', 'salju'];
+
+function resolveAppSpeciesName(speciesId: string): string {
+  const regular = POKEMON_SPECIES[speciesId];
+  if (regular) return regular.name;
+  const fusion = FUSION_FORMS[speciesId as FusionFormId];
+  if (fusion) return fusion.name;
+  return speciesId;
+}
+
+function buildGuardSnapshot(pokemon: PokemonInstance | undefined): Area0GuardSnapshot | null {
+  if (!pokemon) return null;
+  return {
+    uid: pokemon.uid,
+    speciesId: pokemon.speciesId,
+    level: pokemon.level,
+    hp: Math.max(0, pokemon.hp),
+    maxHp: Math.max(1, pokemon.maxHp),
+    atk: pokemon.atk,
+    def: pokemon.def,
+    spd: pokemon.spd,
+  };
+}
+
+function createGuardBattleInstance(
+  snap: Area0GuardSnapshot,
+  currentHp: number
+): PokemonInstance {
+  const clampedHp = Math.max(1, Math.min(snap.maxHp, currentHp));
+  return {
+    uid: snap.uid,
+    speciesId: snap.speciesId,
+    level: snap.level,
+    exp: 0,
+    nextExp: 100,
+    hp: clampedHp,
+    maxHp: snap.maxHp,
+    atk: snap.atk,
+    def: snap.def,
+    spd: snap.spd,
+    caughtArea: 'area_0',
+    caughtAtDay: 1,
+  };
+}
 
 export default function App() {
   const [screen, setScreen] = useState<AppScreen>('TITLE');
@@ -146,7 +204,7 @@ export default function App() {
   const [area0LayoutError, setArea0LayoutError] = useState<string | null>(null);
   const [area0LayoutBlocked, setArea0LayoutBlocked] = useState<boolean>(false);
   const [area0LayoutSource, setArea0LayoutSource] = useState<
-    'new-game' | 'local-save' | 'cloud-save' | 'imported-save'
+    'new-game' | 'local-save' | 'cloud-save' | 'imported-save' | 'rearrange'
   >('new-game');
   const [draftPlayerName, setDraftPlayerName] = useState('');
   const [draftSlot, setDraftSlot] = useState<number>(1);
@@ -207,6 +265,21 @@ export default function App() {
   const [tradeListings, setTradeListings] = useState<TradeListing[]>([]);
   const [tradeBusy, setTradeBusy] = useState<boolean>(false);
   const [tradeError, setTradeError] = useState<string | null>(null);
+  const [area0Estates, setArea0Estates] = useState<Area0Estate[]>([]);
+  const [area0EstatesLoaded, setArea0EstatesLoaded] = useState<boolean>(false);
+
+  const myRemoteEstate = useMemo(
+    () => (authUser ? area0Estates.find((e) => e.ownerUid === authUser.uid) ?? null : null),
+    [area0Estates, authUser]
+  );
+  const otherEstates = useMemo(
+    () => (authUser ? area0Estates.filter((e) => e.ownerUid !== authUser.uid) : area0Estates),
+    [area0Estates, authUser]
+  );
+  const otherEstatesRef = useRef<Area0Estate[]>(otherEstates);
+  otherEstatesRef.current = otherEstates;
+  const myRemoteEstateRef = useRef<Area0Estate | null>(myRemoteEstate);
+  myRemoteEstateRef.current = myRemoteEstate;
 
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
@@ -226,7 +299,11 @@ export default function App() {
   const coopEncounterPendingRef = useRef<number>(0);
   const lastMoveSyncAtRef = useRef<number>(0);
   const lastSnapshotKeyRef = useRef<string>('');
+  const lastEstateSyncKeyRef = useRef<string>('');
+  const lastRaidHandledAtRef = useRef<number>(0);
   const processedSettlementIdsRef = useRef<Set<string>>(new Set());
+  const lockedTradePokemonUidsRef = useRef<Set<string>>(new Set());
+  const checkedCloudPurgeUidsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -236,22 +313,36 @@ export default function App() {
     }, 3200);
   }, []);
 
+  const screenRef = useRef<AppScreen>(screen);
+  screenRef.current = screen;
+  const hasEditedArea0DraftRef = useRef<boolean>(false);
+
   useEffect(() => {
     setArea0LayoutLoading(true);
     const syncTimeout = window.setTimeout(() => {
       setArea0LayoutLoading(false);
-      setArea0LayoutError('Belum dapat mengonfirmasi tata letak dari server. Periksa koneksi lalu tunggu sinkronisasi.');
-    }, 15000);
+    }, 3000);
     const unsubscribe = subscribeToArea0Layout(
       (layout, fromCache) => {
-        const nextLayout = layout || getDefaultArea0Layout();
-        applyArea0Layout(nextLayout);
-        invalidateNavigationCache('area_0');
+        if (authUserRef.current && myRemoteEstateRef.current) {
+          setArea0LayoutLoading(false);
+          window.clearTimeout(syncTimeout);
+          return;
+        }
+        const rawLayout = layout || getDefaultArea0Layout();
+        const others = otherEstatesRef.current;
+        const nextLayout = isValidArea0Layout(rawLayout, others)
+          ? rawLayout
+          : findFreeArea0Layout(others, rawLayout);
         setArea0Layout(nextLayout);
-        setDraftArea0Layout(nextLayout);
+        if (screenRef.current !== 'LAYOUT_SETUP' || !hasEditedArea0DraftRef.current) {
+          applyArea0Layout(nextLayout);
+          invalidateNavigationCache('area_0');
+          setDraftArea0Layout(nextLayout);
+        }
         if (!fromCache) setArea0LayoutError(null);
-        setArea0LayoutLoading(fromCache);
-        if (!fromCache) window.clearTimeout(syncTimeout);
+        setArea0LayoutLoading(false);
+        window.clearTimeout(syncTimeout);
       },
       (error) => {
         window.clearTimeout(syncTimeout);
@@ -265,45 +356,313 @@ export default function App() {
     };
   }, []);
 
+  // Langganan semua Rumah & Lahan pemain di Area 00 (per akun)
+  useEffect(() => {
+    if (!authUser) {
+      setArea0Estates([]);
+      setArea0EstatesLoaded(false);
+      lastEstateSyncKeyRef.current = '';
+      lastRaidHandledAtRef.current = 0;
+      return;
+    }
+    const unsub = subscribeToArea0Estates(
+      (estates) => {
+        setArea0Estates(estates);
+        setArea0EstatesLoaded(true);
+      },
+      () => {
+        setArea0EstatesLoaded(true);
+      }
+    );
+    return () => unsub();
+  }, [authUser]);
+
+  // Sinkronkan posisi rumah & lahan akun sendiri dari estate Firestore (atau cari posisi bebas jika bentrok)
+  useEffect(() => {
+    if (!authUser || !area0EstatesLoaded) return;
+    if (myRemoteEstate) {
+      const remoteLayout: Area0Layout = {
+        houseX: myRemoteEstate.houseX,
+        houseY: myRemoteEstate.houseY,
+        gardenX: myRemoteEstate.gardenX,
+        gardenY: myRemoteEstate.gardenY,
+      };
+      const changed =
+        remoteLayout.houseX !== area0Layout.houseX ||
+        remoteLayout.houseY !== area0Layout.houseY ||
+        remoteLayout.gardenX !== area0Layout.gardenX ||
+        remoteLayout.gardenY !== area0Layout.gardenY;
+      if (changed && !hasEditedArea0DraftRef.current) {
+        setArea0Layout(remoteLayout);
+        applyArea0Layout(remoteLayout);
+        invalidateNavigationCache('area_0');
+        setDraftArea0Layout(remoteLayout);
+      }
+      return;
+    }
+
+    if (otherEstates.length > 0 && !isValidArea0Layout(area0Layout, otherEstates)) {
+      const freeLayout = findFreeArea0Layout(otherEstates, area0Layout);
+      setArea0Layout(freeLayout);
+      applyArea0Layout(freeLayout);
+      invalidateNavigationCache('area_0');
+      if (screenRef.current !== 'LAYOUT_SETUP' || !hasEditedArea0DraftRef.current) {
+        setDraftArea0Layout(freeLayout);
+      }
+      if (screenRef.current === 'PLAYING') {
+        showToast('Rumah & lahan otomatis ditempatkan di area kosong Area 00.');
+      }
+    }
+  }, [authUser, area0EstatesLoaded, myRemoteEstate, otherEstates, area0Layout, showToast]);
+
+  // Rekonsiliasi status penjara & penjarahan dari player lain ke state lokal pemilik
+  useEffect(() => {
+    if (!authUser || screen !== 'PLAYING' || !myRemoteEstate) return;
+    const gs = gameStateRef.current;
+    const remoteRaidedAt = myRemoteEstate.lastRaidedAt || 0;
+    const raidAckFloor = Math.max(gs.lastRaidAckAt || 0, lastRaidHandledAtRef.current);
+    const hasNewRaid = remoteRaidedAt > raidAckFloor;
+
+    const remoteGuardUid = myRemoteEstate.guardPokemon?.uid || null;
+    const localGuard = gs.guardPokemonUid
+      ? gs.storage.find((p) => p.uid === gs.guardPokemonUid)
+      : undefined;
+    const guardMatches = Boolean(gs.guardPokemonUid && remoteGuardUid === gs.guardPokemonUid);
+    const remoteGuardBecameFainted = guardMatches && myRemoteEstate.guardFainted && !gs.guardFainted;
+    const remoteGuardTookDamage =
+      guardMatches &&
+      localGuard !== undefined &&
+      myRemoteEstate.guardHp < localGuard.hp;
+
+    if (!hasNewRaid && !remoteGuardBecameFainted && !remoteGuardTookDamage) return;
+
+    if (hasNewRaid) {
+      lastRaidHandledAtRef.current = remoteRaidedAt;
+    }
+
+    setGameState((prev) => {
+      let nextPlots = prev.gardenPlots;
+      let nextHome = prev.homeInventory;
+      let nextStorage = prev.storage;
+      let nextGuardFainted = prev.guardFainted;
+      let nextLastRaidAck = prev.lastRaidAckAt || 0;
+
+      if (remoteRaidedAt > nextLastRaidAck) {
+        nextLastRaidAck = remoteRaidedAt;
+        nextPlots = prev.gardenPlots.map((localPlot, idx) => {
+          const remotePlot = myRemoteEstate.gardenPlots[idx];
+          if (localPlot.readyToHarvest && remotePlot && !remotePlot.berryId) {
+            return {
+              index: localPlot.index,
+              berryId: null,
+              progress: 0,
+              watered: false,
+              readyToHarvest: false,
+            };
+          }
+          return localPlot;
+        });
+        nextHome = { ...myRemoteEstate.homeInventory };
+      }
+
+      if (prev.guardPokemonUid && myRemoteEstate.guardPokemon?.uid === prev.guardPokemonUid) {
+        if (myRemoteEstate.guardFainted) {
+          nextGuardFainted = true;
+        }
+        nextStorage = prev.storage.map((p) =>
+          p.uid === prev.guardPokemonUid && myRemoteEstate.guardHp < p.hp
+            ? { ...p, hp: Math.max(0, myRemoteEstate.guardHp) }
+            : p
+        );
+      }
+
+      return {
+        ...prev,
+        gardenPlots: nextPlots,
+        homeInventory: nextHome,
+        storage: nextStorage,
+        guardFainted: nextGuardFainted,
+        lastRaidAckAt: nextLastRaidAck,
+      };
+    });
+
+    if (hasNewRaid && myRemoteEstate.lastRaidedBy) {
+      showToast(`Rumah/lahanmu baru saja dijarah oleh ${myRemoteEstate.lastRaidedBy}!`);
+    } else if (remoteGuardBecameFainted) {
+      showToast('Pokémon Penjaga Rumahmu baru saja dikalahkan hingga pingsan!');
+    }
+  }, [authUser, screen, myRemoteEstate, showToast]);
+
+  // Sinkronkan Rumah & Lahan akun sendiri ke Firestore /area0Estates/{uid} (debounced)
+  useEffect(() => {
+    if (!authUser || screen !== 'PLAYING') return;
+    if (
+      myRemoteEstate &&
+      (myRemoteEstate.lastRaidedAt || 0) > Math.max(gameState.lastRaidAckAt || 0, lastRaidHandledAtRef.current)
+    ) {
+      return;
+    }
+
+    const ownerName =
+      gameState.playerName.trim() ||
+      trainerProfile?.displayName ||
+      authUser.displayName ||
+      'Pelatih';
+    const workerPokemon = gameState.workerPokemonUid
+      ? gameState.storage.find((p) => p.uid === gameState.workerPokemonUid) ||
+        gameState.team.find((p) => p.uid === gameState.workerPokemonUid)
+      : undefined;
+    const guardPokemonInst = gameState.guardPokemonUid
+      ? gameState.storage.find((p) => p.uid === gameState.guardPokemonUid) ||
+        gameState.team.find((p) => p.uid === gameState.guardPokemonUid)
+      : undefined;
+    const guardSnapshot = buildGuardSnapshot(guardPokemonInst);
+    const guardFainted = Boolean(
+      guardSnapshot && (gameState.guardFainted || guardSnapshot.hp <= 0)
+    );
+    const guardHp = guardSnapshot ? (guardFainted ? 0 : guardSnapshot.hp) : 0;
+
+    const payload = {
+      ownerName,
+      houseX: area0Layout.houseX,
+      houseY: area0Layout.houseY,
+      gardenX: area0Layout.gardenX,
+      gardenY: area0Layout.gardenY,
+      gardenPlots: gameState.gardenPlots,
+      homeInventory: gameState.homeInventory,
+      workerSpeciesId: workerPokemon?.speciesId || null,
+      guardPokemon: guardSnapshot,
+      guardHp,
+      guardFainted,
+    };
+
+    const syncKey = JSON.stringify(payload);
+    if (syncKey === lastEstateSyncKeyRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastEstateSyncKeyRef.current = syncKey;
+      void upsertMyArea0Estate(authUser, payload).catch(() => {
+        lastEstateSyncKeyRef.current = '';
+      });
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authUser,
+    screen,
+    trainerProfile?.displayName,
+    gameState.playerName,
+    gameState.gardenPlots,
+    gameState.homeInventory,
+    gameState.workerPokemonUid,
+    gameState.guardPokemonUid,
+    gameState.guardFainted,
+    gameState.lastRaidAckAt,
+    gameState.storage,
+    gameState.team,
+    area0Layout,
+    myRemoteEstate,
+  ]);
+
   const handleArea0LayoutPreview = useCallback((layout: Area0Layout) => {
+    hasEditedArea0DraftRef.current = true;
     setDraftArea0Layout(layout);
     setArea0LayoutError(null);
     applyArea0Layout(layout);
   }, []);
 
   const handleSaveArea0Layout = useCallback(async (layout: Area0Layout): Promise<boolean> => {
-    if (!isValidArea0Layout(layout)) {
-      setArea0LayoutError('Tata letak menabrak objek, jalan, atau batas Area 00.');
+    if (!isValidArea0Layout(layout, otherEstatesRef.current)) {
+      setArea0LayoutError(
+        'Tata letak berada di luar batas Area 00 atau menabrak rumah/lahan pemain lain.'
+      );
       return false;
     }
 
+    hasEditedArea0DraftRef.current = true;
+    applyArea0Layout(layout);
+    invalidateNavigationCache('area_0');
+    setDraftArea0Layout(layout);
+    setArea0LayoutBlocked(false);
     setArea0LayoutSaving(true);
     setArea0LayoutError(null);
     try {
-      await persistArea0Layout(layout);
-      applyArea0Layout(layout);
-      invalidateNavigationCache('area_0');
+      const user = authUserRef.current;
+      if (user) {
+        const gs = gameStateRef.current;
+        const workerPokemon = gs.workerPokemonUid
+          ? gs.storage.find((p) => p.uid === gs.workerPokemonUid) ||
+            gs.team.find((p) => p.uid === gs.workerPokemonUid)
+          : undefined;
+        const guardPokemonInst = gs.guardPokemonUid
+          ? gs.storage.find((p) => p.uid === gs.guardPokemonUid) ||
+            gs.team.find((p) => p.uid === gs.guardPokemonUid)
+          : undefined;
+        const guardSnap = buildGuardSnapshot(guardPokemonInst);
+        const guardFainted = Boolean(guardSnap && (gs.guardFainted || guardSnap.hp <= 0));
+        await Promise.race([
+          upsertMyArea0Estate(user, {
+            ownerName:
+              gs.playerName.trim() ||
+              trainerProfileRef.current?.displayName ||
+              user.displayName ||
+              'Pelatih',
+            houseX: layout.houseX,
+            houseY: layout.houseY,
+            gardenX: layout.gardenX,
+            gardenY: layout.gardenY,
+            gardenPlots: gs.gardenPlots,
+            homeInventory: gs.homeInventory,
+            workerSpeciesId: workerPokemon?.speciesId || null,
+            guardPokemon: guardSnap,
+            guardHp: guardSnap ? (guardFainted ? 0 : guardSnap.hp) : 0,
+            guardFainted,
+          }),
+          new Promise<never>((_, reject) =>
+            window.setTimeout(() => reject(new Error('Timeout menyinkronkan tata letak ke server.')), 4500)
+          ),
+        ]);
+      } else {
+        await Promise.race([
+          persistArea0Layout(layout),
+          new Promise<never>((_, reject) =>
+            window.setTimeout(() => reject(new Error('Timeout menyinkronkan tata letak ke server.')), 4500)
+          ),
+        ]);
+      }
       setArea0Layout(layout);
-      setDraftArea0Layout(layout);
-      setArea0LayoutBlocked(false);
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Gagal menyimpan tata letak bersama.';
+      const message = error instanceof Error ? error.message : 'Gagal menyinkronkan tata letak ke server.';
       setArea0LayoutError(message);
-      setDraftArea0Layout(area0Layout);
-      applyArea0Layout(area0Layout);
-      invalidateNavigationCache('area_0');
+      setArea0Layout(layout);
       return false;
     } finally {
       setArea0LayoutSaving(false);
     }
-  }, [area0Layout]);
+  }, []);
 
   const handleContinueFromLayoutSetup = useCallback(async () => {
-    if (!(await handleSaveArea0Layout(draftArea0Layout))) return;
+    if (area0LayoutSource === 'rearrange') {
+      if (gameState.coins < 25000) {
+        setArea0LayoutError('Saldo koin tidak mencukupi (butuh 25.000 Koin).');
+        return;
+      }
+    }
+
+    const savedRemote = await handleSaveArea0Layout(draftArea0Layout);
+    if (!savedRemote) {
+      showToast('Tata letak disimpan lokal dan siap digunakan.');
+    }
+
+    const nextCoins =
+      area0LayoutSource === 'rearrange'
+        ? Math.max(0, gameState.coins - 25000)
+        : gameState.coins;
 
     const updatedGameState: GameStateData = {
       ...gameState,
+      coins: nextCoins,
       area0LayoutConfigured: true,
     };
     try {
@@ -317,6 +676,19 @@ export default function App() {
         }
         await saveGameToCloud(authUser, updatedGameState.slotIndex, updatedGameState);
         setGameState(updatedGameState);
+      } else if (area0LayoutSource === 'rearrange') {
+        if (updatedGameState.slotIndex) {
+          const saved = saveGameToSlot(updatedGameState.slotIndex, updatedGameState);
+          setGameState(saved);
+          setSlotSummaries(getAllSlotSummaries());
+        } else {
+          setGameState(updatedGameState);
+        }
+        if (authUser && updatedGameState.slotIndex) {
+          void saveGameToCloud(authUser, updatedGameState.slotIndex, updatedGameState).catch(() => {});
+        }
+        soundEngine.playHarvest();
+        showToast('Tata letak rumah & kebun berhasil diperbarui! -25.000 Koin');
       } else {
         setGameState(updatedGameState);
       }
@@ -334,6 +706,7 @@ export default function App() {
     draftArea0Layout,
     gameState,
     handleSaveArea0Layout,
+    showToast,
   ]);
 
   const handleBackFromLayoutSetup = useCallback(() => {
@@ -342,8 +715,76 @@ export default function App() {
     invalidateNavigationCache('area_0');
     setArea0LayoutError(null);
     setArea0LayoutBlocked(false);
+    if (area0LayoutSource === 'rearrange') {
+      setScreen('PLAYING');
+      showToast('Penataan tata letak dibatalkan. Koin tidak terpotong.');
+      return;
+    }
     setScreen('STARTER');
-  }, [area0Layout]);
+  }, [area0Layout, area0LayoutSource, showToast]);
+
+  const handleOpenRearrangeLayout = useCallback(() => {
+    if (gameState.coins < 25000) {
+      showToast('Butuh 25.000 Koin untuk mengatur letak rumah.');
+      return;
+    }
+    setActiveModal(null);
+    setArea0LayoutSource('rearrange');
+    setDraftArea0Layout(area0Layout);
+    applyArea0Layout(area0Layout);
+    setArea0LayoutError(null);
+    setArea0LayoutBlocked(false);
+    setScreen('LAYOUT_SETUP');
+  }, [area0Layout, gameState.coins, showToast]);
+
+  const syncLockedTradePokemonUids = useCallback(
+    (uids: string[] | undefined, forceCloudCheck = false) => {
+      if (!Array.isArray(uids)) return;
+      const cleanUids = Array.from(
+        new Set(uids.filter((u): u is string => typeof u === 'string' && u.length > 0))
+      );
+      lockedTradePokemonUidsRef.current = new Set(cleanUids);
+      if (cleanUids.length === 0) return;
+
+      let activeChanged = false;
+      setGameState((prev) => {
+        const { state: cleaned, changed } = removePokemonUidsFromGameState(prev, cleanUids);
+        if (!changed) return prev;
+        activeChanged = true;
+        if (cleaned.slotIndex) {
+          try {
+            saveGameToSlot(cleaned.slotIndex, cleaned);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return cleaned;
+      });
+
+      const localSlotsChanged = purgePokemonUidsFromAllLocalSlots(cleanUids);
+      if (localSlotsChanged) {
+        setSlotSummaries(getAllSlotSummaries());
+      }
+
+      const user = authUserRef.current;
+      if (user) {
+        const unchecked = forceCloudCheck
+          ? cleanUids
+          : cleanUids.filter((u) => !checkedCloudPurgeUidsRef.current.has(u));
+        if (unchecked.length > 0 || activeChanged) {
+          for (const u of cleanUids) checkedCloudPurgeUidsRef.current.add(u);
+          void purgePokemonUidsFromCloudSaves(user, cleanUids)
+            .then((updated) => {
+              if (updated) {
+                void listCloudSaves(user.uid).then(setCloudSaves).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    },
+    []
+  );
 
   const applyAndAckTradeSettlements = useCallback(
     (settlements: TradeSettlement[], overrideNotice?: string) => {
@@ -357,7 +798,20 @@ export default function App() {
         processedSettlementIdsRef.current.add(s.settlementId);
       }
 
+      const soldUids: string[] = [];
+      for (const s of fresh) {
+        if (s.kind === 'PAYOUT_COINS' && s.soldPokemonUid) {
+          soldUids.push(s.soldPokemonUid);
+          lockedTradePokemonUidsRef.current.add(s.soldPokemonUid);
+        }
+        if (s.pokemon?.uid) {
+          lockedTradePokemonUidsRef.current.delete(s.pokemon.uid);
+          checkedCloudPurgeUidsRef.current.delete(s.pokemon.uid);
+        }
+      }
+
       let hasPositiveGain = false;
+      let latestUpdatedForCloud: GameStateData | null = null;
       setGameState((prev) => {
         let nextCoins = prev.coins;
         let nextTeam = [...prev.team];
@@ -388,22 +842,46 @@ export default function App() {
           }
         }
 
-        const next: GameStateData = {
+        const baseNext: GameStateData = {
           ...prev,
           coins: nextCoins,
           team: nextTeam,
           storage: nextStorage,
           caughtSpeciesIds: nextCaught,
         };
-        if (prev.slotIndex) {
+        const { state: purgedNext } =
+          soldUids.length > 0
+            ? removePokemonUidsFromGameState(baseNext, soldUids)
+            : { state: baseNext };
+        latestUpdatedForCloud = purgedNext;
+        if (purgedNext.slotIndex) {
           try {
-            saveGameToSlot(prev.slotIndex, next);
+            saveGameToSlot(purgedNext.slotIndex, purgedNext);
           } catch {
             // ignore storage errors
           }
         }
-        return next;
+        return purgedNext;
       });
+
+      if (soldUids.length > 0) {
+        purgePokemonUidsFromAllLocalSlots(soldUids);
+        setSlotSummaries(getAllSlotSummaries());
+      }
+
+      const user = authUserRef.current;
+      if (user) {
+        if (latestUpdatedForCloud && (latestUpdatedForCloud as GameStateData).slotIndex) {
+          const toSave = latestUpdatedForCloud as GameStateData;
+          void saveGameToCloud(user, toSave.slotIndex!, toSave)
+            .then(() => listCloudSaves(user.uid).then(setCloudSaves))
+            .catch(() => {});
+        }
+        if (soldUids.length > 0) {
+          for (const u of soldUids) checkedCloudPurgeUidsRef.current.add(u);
+          void purgePokemonUidsFromCloudSaves(user, soldUids).catch(() => {});
+        }
+      }
 
       if (hasPositiveGain) {
         soundEngine.playHarvest();
@@ -424,11 +902,12 @@ export default function App() {
     try {
       const snap = await fetchTradeState();
       setTradeListings(snap.listings);
+      syncLockedTradePokemonUids(snap.lockedPokemonUids);
       applyAndAckTradeSettlements(snap.pendingSettlements);
     } catch (err) {
       setTradeError(err instanceof Error ? err.message : 'Gagal memuat etalase Trade.');
     }
-  }, [applyAndAckTradeSettlements]);
+  }, [applyAndAckTradeSettlements, syncLockedTradePokemonUids]);
 
   // Sinkronkan kelas root html.smartphone-mode & simpan preferensi ke browser
   useEffect(() => {
@@ -498,6 +977,8 @@ export default function App() {
         setCoopBattle(null);
         setTradeListings([]);
         setTradeError(null);
+        lockedTradePokemonUidsRef.current.clear();
+        checkedCloudPurgeUidsRef.current.clear();
         pvpSocket.disconnect();
         return;
       }
@@ -814,6 +1295,7 @@ export default function App() {
           break;
         case 'trade_sync':
           setTradeListings(ev.listings);
+          syncLockedTradePokemonUids(ev.lockedPokemonUids);
           break;
         case 'trade_settled':
           applyAndAckTradeSettlements(ev.settlements, ev.notice);
@@ -825,7 +1307,7 @@ export default function App() {
       }
     });
     return () => unsubWs();
-  }, [showToast, applyAndAckTradeSettlements]);
+  }, [showToast, applyAndAckTradeSettlements, syncLockedTradePokemonUids]);
 
   // Sinkronkan perubahan tim & identitas ke presence online & profil publik
   useEffect(() => {
@@ -915,6 +1397,7 @@ export default function App() {
       setBattle(null);
       setAutoPlayStatus(null);
       setZoomLevel(1);
+      lastEstateSyncKeyRef.current = '';
       setScreen('PLAYING');
       setDraftPlayerName('');
       setDraftSlot(1);
@@ -935,15 +1418,40 @@ export default function App() {
       loaded: GameStateData,
       source: 'local-save' | 'cloud-save' | 'imported-save'
     ) => {
-      setGameState(loaded);
+      const { state: purgedLoaded, changed } = removePokemonUidsFromGameState(
+        loaded,
+        lockedTradePokemonUidsRef.current
+      );
+      if (changed && purgedLoaded.slotIndex) {
+        try {
+          saveGameToSlot(purgedLoaded.slotIndex, purgedLoaded);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      lastEstateSyncKeyRef.current = '';
+      setGameState(purgedLoaded);
       setActiveModal(null);
       setBattle(null);
       setPvpBattle(null);
       setAutoPlayStatus(null);
       setZoomLevel(1);
-      if (loaded.area0LayoutConfigured !== true) {
+      if (authUserRef.current) {
+        void handleRefreshTrade();
+      }
+      if (purgedLoaded.area0LayoutConfigured !== true) {
+        hasEditedArea0DraftRef.current = false;
         setArea0LayoutSource(source);
-        setDraftArea0Layout(area0Layout);
+        const startLayout = myRemoteEstateRef.current
+          ? {
+              houseX: myRemoteEstateRef.current.houseX,
+              houseY: myRemoteEstateRef.current.houseY,
+              gardenX: myRemoteEstateRef.current.gardenX,
+              gardenY: myRemoteEstateRef.current.gardenY,
+            }
+          : findFreeArea0Layout(otherEstatesRef.current, area0Layout);
+        setDraftArea0Layout(startLayout);
+        applyArea0Layout(startLayout);
         setArea0LayoutError(null);
         setArea0LayoutBlocked(false);
         setScreen('LAYOUT_SETUP');
@@ -951,7 +1459,7 @@ export default function App() {
         setScreen('PLAYING');
       }
     },
-    [area0Layout]
+    [area0Layout, handleRefreshTrade]
   );
 
   const handleLoadSlot = useCallback(
@@ -1165,8 +1673,10 @@ export default function App() {
         setTradeError('Pokémon Fusion tidak dapat diperjualbelikan di Trade.');
         return;
       }
-      if (pokemon.uid === gs.workerPokemonUid) {
-        setTradeError('Pokémon pekerja kebun harus diistirahatkan dahulu sebelum dijual.');
+      if (pokemon.uid === gs.workerPokemonUid || pokemon.uid === gs.guardPokemonUid) {
+        setTradeError(
+          'Pokémon yang sedang bertugas di rumah/kebun harus diistirahatkan dahulu sebelum dijual.'
+        );
         return;
       }
       if (source === 'team' && gs.team.length <= 1) {
@@ -1180,30 +1690,35 @@ export default function App() {
         const sellerName =
           gs.playerName.trim() || trainerProfileRef.current?.displayName || 'Pelatih';
         const res = await createTradeListing(pokemon, sellerName);
+        lockedTradePokemonUidsRef.current.add(pokemon.uid);
+        let updatedForCloud: GameStateData | null = null;
         setGameState((prev) => {
-          const nextTeam = prev.team.filter((p) => p.uid !== pokemon.uid);
-          const nextStorage = prev.storage.filter((p) => p.uid !== pokemon.uid);
-          const safeTeam = nextTeam.length > 0 ? nextTeam : prev.team;
-          const nextActive =
-            safeTeam.some((p) => p.uid === prev.activePokemonUid)
-              ? prev.activePokemonUid
-              : safeTeam[0]?.uid || prev.activePokemonUid;
-          const next: GameStateData = {
-            ...prev,
-            team: safeTeam,
-            storage: nextStorage,
-            activePokemonUid: nextActive,
-          };
-          if (prev.slotIndex) {
+          const { state: next } = removePokemonUidsFromGameState(prev, [pokemon.uid]);
+          updatedForCloud = next;
+          if (next.slotIndex) {
             try {
-              saveGameToSlot(prev.slotIndex, next);
+              saveGameToSlot(next.slotIndex, next);
             } catch {
               // ignore storage errors
             }
           }
           return next;
         });
+        purgePokemonUidsFromAllLocalSlots([pokemon.uid]);
+        setSlotSummaries(getAllSlotSummaries());
+        const user = authUserRef.current;
+        if (user) {
+          if (updatedForCloud && (updatedForCloud as GameStateData).slotIndex) {
+            const toSave = updatedForCloud as GameStateData;
+            void saveGameToCloud(user, toSave.slotIndex!, toSave)
+              .then(() => listCloudSaves(user.uid).then(setCloudSaves))
+              .catch(() => {});
+          }
+          checkedCloudPurgeUidsRef.current.add(pokemon.uid);
+          void purgePokemonUidsFromCloudSaves(user, [pokemon.uid]).catch(() => {});
+        }
         setTradeListings(res.snapshot.listings);
+        syncLockedTradePokemonUids(res.snapshot.lockedPokemonUids);
         applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
         const catLabel = TRADE_CATEGORY_LABELS[res.listing.category];
         showToast(`${res.listing.speciesName} (${catLabel}) dipajang di Etalase Trade!`);
@@ -1213,7 +1728,7 @@ export default function App() {
         setTradeBusy(false);
       }
     },
-    [tradeBusy, applyAndAckTradeSettlements, showToast]
+    [tradeBusy, applyAndAckTradeSettlements, syncLockedTradePokemonUids, showToast]
   );
 
   const handleCancelTradeListing = useCallback(
@@ -1224,6 +1739,7 @@ export default function App() {
       try {
         const res = await cancelTradeListing(listingId);
         setTradeListings(res.snapshot.listings);
+        syncLockedTradePokemonUids(res.snapshot.lockedPokemonUids);
         applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
       } catch (err) {
         setTradeError(err instanceof Error ? err.message : 'Gagal menarik Pokémon dari Trade.');
@@ -1231,7 +1747,7 @@ export default function App() {
         setTradeBusy(false);
       }
     },
-    [tradeBusy, applyAndAckTradeSettlements]
+    [tradeBusy, applyAndAckTradeSettlements, syncLockedTradePokemonUids]
   );
 
   const handleSubmitTradeOffer = useCallback(
@@ -1273,6 +1789,7 @@ export default function App() {
           });
         }
         setTradeListings(res.snapshot.listings);
+        syncLockedTradePokemonUids(res.snapshot.lockedPokemonUids);
         applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
         showToast(
           `Tawaran ${res.offer.offerCoins.toLocaleString('id-ID')} Koin dikirim (+Admin ${res.offer.adminFee.toLocaleString('id-ID')} Koin)!`
@@ -1283,7 +1800,7 @@ export default function App() {
         setTradeBusy(false);
       }
     },
-    [tradeBusy, tradeListings, applyAndAckTradeSettlements, showToast]
+    [tradeBusy, tradeListings, applyAndAckTradeSettlements, syncLockedTradePokemonUids, showToast]
   );
 
   const handleWithdrawTradeOffer = useCallback(
@@ -1294,6 +1811,7 @@ export default function App() {
       try {
         const res = await withdrawTradeOffer(listingId, offerId);
         setTradeListings(res.snapshot.listings);
+        syncLockedTradePokemonUids(res.snapshot.lockedPokemonUids);
         applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
       } catch (err) {
         setTradeError(err instanceof Error ? err.message : 'Gagal membatalkan tawaran.');
@@ -1301,7 +1819,7 @@ export default function App() {
         setTradeBusy(false);
       }
     },
-    [tradeBusy, applyAndAckTradeSettlements]
+    [tradeBusy, applyAndAckTradeSettlements, syncLockedTradePokemonUids]
   );
 
   const handleRespondTradeOffer = useCallback(
@@ -1312,6 +1830,7 @@ export default function App() {
       try {
         const res = await respondTradeOffer(listingId, offerId, action);
         setTradeListings(res.snapshot.listings);
+        syncLockedTradePokemonUids(res.snapshot.lockedPokemonUids, action === 'ACCEPT');
         applyAndAckTradeSettlements(res.snapshot.pendingSettlements);
       } catch (err) {
         setTradeError(err instanceof Error ? err.message : 'Gagal memproses tawaran.');
@@ -1319,7 +1838,7 @@ export default function App() {
         setTradeBusy(false);
       }
     },
-    [tradeBusy, applyAndAckTradeSettlements]
+    [tradeBusy, applyAndAckTradeSettlements, syncLockedTradePokemonUids]
   );
 
   useEffect(() => {
@@ -1578,9 +2097,10 @@ export default function App() {
           }
         }
 
-        // Panen otomatis Pekerja Kebun -> 2x masuk Inventori Rumah tanpa EXP
+        // Panen otomatis Pekerja Kebun -> masuk Inventori Rumah (2x dasar, +1 bonus jika ada Penjaga aktif)
         if (autoHarvestPlots?.includes(updated.index) && updated.readyToHarvest && updated.berryId) {
-          nextHome[updated.berryId] = (nextHome[updated.berryId] || 0) + 2;
+          const autoHarvestYield = prev.guardPokemonUid && !prev.guardFainted ? 3 : 2;
+          nextHome[updated.berryId] = (nextHome[updated.berryId] || 0) + autoHarvestYield;
           updated = {
             index: updated.index,
             berryId: null,
@@ -1777,12 +2297,13 @@ export default function App() {
       if (action.type === 'HARVEST') {
         const plot = prev.gardenPlots[action.plotIndex];
         if (!plot || !plot.readyToHarvest || !plot.berryId) return prev;
+        const harvestYield = prev.guardPokemonUid && !prev.guardFainted ? 3 : 2;
         soundEngine.playHarvest();
         return {
           ...prev,
           homeInventory: {
             ...prev.homeInventory,
-            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + 2,
+            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + harvestYield,
           },
           gardenPlots: prev.gardenPlots.map((p) =>
             p.index === action.plotIndex
@@ -1842,11 +2363,11 @@ export default function App() {
         const emptyCount = prev.gardenPlots.filter((p) => !p.berryId).length;
         const currentSeeds = Object.values(prev.bag.seeds).reduce((s, v) => s + (v || 0), 0);
         const desiredTotal = Math.max(emptyCount, 12);
-        let toBuy = Math.max(0, Math.min(14, desiredTotal - currentSeeds));
+        let toBuy = Math.max(0, Math.min(GARDEN_PLOT_COUNT, desiredTotal - currentSeeds));
         if (toBuy <= 0) return prev;
 
         const seasonalBerries = BERRIES.filter((b) => b.preferredSeason === currentSeasonId);
-        const fallbackBerries = BERRIES.filter((b) => b.category === 'alam').sort(
+        const fallbackBerries = BERRIES.filter((b) => b.preferredSeason !== currentSeasonId).sort(
           (a, b) => a.seedPrice - b.seedPrice
         );
         const candidates = [...seasonalBerries, ...fallbackBerries];
@@ -2061,14 +2582,19 @@ export default function App() {
       setGameState((prev) => {
         const plot = prev.gardenPlots[plotIndex];
         if (!plot || !plot.readyToHarvest || !plot.berryId) return prev;
+        const harvestYield = prev.guardPokemonUid && !prev.guardFainted ? 3 : 2;
         const berryName = BERRY_MAP[plot.berryId]?.name || 'Berry';
         soundEngine.playHarvest();
-        showToast(`Panen 2× ${berryName} masuk ke Inventori Rumah!`);
+        showToast(
+          harvestYield > 2
+            ? `Panen ${harvestYield}× ${berryName} (+1 Bonus Penjaga) masuk ke Inventori Rumah!`
+            : `Panen ${harvestYield}× ${berryName} masuk ke Inventori Rumah!`
+        );
         return {
           ...prev,
           homeInventory: {
             ...prev.homeInventory,
-            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + 2,
+            [plot.berryId]: (prev.homeInventory[plot.berryId] || 0) + harvestYield,
           },
           gardenPlots: prev.gardenPlots.map((p) =>
             p.index === plotIndex
@@ -2106,10 +2632,11 @@ export default function App() {
   const handleHarvestAllPlots = useCallback(() => {
     setGameState((prev) => {
       let count = 0;
+      const harvestYield = prev.guardPokemonUid && !prev.guardFainted ? 3 : 2;
       const nextHome = { ...prev.homeInventory };
       const nextPlots = prev.gardenPlots.map((p) => {
         if (p.readyToHarvest && p.berryId) {
-          nextHome[p.berryId] = (nextHome[p.berryId] || 0) + 2;
+          nextHome[p.berryId] = (nextHome[p.berryId] || 0) + harvestYield;
           count += 1;
           return { index: p.index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
         }
@@ -2117,7 +2644,11 @@ export default function App() {
       });
       if (count > 0) {
         soundEngine.playHarvest();
-        showToast(`Memanen ${count} petak (2× hasil) ke Inventori Rumah!`);
+        showToast(
+          harvestYield > 2
+            ? `Memanen ${count} petak (${harvestYield}× hasil, +1 Bonus Penjaga) ke Inventori Rumah!`
+            : `Memanen ${count} petak (${harvestYield}× hasil) ke Inventori Rumah!`
+        );
       }
       return {
         ...prev,
@@ -2302,7 +2833,17 @@ export default function App() {
       soundEngine.playHeal();
       setGameState((prev) => {
         const healedTeam = prev.team.map((p) => ({ ...p, hp: p.maxHp }));
-        let nextState: GameStateData = { ...prev, team: healedTeam };
+        const healedStorage = prev.guardPokemonUid
+          ? prev.storage.map((p) =>
+              p.uid === prev.guardPokemonUid ? { ...p, hp: p.maxHp } : p
+            )
+          : prev.storage;
+        let nextState: GameStateData = {
+          ...prev,
+          team: healedTeam,
+          storage: healedStorage,
+          guardFainted: false,
+        };
         if (skipToMorning) {
           // Hitung menit sampai jam 07:00 hari berikutnya
           const minsUntilMorning =
@@ -2313,8 +2854,8 @@ export default function App() {
       });
       showToast(
         skipToMorning
-          ? 'Tidur nyenyak hingga pagi 07:00! Tim pulih penuh, kebun & semak Berry liar bertumbuh.'
-          : 'HP seluruh tim Pokémon pulih sepenuhnya!'
+          ? 'Tidur nyenyak hingga pagi 07:00! Tim & Penjaga Rumah pulih penuh, kebun bertumbuh.'
+          : 'HP seluruh tim Pokémon & Penjaga Rumah pulih sepenuhnya!'
       );
     },
     [advanceWorldMinutes, showToast]
@@ -2340,10 +2881,200 @@ export default function App() {
   const handleSetWorkerPokemon = useCallback(
     (uid: string | null) => {
       soundEngine.playClick();
-      setGameState((prev) => ({ ...prev, workerPokemonUid: uid }));
-      showToast(
-        uid ? 'Pekerja Kebun ditugaskan merawat 25 petak secara otomatis.' : 'Pekerja Kebun diistirahatkan.'
-      );
+      if (!uid) {
+        setGameState((prev) => ({ ...prev, workerPokemonUid: null }));
+        showToast('Pekerja Kebun diistirahatkan dan siap kembali masuk ke tim.');
+        return;
+      }
+
+      setGameState((prev) => {
+        if (prev.guardPokemonUid === uid) {
+          showToast('Pokémon ini sedang menjaga rumah. Istirahatkan dulu untuk pindah tugas.');
+          return prev;
+        }
+        const inTeam = prev.team.some((p) => p.uid === uid);
+        const hasIdleReplacement = prev.storage.some(
+          (p) => p.uid !== uid && p.uid !== prev.guardPokemonUid
+        );
+        if (inTeam && prev.team.length <= 1 && !hasIdleReplacement) {
+          showToast('Minimal 1 Pokémon harus tersisa di tim untuk berpetualang!');
+          return prev;
+        }
+        const updated = enforceDutyTeamExclusion({ ...prev, workerPokemonUid: uid });
+        if (updated.workerPokemonUid !== uid) {
+          showToast('Minimal 1 Pokémon harus tersisa di tim untuk berpetualang!');
+          return prev;
+        }
+        showToast(
+          'Pekerja Kebun ditugaskan! Pokémon otomatis keluar dari tim tas & tidak ikut berpetualang.'
+        );
+        return updated;
+      });
+    },
+    [showToast]
+  );
+
+  const handleSetGuardPokemon = useCallback(
+    (uid: string | null) => {
+      soundEngine.playClick();
+      if (!uid) {
+        setGameState((prev) => ({ ...prev, guardPokemonUid: null, guardFainted: false }));
+        showToast('Penjaga Rumah diistirahatkan dan siap kembali masuk ke tim.');
+        return;
+      }
+
+      setGameState((prev) => {
+        if (prev.workerPokemonUid === uid) {
+          showToast('Pokémon ini sedang menjadi Pekerja Kebun. Istirahatkan dulu untuk pindah tugas.');
+          return prev;
+        }
+        const target =
+          prev.team.find((p) => p.uid === uid) || prev.storage.find((p) => p.uid === uid);
+        if (!target) return prev;
+        const inTeam = prev.team.some((p) => p.uid === uid);
+        const hasIdleReplacement = prev.storage.some(
+          (p) => p.uid !== uid && p.uid !== prev.workerPokemonUid
+        );
+        if (inTeam && prev.team.length <= 1 && !hasIdleReplacement) {
+          showToast('Minimal 1 Pokémon harus tersisa di tim untuk berpetualang!');
+          return prev;
+        }
+        const updated = enforceDutyTeamExclusion({
+          ...prev,
+          guardPokemonUid: uid,
+          guardFainted: target.hp <= 0,
+        });
+        if (updated.guardPokemonUid !== uid) {
+          showToast('Minimal 1 Pokémon harus tersisa di tim untuk berpetualang!');
+          return prev;
+        }
+        showToast(
+          target.hp <= 0
+            ? 'Penjaga Rumah ditugaskan (HP masih 0 — pulihkan di Rumah agar aktif menjaga!).'
+            : 'Penjaga Rumah ditugaskan! Melindungi dari penjarah & memberi +1 bonus panen.'
+        );
+        return updated;
+      });
+    },
+    [showToast]
+  );
+
+  const handleHealGuardPokemon = useCallback(() => {
+    soundEngine.playHeal();
+    setGameState((prev) => {
+      if (!prev.guardPokemonUid) return prev;
+      return {
+        ...prev,
+        guardFainted: false,
+        storage: prev.storage.map((p) =>
+          p.uid === prev.guardPokemonUid ? { ...p, hp: p.maxHp } : p
+        ),
+      };
+    });
+    showToast('HP Penjaga Rumah pulih penuh dan kembali berjaga!');
+  }, [showToast]);
+
+  const handleVisitEstate = useCallback((ownerUid: string) => {
+    soundEngine.playClick();
+    setActiveModal({ type: 'VISIT_ESTATE', ownerUid });
+  }, []);
+
+  const handleFightEstateGuard = useCallback(
+    (estate: Area0Estate) => {
+      if (!authUserRef.current) {
+        showToast('Masuk dengan Akun Google terlebih dahulu untuk menantang penjaga rumah.');
+        return;
+      }
+      if (!estate.guardPokemon || estate.guardFainted) {
+        showToast('Penjaga rumah sudah pingsan! Silakan langsung jarah hasil pertaniannya.');
+        return;
+      }
+      const cur = gameStateRef.current;
+      const alive =
+        cur.team.find((p) => p.uid === cur.activePokemonUid && p.hp > 0) ||
+        cur.team.find((p) => p.hp > 0);
+      if (!alive) {
+        showToast('Semua Pokémon di timmu pingsan! Pulihkan di Rumah atau Poké Center dulu.');
+        return;
+      }
+
+      const guardSnap = estate.guardPokemon;
+      const guardHp = estate.guardHp > 0 ? estate.guardHp : guardSnap.maxHp;
+      const enemy = createGuardBattleInstance(guardSnap, guardHp);
+      const guardName = resolveAppSpeciesName(guardSnap.speciesId);
+
+      setActiveModal(null);
+      setGameState((prev) => ({
+        ...prev,
+        autoPlay: false,
+        speedMultiplier: 1,
+        activePokemonUid: alive.uid,
+      }));
+      setBattle({
+        spawnId: `raid_guard_${estate.ownerUid}`,
+        enemy,
+        phase: 'PLAYER_CHOICE',
+        phaseStartedAt: performance.now(),
+        phaseDurationMs: 0,
+        prevAutoPlay: cur.autoPlay,
+        prevSpeedMultiplier: cur.speedMultiplier,
+        turnOwner: 'player',
+        isUncatchable: true,
+        raidTarget: {
+          ownerUid: estate.ownerUid,
+          ownerName: estate.ownerName,
+          guardMaxHp: guardSnap.maxHp,
+          guardSpeciesId: guardSnap.speciesId,
+          guardLevel: guardSnap.level,
+        },
+        improve: {
+          megaActive: false,
+          fusionActive: false,
+          hyperActive: false,
+        },
+        pendingAction: null,
+        logMessage: `Penjaga Rumah ${estate.ownerName}: ${guardName} Lv.${guardSnap.level} menghadang! Kalahkan hingga pingsan untuk menjarah.`,
+        floatingDamage: null,
+      });
+    },
+    [showToast]
+  );
+
+  const handleLootEstate = useCallback(
+    async (estate: Area0Estate, mode: 'GARDEN' | 'INVENTORY' | 'ALL') => {
+      if (!authUserRef.current) {
+        showToast('Masuk dengan Akun Google terlebih dahulu untuk menjarah.');
+        return;
+      }
+      const cur = gameStateRef.current;
+      const raiderName =
+        cur.playerName.trim() ||
+        trainerProfileRef.current?.displayName ||
+        authUserRef.current.displayName ||
+        'Penjarah';
+      const res = await lootEstateFarming(estate.ownerUid, raiderName, mode);
+      const entries = Object.entries(res.lootedBerries).filter(([, qty]) => qty > 0);
+      const totalBerries = entries.reduce((sum, [, qty]) => sum + qty, 0);
+      if (totalBerries <= 0) {
+        showToast('Tidak ada hasil panen yang siap dijarah.');
+        return;
+      }
+
+      soundEngine.playHarvest();
+      setGameState((prev) => {
+        const nextBerries = { ...prev.bag.berries };
+        for (const [bId, qty] of entries) {
+          nextBerries[bId] = (nextBerries[bId] || 0) + qty;
+        }
+        return {
+          ...prev,
+          bag: {
+            ...prev.bag,
+            berries: nextBerries,
+          },
+        };
+      });
+      showToast(`Berhasil menjarah ${totalBerries}× Berry dari ${estate.ownerName}!`);
     },
     [showToast]
   );
@@ -2598,6 +3329,12 @@ export default function App() {
           };
         }
         if (fromStorageUid && prev.team.length < 6) {
+          if (fromStorageUid === prev.workerPokemonUid || fromStorageUid === prev.guardPokemonUid) {
+            showToast(
+              'Pokémon yang sedang bertugas tidak bisa masuk ke tim tas! Istirahatkan tugasnya di Rumah dahulu.'
+            );
+            return prev;
+          }
           const target = prev.storage.find((p) => p.uid === fromStorageUid);
           if (!target) return prev;
           return {
@@ -2609,7 +3346,7 @@ export default function App() {
         return prev;
       });
     },
-    []
+    [showToast]
   );
 
   const handleUseBerryOnPokemon = useCallback(
@@ -2735,7 +3472,22 @@ export default function App() {
     }) => {
       const restoreAuto = battle?.prevAutoPlay ?? false;
       const restoreSpeed = battle?.prevSpeedMultiplier ?? 1;
+      const raidTarget = battle?.raidTarget;
+      const remainingEnemyHp = battle?.enemy.hp ?? 0;
       setBattle(null);
+
+      if (raidTarget) {
+        if (result.outcome === 'WIN') {
+          void damageEstateGuard(raidTarget.ownerUid, 0, true).catch(() => {});
+          setActiveModal({ type: 'VISIT_ESTATE', ownerUid: raidTarget.ownerUid });
+        } else if (remainingEnemyHp < raidTarget.guardMaxHp) {
+          void damageEstateGuard(
+            raidTarget.ownerUid,
+            remainingEnemyHp,
+            remainingEnemyHp <= 0
+          ).catch(() => {});
+        }
+      }
 
       setGameState((prev) => {
         if (result.outcome === 'LOSE') {
@@ -2762,7 +3514,7 @@ export default function App() {
           const granted = grantPokemonExp(p, result.expGained);
           if (granted.leveledUp) {
             leveledUp = true;
-            levelMsg = `${POKEMON_SPECIES[p.speciesId].name} naik ke Lv.${granted.updated.level}!`;
+            levelMsg = `${resolveAppSpeciesName(p.speciesId)} naik ke Lv.${granted.updated.level}!`;
           }
           return granted.updated;
         });
@@ -2792,10 +3544,14 @@ export default function App() {
           }
         }
 
-        if (levelMsg) {
+        if (raidTarget && result.outcome === 'WIN') {
+          showToast(
+            `Penjaga Rumah ${raidTarget.ownerName} pingsan! Lahan dan inventori terbuka untuk dijarah.`
+          );
+        } else if (levelMsg) {
           showToast(levelMsg);
         } else if (result.outcome === 'CAUGHT' && result.caughtEnemy) {
-          const spName = POKEMON_SPECIES[result.caughtEnemy.speciesId].name;
+          const spName = resolveAppSpeciesName(result.caughtEnemy.speciesId);
           showToast(
             finalTeam.length <= 6 && prev.team.length < 6
               ? `${spName} (Lv.10) bergabung ke Tim!`
@@ -2818,7 +3574,7 @@ export default function App() {
         };
       });
     },
-    [battle?.prevAutoPlay, battle?.prevSpeedMultiplier, showToast]
+    [battle?.enemy.hp, battle?.prevAutoPlay, battle?.prevSpeedMultiplier, battle?.raidTarget, showToast]
   );
 
   return (
@@ -2873,6 +3629,9 @@ export default function App() {
           soundEngine.playClick();
           setSelectedOnlinePlayer(player);
         }}
+        area0Estates={authUser ? area0Estates : []}
+        currentUid={authUser?.uid ?? null}
+        onVisitEstate={handleVisitEstate}
         onSyncPlayerMove={handleSyncPlayerMove}
       />
 
@@ -2945,8 +3704,18 @@ export default function App() {
             onSelectStarter={setDraftStarter}
             onBack={() => setScreen('CHARACTER')}
             onConfirmStart={() => {
+              hasEditedArea0DraftRef.current = false;
               setArea0LayoutSource('new-game');
-              setDraftArea0Layout(area0Layout);
+              const startLayout = myRemoteEstate
+                ? {
+                    houseX: myRemoteEstate.houseX,
+                    houseY: myRemoteEstate.houseY,
+                    gardenX: myRemoteEstate.gardenX,
+                    gardenY: myRemoteEstate.gardenY,
+                  }
+                : findFreeArea0Layout(otherEstates, area0Layout);
+              setDraftArea0Layout(startLayout);
+              applyArea0Layout(startLayout);
               setArea0LayoutError(null);
               setArea0LayoutBlocked(false);
               setScreen('LAYOUT_SETUP');
@@ -2959,11 +3728,13 @@ export default function App() {
             layout={draftArea0Layout}
             loading={area0LayoutLoading}
             saving={area0LayoutSaving}
-            valid={isValidArea0Layout(draftArea0Layout)}
+            valid={isValidArea0Layout(draftArea0Layout, otherEstates)}
             blocked={area0LayoutBlocked}
             error={area0LayoutError}
-            canGoBack={area0LayoutSource === 'new-game'}
-            isExistingSave={area0LayoutSource !== 'new-game'}
+            canGoBack={area0LayoutSource === 'new-game' || area0LayoutSource === 'rearrange'}
+            isExistingSave={area0LayoutSource !== 'new-game' && area0LayoutSource !== 'rearrange'}
+            isRearrange={area0LayoutSource === 'rearrange'}
+            rearrangeCost={25000}
             onBack={handleBackFromLayoutSetup}
             onContinue={() => void handleContinueFromLayoutSetup()}
           />
@@ -3066,6 +3837,8 @@ export default function App() {
           onHealAndSleep={handleHealAndSleep}
           onMoveHomeItemToBag={handleMoveHomeItemToBag}
           onSetWorkerPokemon={handleSetWorkerPokemon}
+          onSetGuardPokemon={handleSetGuardPokemon}
+          onHealGuardPokemon={handleHealGuardPokemon}
           onBuySeed={handleBuySeed}
           onSellSeed={handleSellSeed}
           onHealTeamFree={handleHealTeamFree}
@@ -3094,7 +3867,8 @@ export default function App() {
         activeModal.type !== 'LEADERBOARD' &&
         activeModal.type !== 'CODE_AD' &&
         activeModal.type !== 'WORLD_MAP' &&
-        activeModal.type !== 'Q_AND_T' && (
+        activeModal.type !== 'Q_AND_T' &&
+        activeModal.type !== 'VISIT_ESTATE' && (
           <SideDrawers
             modal={activeModal}
             gameState={gameState}
@@ -3122,6 +3896,7 @@ export default function App() {
               setActiveModal(null);
               setScreen('ENCYCLOPEDIA');
             }}
+            onOpenRearrangeLayout={handleOpenRearrangeLayout}
             onExitToTitle={() => {
               soundEngine.playClick();
               setActiveModal(null);
@@ -3169,9 +3944,12 @@ export default function App() {
       {screen === 'PLAYING' && activeModal?.type === 'WORLD_MAP' && (
         <WorldMapModal
           currentAreaId={gameState.areaId}
+          playerX={gameState.playerX}
+          playerY={gameState.playerY}
           characterId={gameState.characterId}
           playerName={gameState.playerName}
           caughtSpeciesIds={gameState.caughtSpeciesIds}
+          forageCooldowns={gameState.forageCooldowns}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -3208,6 +3986,23 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
+
+      {/* Modal Kunjungan & Penjarahan Rumah/Lahan Player Lain */}
+      {screen === 'PLAYING' &&
+        activeModal?.type === 'VISIT_ESTATE' &&
+        (() => {
+          const targetEstate = area0Estates.find((e) => e.ownerUid === activeModal.ownerUid);
+          if (!targetEstate) return null;
+          return (
+            <VisitEstateModal
+              estate={targetEstate}
+              authUser={authUser}
+              onClose={() => setActiveModal(null)}
+              onFightGuard={handleFightEstateGuard}
+              onLootEstate={handleLootEstate}
+            />
+          );
+        })()}
 
       {/* Modal Tantang Pemain Online di Peta */}
       {screen === 'PLAYING' && selectedOnlinePlayer && !battle && !pvpBattle && !coopBattle && (

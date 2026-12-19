@@ -7,6 +7,7 @@ import {
   WORLD_WIDTH,
 } from '../data/gameData';
 import {
+  Area0Estate,
   AreaId,
   BuildingPlacement,
   GameStateData,
@@ -115,6 +116,16 @@ export function getStaticCollisionRects(areaId: AreaId): RectBox[] {
   }
   staticCollisionRectsCache.set(areaId, rects);
   return rects;
+}
+
+export function getEstateCollisionRects(otherEstates: Area0Estate[]): RectBox[] {
+  const house = BUILDINGS.rumah_player;
+  return otherEstates.map((est) => ({
+    left: est.houseX + 20,
+    top: est.houseY + Math.round(house.height * 0.42),
+    right: est.houseX + house.width - 20,
+    bottom: est.houseY + house.height - 12,
+  }));
 }
 
 export function getCircleObstacles(
@@ -439,6 +450,73 @@ export function resolvePlayerCollisions(
   return { x, y, wildBlocked };
 }
 
+/**
+ * Resolusi pergerakan geser dinding (Wall-Sliding).
+ * Menguji perpindahan langsung, sumbu X-lalu-Y, dan sumbu Y-lalu-X untuk memilih
+ * kandidat posisi yang memaksimalkan gerak maju tanpa tersangkut di sudut atau tepi dinding.
+ */
+export function resolvePlayerSlidingMove(
+  curX: number,
+  curY: number,
+  dx: number,
+  dy: number,
+  rects: RectBox[],
+  circles: CircleObstacle[],
+  areaWidth = WORLD_WIDTH,
+  areaHeight = WORLD_HEIGHT
+): { x: number; y: number; wildBlocked: boolean } {
+  const targetDist = Math.hypot(dx, dy);
+  if (targetDist < 0.001) {
+    return { x: curX, y: curY, wildBlocked: false };
+  }
+
+  // 1. Gerak langsung (diagonal/lurus utuh)
+  const full = resolvePlayerCollisions(curX + dx, curY + dy, rects, circles, areaWidth, areaHeight);
+  const fullDist = Math.hypot(full.x - curX, full.y - curY);
+
+  // Jika jalur langsung bebas hambatan (mencapai >= 95% target), gunakan langsung
+  if (fullDist >= targetDist * 0.95) {
+    return full;
+  }
+
+  // 2. Evaluasi Sumbu X dahulu, lalu Y dari posisi baru X (wall sliding horizontal)
+  const stepX = resolvePlayerCollisions(curX + dx, curY, rects, circles, areaWidth, areaHeight);
+  const stepXY = resolvePlayerCollisions(stepX.x, stepX.y + dy, rects, circles, areaWidth, areaHeight);
+
+  // 3. Evaluasi Sumbu Y dahulu, lalu X dari posisi baru Y (wall sliding vertikal)
+  const stepY = resolvePlayerCollisions(curX, curY + dy, rects, circles, areaWidth, areaHeight);
+  const stepYX = resolvePlayerCollisions(stepY.x + dx, stepY.y, rects, circles, areaWidth, areaHeight);
+
+  // Skor tiap kandidat berdasarkan proyeksi maju searah dengan vektor tujuan yang diinginkan
+  const dirNormX = dx / targetDist;
+  const dirNormY = dy / targetDist;
+
+  const scoreCandidate = (candX: number, candY: number): number => {
+    const cdx = candX - curX;
+    const cdy = candY - curY;
+    return cdx * dirNormX + cdy * dirNormY;
+  };
+
+  const scoreFull = scoreCandidate(full.x, full.y);
+  const scoreXY = scoreCandidate(stepXY.x, stepXY.y);
+  const scoreYX = scoreCandidate(stepYX.x, stepYX.y);
+
+  let best = full;
+  let bestScore = scoreFull;
+
+  if (scoreXY > bestScore + 0.05) {
+    best = stepXY;
+    bestScore = scoreXY;
+  }
+  if (scoreYX > bestScore + 0.05) {
+    best = stepYX;
+    bestScore = scoreYX;
+  }
+
+  const anyWildBlocked = full.wildBlocked || stepXY.wildBlocked || stepYX.wildBlocked;
+  return { x: best.x, y: best.y, wildBlocked: anyWildBlocked };
+}
+
 function getOrBuildAreaNavGrid(areaId: AreaId): AreaNavGrid {
   const cached = navGridCache.get(areaId);
   if (cached) return cached;
@@ -547,11 +625,24 @@ function isCellWalkable(
   grid: AreaNavGrid,
   c: number,
   r: number,
-  targetForageId?: string
+  targetForageId?: string,
+  extraRects?: RectBox[]
 ): boolean {
   if (c < 0 || c >= grid.cols || r < 0 || r >= grid.rows) return false;
   const idx = r * grid.cols + c;
   if (grid.staticBlocked[idx] === 1) return false;
+
+  if (extraRects && extraRects.length > 0) {
+    const cx = c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+    const cy = r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2;
+    const rectPad = PLAYER_RADIUS + 3;
+    for (const er of extraRects) {
+      if (circleIntersectsRect(cx, cy, rectPad, er)) {
+        return false;
+      }
+    }
+  }
+
   const fIds = grid.forageCellMap.get(idx);
   if (!fIds || fIds.length === 0) return true;
   if (!targetForageId) return false;
@@ -562,11 +653,12 @@ function findNearestWalkableCell(
   grid: AreaNavGrid,
   startC: number,
   startR: number,
-  targetForageId?: string
+  targetForageId?: string,
+  extraRects?: RectBox[]
 ): { c: number; r: number } {
   const sc = clamp(startC, 0, grid.cols - 1);
   const sr = clamp(startR, 0, grid.rows - 1);
-  if (isCellWalkable(grid, sc, sr, targetForageId)) {
+  if (isCellWalkable(grid, sc, sr, targetForageId, extraRects)) {
     return { c: sc, r: sr };
   }
 
@@ -580,7 +672,7 @@ function findNearestWalkableCell(
         if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
         const nc = sc + dc;
         const nr = sr + dr;
-        if (!isCellWalkable(grid, nc, nr, targetForageId)) continue;
+        if (!isCellWalkable(grid, nc, nr, targetForageId, extraRects)) continue;
         const dSq = dc * dc + dr * dr;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
@@ -601,10 +693,12 @@ function isLineOfSightClear(
   y1: number,
   x2: number,
   y2: number,
-  targetForageId?: string
+  targetForageId?: string,
+  extraRects?: RectBox[]
 ): boolean {
   const pad = PLAYER_RADIUS + 3;
-  for (const r of grid.staticRects) {
+  const allRects = extraRects && extraRects.length > 0 ? [...grid.staticRects, ...extraRects] : grid.staticRects;
+  for (const r of allRects) {
     const inf: RectBox = {
       left: r.left - pad,
       top: r.top - pad,
@@ -628,12 +722,13 @@ export function findNearestSafeWorldPoint(
   areaId: AreaId,
   px: number,
   py: number,
-  targetForageId?: string
+  targetForageId?: string,
+  extraRects?: RectBox[]
 ): NavPoint {
   const grid = getOrBuildAreaNavGrid(areaId);
   const c = Math.floor(clamp(px, 0, grid.width - 1) / NAV_CELL_SIZE);
   const r = Math.floor(clamp(py, 0, grid.height - 1) / NAV_CELL_SIZE);
-  const safeCell = findNearestWalkableCell(grid, c, r, targetForageId);
+  const safeCell = findNearestWalkableCell(grid, c, r, targetForageId, extraRects);
   return {
     x: clamp(safeCell.c * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 26, grid.width - 26),
     y: clamp(safeCell.r * NAV_CELL_SIZE + NAV_CELL_SIZE / 2, 30, grid.height - 26),
@@ -646,12 +741,13 @@ export function findAreaGridPath(
   startY: number,
   goalX: number,
   goalY: number,
-  targetForageId?: string
+  targetForageId?: string,
+  extraRects?: RectBox[]
 ): NavPoint[] {
   const grid = getOrBuildAreaNavGrid(areaId);
 
   // Jalur cepat jika garis pandang langsung sudah bebas 100%
-  if (isLineOfSightClear(grid, startX, startY, goalX, goalY, targetForageId)) {
+  if (isLineOfSightClear(grid, startX, startY, goalX, goalY, targetForageId, extraRects)) {
     return [{ x: goalX, y: goalY }];
   }
 
@@ -660,8 +756,8 @@ export function findAreaGridPath(
   const rawGoalC = Math.floor(clamp(goalX, 0, grid.width - 1) / NAV_CELL_SIZE);
   const rawGoalR = Math.floor(clamp(goalY, 0, grid.height - 1) / NAV_CELL_SIZE);
 
-  const startCell = findNearestWalkableCell(grid, rawStartC, rawStartR, targetForageId);
-  const goalCell = findNearestWalkableCell(grid, rawGoalC, rawGoalR, targetForageId);
+  const startCell = findNearestWalkableCell(grid, rawStartC, rawStartR, targetForageId, extraRects);
+  const goalCell = findNearestWalkableCell(grid, rawGoalC, rawGoalR, targetForageId, extraRects);
 
   const startIdx = startCell.r * grid.cols + startCell.c;
   const goalIdx = goalCell.r * grid.cols + goalCell.c;
@@ -726,13 +822,13 @@ export function findAreaGridPath(
     for (const [dc, dr, stepCost] of dirs) {
       const nc = cc + dc;
       const nr = cr + dr;
-      if (!isCellWalkable(grid, nc, nr, targetForageId)) continue;
+      if (!isCellWalkable(grid, nc, nr, targetForageId, extraRects)) continue;
 
       // Cegah memotong sudut bangunan/papan saat bergerak diagonal
       if (dc !== 0 && dr !== 0) {
         if (
-          !isCellWalkable(grid, cc + dc, cr, targetForageId) ||
-          !isCellWalkable(grid, cc, cr + dr, targetForageId)
+          !isCellWalkable(grid, cc + dc, cr, targetForageId, extraRects) ||
+          !isCellWalkable(grid, cc, cr + dr, targetForageId, extraRects)
         ) {
           continue;
         }
@@ -787,7 +883,7 @@ export function findAreaGridPath(
   while (i < rawPoints.length) {
     let furthest = i;
     for (let j = rawPoints.length - 1; j > i; j--) {
-      if (isLineOfSightClear(grid, anchorX, anchorY, rawPoints[j].x, rawPoints[j].y, targetForageId)) {
+      if (isLineOfSightClear(grid, anchorX, anchorY, rawPoints[j].x, rawPoints[j].y, targetForageId, extraRects)) {
         furthest = j;
         break;
       }
@@ -828,8 +924,27 @@ export function computeAiSteering(
   const targetNx = dx / dist;
   const targetNy = dy / dist;
 
-  const angles = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.55, -1.55, 2.1, -2.1];
-  const probeDistances = [18, 40, 68];
+  // Deteksi sisi putaran kemudi sebelumnya (-1: kiri, +1: kanan)
+  let prevTurnSide = 0;
+  if (options.prevSteer) {
+    const cross = targetNx * options.prevSteer.y - targetNy * options.prevSteer.x;
+    if (cross > 0.08) prevTurnSide = 1;
+    else if (cross < -0.08) prevTurnSide = -1;
+  }
+
+  // Atur urutan sudut uji: utamakan sisi belok yang sudah dimulai untuk mencegah osilasi kiri-kanan
+  const baseMagnitudes = [0, 0.3, 0.6, 0.95, 1.35, 1.8, 2.2];
+  const angles: number[] = [0];
+  for (let m = 1; m < baseMagnitudes.length; m++) {
+    const mag = baseMagnitudes[m];
+    if (prevTurnSide === -1) {
+      angles.push(-mag, mag);
+    } else {
+      angles.push(mag, -mag);
+    }
+  }
+
+  const probeDistances = [18, 38, 64];
   let bestScore = -Infinity;
   let bestNx = targetNx;
   let bestNy = targetNy;
@@ -840,25 +955,38 @@ export function computeAiSteering(
     const ux = targetNx * cosA - targetNy * sinA;
     const uy = targetNx * sinA + targetNy * cosA;
 
-    let score = (ux * targetNx + uy * targetNy) * 2.5;
+    // Bobot keselarasan dengan arah target utama
+    let score = (ux * targetNx + uy * targetNy) * 2.8;
+
+    // Histeresis kemudi: bobot kuat mempertahankan inersia putaran agar tidak bergoyang bolak-balik (anti-loop)
     if (options.prevSteer) {
-      score += (ux * options.prevSteer.x + uy * options.prevSteer.y) * 0.45;
+      const dotPrev = ux * options.prevSteer.x + uy * options.prevSteer.y;
+      score += dotPrev * 2.4;
+
+      if (prevTurnSide !== 0 && ang !== 0) {
+        const thisSide = ang > 0 ? 1 : -1;
+        if (thisSide === prevTurnSide) {
+          score += 2.2; // Bonus konsistensi sisi belok
+        } else {
+          score -= 2.2; // Penalti membalik arah belok saat rintangan masih di depan
+        }
+      }
     }
 
     for (let i = 0; i < probeDistances.length; i++) {
       const d = probeDistances[i];
-      if (d > dist + 14 && i > 0) continue;
+      if (d > dist + 12 && i > 0) continue;
       const sx = px + ux * d;
       const sy = py + uy * d;
-      const nearFactor = i === 0 ? 1.45 : i === 1 ? 1.0 : 0.65;
+      const nearFactor = i === 0 ? 1.6 : i === 1 ? 1.1 : 0.7;
 
       if (!options.ignoreEdgePenalty && (sx < 26 || sx > areaWidth - 26 || sy < 30 || sy > areaHeight - 26)) {
-        score -= 13 * nearFactor;
+        score -= 14 * nearFactor;
       }
 
       for (const r of rects) {
         if (pointInsideInflatedBox(sx, sy, r, PLAYER_RADIUS + 4)) {
-          score -= 13 * nearFactor;
+          score -= 14 * nearFactor;
         }
       }
 
@@ -868,7 +996,7 @@ export function computeAiSteering(
         const cdist = Math.hypot(sx - c.x, sy - c.y);
         const minC = c.radius + PLAYER_RADIUS + 4;
         if (cdist < minC) {
-          score -= 8 * nearFactor;
+          score -= 9 * nearFactor;
         }
       }
 
@@ -880,9 +1008,9 @@ export function computeAiSteering(
           if (!patrol) continue;
           const pdist = Math.hypot(sx - patrol.x, sy - patrol.y);
           if (pdist < bodyDist) {
-            score -= 8.5 * nearFactor;
+            score -= 9.5 * nearFactor;
           } else if (pdist < safeRadius) {
-            score -= ((safeRadius - pdist) / safeRadius) * 4.2 * options.avoidWildWeight * nearFactor;
+            score -= ((safeRadius - pdist) / safeRadius) * 4.5 * options.avoidWildWeight * nearFactor;
           }
         }
       }
@@ -893,6 +1021,14 @@ export function computeAiSteering(
       bestNx = ux;
       bestNy = uy;
     }
+  }
+
+  // Smoothing arah output untuk menghaluskan transisi sudut belok
+  if (options.prevSteer) {
+    const blendX = options.prevSteer.x * 0.25 + bestNx * 0.75;
+    const blendY = options.prevSteer.y * 0.25 + bestNy * 0.75;
+    const bLen = Math.hypot(blendX, blendY) || 1;
+    return { nx: blendX / bLen, ny: blendY / bLen };
   }
 
   return { nx: bestNx, ny: bestNy };

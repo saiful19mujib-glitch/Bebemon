@@ -2,14 +2,19 @@ import {
   BERRY_MAP,
   FUSION_FORMS,
   FUSION_MIN_LEVEL,
+  HYPER_FORMS,
+  HYPER_MIN_LEVEL,
+  MAX_HYPER_LEVEL,
   MAX_MEGA_FUSION_LEVEL,
   MEGA_MIN_LEVEL,
   POKEMON_LEVEL_STEP,
   canMegaEvolve,
+  computeHyperFormStats,
   getMegaDisplayInfo,
 } from '../data/gameData';
 import {
   FusionFormId,
+  HyperFormId,
   MoveDef,
   PokemonType,
   PvpBattleActionPayload,
@@ -49,6 +54,9 @@ export function resetImproveOnSwitch(improve: RemoteSideImproveState): RemoteSid
     megaForm: undefined,
     fusionPokemon: undefined,
     hyperActive: false,
+    hyperFormId: undefined,
+    hyperPokemon: undefined,
+    hyperIngredientNames: undefined,
   };
 }
 
@@ -63,6 +71,13 @@ export function getEffectiveStagePokemon(
 } {
   const basePokemon = team[activeIndex] || team[0];
   if (improve?.hyperActive) {
+    if (improve.hyperPokemon) {
+      return {
+        mode: 'HYPER',
+        basePokemon,
+        pokemon: improve.hyperPokemon,
+      };
+    }
     if (improve.fusionActive && improve.fusionPokemon) {
       return {
         mode: 'HYPER',
@@ -254,12 +269,62 @@ export function sanitizeAndApplyRemoteImprove(
     if (improve.hyperActive) {
       return { ok: false, error: 'Mode Hyper sudah aktif pada pertarungan ini.' };
     }
+
+    // New Hyper Arceus / Shadow Arceus / Shine Arceus direct Hyper transformation
+    if (action.hyperFormId) {
+      const form = HYPER_FORMS[action.hyperFormId as HyperFormId];
+      if (!form) {
+        return { ok: false, error: 'Wujud Hyper Pokémon tidak valid.' };
+      }
+      const stats = computeHyperFormStats(form.id);
+      const hyperPokemon: PvpBattlePokemon = {
+        uid: `hyper_${form.id}_${Date.now()}`,
+        speciesId: form.id,
+        name: form.name,
+        types: form.types,
+        level: MAX_HYPER_LEVEL,
+        hp: stats.maxHp,
+        maxHp: stats.maxHp,
+        atk: stats.atk,
+        def: stats.def,
+        spd: stats.spd,
+        spritePath: form.spritePath,
+        moves: form.moves,
+        isHyper: true,
+      };
+      const names = Array.isArray(action.ingredientNames)
+        ? action.ingredientNames
+            .filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+            .slice(0, 5)
+            .map((n) => n.slice(0, 24))
+        : [];
+      return {
+        ok: true,
+        nextImprove: {
+          ...improve,
+          megaActive: false,
+          megaForm: undefined,
+          fusionActive: false,
+          fusionFormId: undefined,
+          fusionPokemon: undefined,
+          hyperActive: true,
+          hyperFormId: form.id,
+          hyperPokemon,
+          hyperIngredientNames: names,
+        },
+        improveLabel:
+          names.length >= 2
+            ? `Hyper ${form.name} Lv.${MAX_HYPER_LEVEL} (${names.join(' + ')})`
+            : `Hyper ${form.name} Lv.${MAX_HYPER_LEVEL} (Min. Bahan Lv.${HYPER_MIN_LEVEL})`,
+      };
+    }
+
     const hasFusionStage = Boolean(improve.fusionActive && improve.fusionPokemon);
     const hasMegaStage = Boolean(improve.megaActive);
     if (!hasFusionStage && !hasMegaStage) {
       return {
         ok: false,
-        error: 'Aktifkan Mega atau Fusion terlebih dahulu sebelum menggunakan Hyper dengan Cyanmax Berry.',
+        error: 'Pilih resep Hyper Arceus atau aktifkan Mega/Fusion terlebih dahulu.',
       };
     }
 
@@ -273,7 +338,7 @@ export function sanitizeAndApplyRemoteImprove(
         ...improve,
         hyperActive: true,
       },
-      improveLabel: `${stageLabel} (Mega + Fusion · Cyanmax)`,
+      improveLabel: `${stageLabel} (Mega + Fusion · Hyper Card)`,
     };
   }
 
@@ -302,7 +367,10 @@ export function applyRemoteBerryHeal(
   let mutableTarget: PvpBattlePokemon | undefined;
   let displayName = '';
 
-  if (improve.fusionActive && improve.fusionPokemon) {
+  if (improve.hyperActive && improve.hyperPokemon) {
+    mutableTarget = improve.hyperPokemon;
+    displayName = improve.hyperPokemon.name;
+  } else if (improve.fusionActive && improve.fusionPokemon) {
     mutableTarget = improve.fusionPokemon;
     displayName = improve.hyperActive
       ? `Hyper ${improve.fusionPokemon.name}`
@@ -350,6 +418,24 @@ export function applyDamageToStageTarget(
   revertedFromMode?: 'FUSION';
   revertedToName?: string;
 } {
+  if (improve.hyperActive && improve.hyperPokemon) {
+    improve.hyperPokemon.hp = Math.max(0, improve.hyperPokemon.hp - damage);
+    const remHp = improve.hyperPokemon.hp;
+    if (remHp <= 0) {
+      improve.hyperPokemon = undefined;
+      improve.hyperFormId = undefined;
+      improve.hyperActive = false;
+      improve.hyperIngredientNames = undefined;
+      return {
+        targetRemainingHp: 0,
+        fainted: true,
+        revertedFromMode: 'FUSION',
+        revertedToName: team[activeIndex]?.name,
+      };
+    }
+    return { targetRemainingHp: remHp, fainted: false };
+  }
+
   if (improve.fusionActive && improve.fusionPokemon) {
     improve.fusionPokemon.hp = Math.max(0, improve.fusionPokemon.hp - damage);
     const remHp = improve.fusionPokemon.hp;
@@ -403,10 +489,14 @@ export function computePvpDamage(
   const { multiplier, label } = computePvpEffectiveness(move.type, defender.types);
   const stab = attacker.types.includes(move.type) ? 1.2 : 1.0;
   const levelFactor = (2 * attacker.level) / 5 + 2;
-  const raw =
+  let raw =
     ((levelFactor * move.power * (attacker.atk / Math.max(10, defender.def))) / 50 + 2) *
     stab *
     multiplier;
+  const defenderHyperForm = HYPER_FORMS[defender.speciesId as HyperFormId];
+  if (defenderHyperForm) {
+    raw *= defenderHyperForm.resistanceMultiplier;
+  }
   const variance = 0.92 + Math.random() * 0.16;
   const damage = Math.max(2, Math.round(raw * variance));
   return { damage, effectivenessLabel: label };

@@ -4,6 +4,8 @@ import {
   BASIC_MAX_STAT_LIMIT,
   FUSION_FORM_LIST,
   FUSION_MIN_LEVEL,
+  HYPER_FORM_LIST,
+  HYPER_MIN_LEVEL,
   MAX_HYPER_LEVEL,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
@@ -12,6 +14,7 @@ import {
   MEGA_MIN_LEVEL,
   POKEMON_SPECIES,
   REGULAR_POKEMON_LIST,
+  computeHyperFormStats,
   computeRealPokemonStats,
   getPokemonCategoryColor,
   getPokemonCategoryLabel,
@@ -71,7 +74,7 @@ export interface EncyclopediaEntry {
   id: string;
   dexNumber: number;
   tierRank: number;
-  categoryLabel: 'Basic' | 'Median' | 'Strong' | 'Mega' | 'Fusion';
+  categoryLabel: 'Basic' | 'Median' | 'Strong' | 'Mega' | 'Fusion' | 'Hyper';
   title: string;
   subtitle: string;
   maxLevel: number;
@@ -102,7 +105,6 @@ export interface EncyclopediaSection {
 const REGULAR_MAX_LEVEL = MAX_POKEMON_LEVEL; // 80
 const MEGA_FUSION_MAX_LEVEL = MAX_MEGA_FUSION_LEVEL; // 85
 const HYPER_MAX_LEVEL = MAX_HYPER_LEVEL; // 90
-const HYPER_POKEMON_ENTRIES: EncyclopediaEntry[] = [];
 
 const spriteDataUrlCache = new Map<string, string | null>();
 
@@ -229,6 +231,37 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     };
   }).sort((a, b) => a.totalStats - b.totalStats);
 
+  const hyperList: EncyclopediaEntry[] = HYPER_FORM_LIST.map((form, idx) => {
+    const stats = computeHyperFormStats(form.id);
+    const hasCompleteRecipe = form.recipes.some((recipe) =>
+      recipe.every((id) => caughtSet.has(id))
+    );
+    const recipeText = form.recipes
+      .map((recipe) => recipe.map((id) => POKEMON_SPECIES[id]?.name || id).join(' + '))
+      .join(' | ');
+    return {
+      id: `hyper_${form.id}`,
+      dexNumber: 3000 + idx + 1,
+      tierRank: 6,
+      categoryLabel: 'Hyper' as const,
+      title: form.name,
+      subtitle: `Maks. Lv.${HYPER_MAX_LEVEL} · Tahan ${form.resistanceMultiplier}× (Bahan Min. Lv.${HYPER_MIN_LEVEL})`,
+      maxLevel: HYPER_MAX_LEVEL,
+      types: form.types,
+      spritePath: form.spritePath,
+      description: form.description,
+      hp: stats.maxHp,
+      atk: stats.atk,
+      def: stats.def,
+      spd: stats.spd,
+      totalStats: stats.total,
+      locationOrRule: `Resep (1× Hyper Card, Min. Lv.${HYPER_MIN_LEVEL}): ${recipeText}`,
+      statusLabel: hasCompleteRecipe ? 'Bahan Lengkap' : 'Bahan Belum Lengkap',
+      statusActive: hasCompleteRecipe,
+      moves: form.moves,
+    };
+  });
+
   const sections: EncyclopediaSection[] = [
     {
       id: 'BASIC',
@@ -279,10 +312,10 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
       id: 'HYPER',
       shortLabel: '6. Hyper',
       title: '6. Pokémon Hyper',
-      note: `Maks. Lv.${HYPER_MAX_LEVEL} · Daftar masih dikosongkan`,
+      note: `Maks. Lv.${HYPER_MAX_LEVEL} · Arceus, Shadow Arceus & Shine Arceus (Bahan Min. Lv.${HYPER_MIN_LEVEL})`,
       fileSlug: 'hyper',
-      items: HYPER_POKEMON_ENTRIES,
-      totalCount: HYPER_POKEMON_ENTRIES.length,
+      items: hyperList,
+      totalCount: hyperList.length,
     },
     {
       id: 'AREA_LEVEL',
@@ -351,7 +384,7 @@ export function buildEncyclopediaCatalog(caughtSpeciesIds: string[]): {
     strongList.length +
     megaList.length +
     fusionList.length +
-    HYPER_POKEMON_ENTRIES.length;
+    hyperList.length;
   const totalSpeciesCategories = 6;
   const areaLevelSection = sections.find((sec) => sec.id === 'AREA_LEVEL');
   const areaLevelCount = areaLevelSection ? areaLevelSection.items.length : 0;

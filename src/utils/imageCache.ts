@@ -1,5 +1,5 @@
 import { TrainerCharacterId } from '../types/game';
-import { FUSION_FORM_LIST, MEGA_FORM_SPECS } from '../data/gameData';
+import { FUSION_FORM_LIST, HYPER_FORM_LIST, MEGA_FORM_SPECS } from '../data/gameData';
 
 const imageCache = new Map<string, HTMLImageElement | HTMLCanvasElement>();
 const pendingLoads = new Map<string, Promise<HTMLImageElement | HTMLCanvasElement>>();
@@ -748,6 +748,7 @@ const WORLD_TILESET_5_PATH = '/assets/aistudio/tileset-5_a54a7d87.png';
 
 const MEGA_SPRITE_PATHS = MEGA_FORM_SPECS.map((m) => m.spritePath);
 const FUSION_SPRITE_PATHS = FUSION_FORM_LIST.map((f) => f.spritePath);
+const HYPER_SPRITE_PATHS = HYPER_FORM_LIST.map((h) => h.spritePath);
 
 let mapsPreloaded = false;
 
@@ -760,11 +761,14 @@ export function preloadWorldMaps(): void {
   void loadSpriteAsset(WORLD_TILESET_3_PATH, false);
   void loadSpriteAsset(WORLD_TILESET_4_PATH, false);
   void loadSpriteAsset(WORLD_TILESET_5_PATH, false);
-  // Muat sprite Mega/Primal & Fusion agar siap tampil seketika saat transformasi di pertarungan
+  // Muat sprite Mega/Primal, Fusion, & Hyper agar siap tampil seketika saat transformasi di pertarungan
   MEGA_SPRITE_PATHS.forEach((path) => {
     void loadSpriteAsset(path, false);
   });
   FUSION_SPRITE_PATHS.forEach((path) => {
+    void loadSpriteAsset(path, false);
+  });
+  HYPER_SPRITE_PATHS.forEach((path) => {
     void loadSpriteAsset(path, false);
   });
   // Muat sprite karakter utama

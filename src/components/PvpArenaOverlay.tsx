@@ -345,7 +345,9 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     </span>
                     {(() => {
                       const selfCatLabel =
-                        displayedSelf.mode === 'FUSION'
+                        displayedSelf.mode === 'HYPER'
+                          ? 'Hyper'
+                          : displayedSelf.mode === 'FUSION'
                           ? 'Fusion'
                           : displayedSelf.mode === 'MEGA'
                           ? 'Mega'
@@ -396,7 +398,10 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                       )}
                       {displayedSelf.mode === 'HYPER' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[11px] font-bold">
-                          HYPER · MEGA + FUSION · CYANMAX
+                          {displayedSelf.pokemon?.speciesId &&
+                          ['arceus', 'shadow_arceus', 'shine_arceus'].includes(displayedSelf.pokemon.speciesId)
+                            ? 'HYPER · NORMAL · TAHAN 0.75×'
+                            : 'HYPER · MEGA + FUSION'}
                         </span>
                       )}
                     </div>
@@ -479,7 +484,9 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                     </span>
                     {(() => {
                       const oppCatLabel =
-                        displayedOpp.mode === 'FUSION'
+                        displayedOpp.mode === 'HYPER'
+                          ? 'Hyper'
+                          : displayedOpp.mode === 'FUSION'
                           ? 'Fusion'
                           : displayedOpp.mode === 'MEGA'
                           ? 'Mega'
@@ -530,7 +537,10 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
                       )}
                       {displayedOpp.mode === 'HYPER' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#0891B2] text-white text-[11px] font-bold">
-                          HYPER · MEGA + FUSION · CYANMAX
+                          {displayedOpp.pokemon?.speciesId &&
+                          ['arceus', 'shadow_arceus', 'shine_arceus'].includes(displayedOpp.pokemon.speciesId)
+                            ? 'HYPER · NORMAL · TAHAN 0.75×'
+                            : 'HYPER · MEGA + FUSION'}
                         </span>
                       )}
                     </div>

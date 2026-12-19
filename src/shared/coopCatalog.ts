@@ -1,5 +1,5 @@
 import { AreaId, BallId, CoopWildEnemyState, MoveDef, PokemonType, PvpBattlePokemon } from '../types/game';
-import { POKEMON_SPECIES, computeRealPokemonStats } from '../data/gameData';
+import { AREAS, POKEMON_SPECIES, computeRealPokemonStats } from '../data/gameData';
 
 interface WildSpeciesTemplate {
   id: string;
@@ -1228,10 +1228,10 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
     name: 'Necrozma',
     types: ['Psikis', 'Baja'],
     spritePath: '/assets/aistudio/nekrozma_30fe052d.png',
-    baseHp: 238,
-    baseAtk: 173,
-    baseDef: 137,
-    baseSpd: 115,
+    baseHp: 214,
+    baseAtk: 156,
+    baseDef: 123,
+    baseSpd: 104,
     baseExpYield: 340,
     coinReward: 7,
     isBoss: true,
@@ -1338,10 +1338,10 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
     name: 'Deoxys',
     types: ['Psikis'],
     spritePath: '/assets/aistudio/deoxis_9957c0b4.png',
-    baseHp: 182,
-    baseAtk: 211,
-    baseDef: 77,
-    baseSpd: 202,
+    baseHp: 164,
+    baseAtk: 190,
+    baseDef: 69,
+    baseSpd: 182,
     baseExpYield: 350,
     coinReward: 7,
     isBoss: true,
@@ -1769,9 +1769,37 @@ const WILD_SPECIES_TEMPLATES: Record<string, WildSpeciesTemplate> = {
   },
 };
 
-function clampCoopLevel(level: number): number {
-  const snapped = Math.round(level / 10) * 10;
-  return Math.max(30, Math.min(70, snapped));
+function normalizeLevelForCategory(speciesId: string, level: number): number {
+  const snapped = Math.max(30, Math.min(70, Math.round(level / 10) * 10));
+  const category = POKEMON_SPECIES[speciesId]?.category;
+  if (category === 'basic') {
+    return snapped <= 35 ? 30 : 40;
+  }
+  if (category === 'median') {
+    return snapped <= 55 ? 50 : 60;
+  }
+  if (category === 'strong') {
+    return 70;
+  }
+  return snapped;
+}
+
+function isValidLevelForCategory(speciesId: string, level: number): boolean {
+  const category = POKEMON_SPECIES[speciesId]?.category;
+  if (category === 'basic') return level === 30 || level === 40;
+  if (category === 'median') return level === 50 || level === 60;
+  if (category === 'strong') return level === 70;
+  return level >= 30 && level <= 70;
+}
+
+export function resolveCoopWildLevel(
+  speciesId: string,
+  preferredLevel: number,
+  areaId?: AreaId
+): number {
+  const areaSpawn = areaId ? AREAS[areaId]?.spawns.find((s) => s.speciesId === speciesId) : undefined;
+  const baseLevel = areaSpawn ? areaSpawn.level : preferredLevel;
+  return normalizeLevelForCategory(speciesId, baseLevel);
 }
 
 export function pickRandomAreaWildSpecies(areaId: AreaId, excludeSpeciesId: string): string {
@@ -1786,12 +1814,15 @@ export function buildCoopWildEnemy(
   speciesId: string,
   level: number,
   slotIndex: 0 | 1,
-  _areaId?: AreaId
+  areaId?: AreaId
 ): CoopWildEnemyState {
   const sp = WILD_SPECIES_TEMPLATES[speciesId] || WILD_SPECIES_TEMPLATES.celebi;
   const canonical = POKEMON_SPECIES[sp.id];
   const isUncatchable = Boolean(sp.uncatchable ?? canonical?.uncatchable);
-  const lv = clampCoopLevel(level);
+  const lv =
+    slotIndex === 0 && isValidLevelForCategory(sp.id, level)
+      ? level
+      : resolveCoopWildLevel(sp.id, level, areaId);
   const stats = computeRealPokemonStats(sp.id, lv);
 
   return {

@@ -5,17 +5,23 @@ import {
   BERRIES,
   FUSION_FORM_LIST,
   FUSION_MIN_LEVEL,
+  HYPER_FORM_LIST,
+  HYPER_MIN_LEVEL,
+  MAX_HYPER_LEVEL,
   MEGA_ELIGIBLE_SPECIES_COUNT,
   MEGA_MIN_LEVEL,
   POKEMON_LEVEL_STEP,
   POKEMON_SPECIES,
   canMegaEvolve,
+  computeHyperFormStats,
   createFusionPokemonInstance,
   matchFusionRecipes,
+  matchHyperRecipes,
 } from '../data/gameData';
 import {
   FusionFormId,
   GameStateData,
+  HyperFormId,
   ImproveCardId,
   PvpBattleActionPayload,
   PvpBattlePokemon,
@@ -42,9 +48,11 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
   disabled = false,
   onActivateImprove,
 }) => {
-  const [improveView, setImproveView] = useState<'OVERVIEW' | 'MEGA_CHOICE' | 'FUSION'>('OVERVIEW');
+  const [improveView, setImproveView] = useState<'OVERVIEW' | 'MEGA_CHOICE' | 'FUSION' | 'HYPER_CHOICE'>('OVERVIEW');
   const [selectedFusionUids, setSelectedFusionUids] = useState<string[]>([]);
   const [chosenFusionFormId, setChosenFusionFormId] = useState<FusionFormId | null>(null);
+  const [selectedHyperUids, setSelectedHyperUids] = useState<string[]>([]);
+  const [chosenHyperFormId, setChosenHyperFormId] = useState<HyperFormId | null>(null);
 
   useEffect(() => {
     setImproveView('OVERVIEW');
@@ -83,6 +91,33 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
     return matchedFusionForms[0];
   }, [matchedFusionForms, chosenFusionFormId]);
 
+  const selectedHyperPokemon = useMemo(
+    () =>
+      ownedRoster
+        .filter((item) => selectedHyperUids.includes(item.pokemon.uid))
+        .map((item) => item.pokemon),
+    [ownedRoster, selectedHyperUids]
+  );
+
+  const matchedHyperMatches = useMemo(
+    () => matchHyperRecipes(selectedHyperPokemon),
+    [selectedHyperPokemon]
+  );
+
+  const activeHyperPreview = useMemo(() => {
+    if (matchedHyperMatches.length === 0) return null;
+    if (chosenHyperFormId) {
+      const explicit = matchedHyperMatches.find((m) => m.form.id === chosenHyperFormId);
+      if (explicit) return explicit;
+    }
+    return matchedHyperMatches[0];
+  }, [matchedHyperMatches, chosenHyperFormId]);
+
+  const hyperEligibleCount = useMemo(
+    () => ownedRoster.filter((item) => item.pokemon.level >= HYPER_MIN_LEVEL).length,
+    [ownedRoster]
+  );
+
   const megaEligible = canMegaEvolve(baseActivePokemon.speciesId);
   const megaLevelOk = baseActivePokemon.level >= MEGA_MIN_LEVEL;
   const fusionEligibleCount = useMemo(
@@ -94,7 +129,8 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
   const hyperCardUses = gameState.bag.cards?.hyper_card || 0;
   const hyperBaseReady =
     Boolean(improve.megaActive) || Boolean(improve.fusionActive && improve.fusionPokemon);
-  const hyperCanActivate =
+  const hyperCanOpenMenu = !disabled && !improve.hyperActive && hyperCardUses >= 1;
+  const hyperCanActivateLegacy =
     !disabled &&
     !improve.hyperActive &&
     hyperBaseReady &&
@@ -200,8 +236,63 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
     );
   };
 
+  const handleToggleHyperUid = (uid: string) => {
+    const entry = ownedRoster.find((item) => item.pokemon.uid === uid);
+    if (!entry || entry.pokemon.level < HYPER_MIN_LEVEL) return;
+    soundEngine.playClick();
+    setSelectedHyperUids((prev) => {
+      if (prev.includes(uid)) return prev.filter((id) => id !== uid);
+      if (prev.length >= 3) return prev;
+      return [...prev, uid];
+    });
+  };
+
+  const handleQuickFillHyperRecipe = (requiredSpeciesIds: string[], formId: HyperFormId) => {
+    soundEngine.playClick();
+    const picked: string[] = [];
+    for (const reqId of requiredSpeciesIds) {
+      const match = ownedRoster.find(
+        (item) =>
+          item.pokemon.speciesId === reqId &&
+          item.pokemon.level >= HYPER_MIN_LEVEL &&
+          !picked.includes(item.pokemon.uid)
+      );
+      if (match) picked.push(match.pokemon.uid);
+    }
+    setSelectedHyperUids(picked);
+    setChosenHyperFormId(formId);
+  };
+
+  const handleActivateHyperArceus = () => {
+    if (
+      disabled ||
+      improve.hyperActive ||
+      hyperCardUses < 1 ||
+      !activeHyperPreview ||
+      selectedHyperPokemon.length < 2 ||
+      selectedHyperPokemon.length > 3 ||
+      !selectedHyperPokemon.every((p) => p.level >= HYPER_MIN_LEVEL)
+    ) {
+      return;
+    }
+    const ingredientNames = selectedHyperPokemon.map(
+      (p) => POKEMON_SPECIES[p.speciesId]?.name || p.speciesId
+    );
+    soundEngine.playHyperBurst();
+    setImproveView('OVERVIEW');
+    onActivateImprove(
+      {
+        kind: 'IMPROVE',
+        improveType: 'HYPER',
+        hyperFormId: activeHyperPreview.form.id,
+        ingredientNames,
+      },
+      { cardId: 'hyper_card' }
+    );
+  };
+
   const handleActivateHyper = () => {
-    if (!hyperCanActivate) return;
+    if (!hyperCanActivateLegacy) return;
     soundEngine.playHyperBurst();
     setImproveView('OVERVIEW');
     onActivateImprove(
@@ -429,6 +520,193 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
     );
   }
 
+  if (improveView === 'HYPER_CHOICE') {
+    return (
+      <div className="space-y-2.5 p-3 rounded-xl bg-[#FFFDF8] border border-[#0891B2]/50">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setImproveView('OVERVIEW');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFE6D2] text-xs font-semibold text-[#4A3728] hover:bg-[#E5D8BC] cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Kembali</span>
+            </button>
+            <span className="font-display text-sm font-bold text-[#4A3728]">
+              Hyper Pokémon (Min. Lv.{HYPER_MIN_LEVEL} · 1× Hyper Card)
+            </span>
+          </div>
+          <span className="text-xs font-semibold text-[#0891B2] tabular-nums">
+            Terpilih: {selectedHyperUids.length}/3 · Siap: {hyperEligibleCount}
+          </span>
+        </div>
+
+        {hyperBaseReady && (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-[#ECFEFF] border border-[#67E8F9]">
+            <span className="text-xs text-[#155E75] font-semibold">
+              Upgrade Mega/Fusion aktif (+{POKEMON_LEVEL_STEP} Lv)
+            </span>
+            <button
+              type="button"
+              disabled={!hyperCanActivateLegacy}
+              onClick={handleActivateHyper}
+              className="px-3 py-1 rounded-lg bg-[#0891B2] text-white text-xs font-bold hover:bg-[#0E7490] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+            >
+              Upgrade (1× Kartu)
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          {HYPER_FORM_LIST.map((form) => {
+            const stats = computeHyperFormStats(form.id);
+            const isMatchedForm = activeHyperPreview?.form.id === form.id;
+            return (
+              <div
+                key={form.id}
+                className={`p-2 rounded-xl border ${
+                  isMatchedForm ? 'bg-[#ECFEFF] border-[#0891B2]' : 'bg-[#F7F1E3] border-[#D9CCB4]'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  <img
+                    src={form.spritePath}
+                    alt={form.name}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 object-contain rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] p-0.5 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-display text-xs font-bold text-[#4A3728] truncate">
+                      {form.name}
+                    </div>
+                    <div className="text-[11px] font-semibold text-[#0891B2] tabular-nums">
+                      Lv.{MAX_HYPER_LEVEL} · {stats.total.toLocaleString('id-ID')}
+                    </div>
+                    <div className="text-[10px] text-[#7A6652]">Normal · Tahan 0.75×</div>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  {form.recipes.map((recipe, idx) => {
+                    const hasAll = recipe.every((reqId) =>
+                      ownedRoster.some(
+                        (item) =>
+                          item.pokemon.speciesId === reqId &&
+                          item.pokemon.level >= HYPER_MIN_LEVEL
+                      )
+                    );
+                    return (
+                      <button
+                        key={`${form.id}_r_${idx}`}
+                        type="button"
+                        disabled={!hasAll}
+                        onClick={() => handleQuickFillHyperRecipe(recipe, form.id)}
+                        className={`w-full px-2 py-1 rounded border text-[10px] font-semibold flex items-center justify-between gap-1 text-left ${
+                          hasAll
+                            ? 'bg-[#FFFDF8] border-[#0891B2]/60 text-[#0E7490] hover:bg-[#CFFAFE] cursor-pointer'
+                            : 'bg-[#EFE6D2]/60 border-[#D9CCB4] text-[#7A6652] opacity-70 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {recipe.map((id) => POKEMON_SPECIES[id]?.name || id).join(' + ')}
+                        </span>
+                        <span className="shrink-0">{hasAll ? 'Isi' : 'Kurang'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 max-h-32 overflow-y-auto parchment-scroll pr-1">
+          {ownedRoster.map(({ pokemon, source }) => {
+            const sp = POKEMON_SPECIES[pokemon.speciesId];
+            const selected = selectedHyperUids.includes(pokemon.uid);
+            const levelOk = pokemon.level >= HYPER_MIN_LEVEL;
+            return (
+              <button
+                key={pokemon.uid}
+                type="button"
+                disabled={!levelOk}
+                onClick={() => handleToggleHyperUid(pokemon.uid)}
+                className={`flex items-center justify-between gap-1.5 p-1.5 rounded-lg border text-left ${
+                  !levelOk
+                    ? 'bg-[#EFE6D2]/40 border-[#D9CCB4] opacity-50 cursor-not-allowed'
+                    : selected
+                    ? 'bg-[#ECFEFF] border-[#0891B2] cursor-pointer'
+                    : 'bg-[#F7F1E3]/70 border-[#D9CCB4] hover:border-[#0891B2]/60 cursor-pointer'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <img
+                    src={sp?.spritePath || ''}
+                    alt={sp?.name || pokemon.speciesId}
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 object-contain shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#4A3728] truncate">
+                      {sp?.name || pokemon.speciesId}
+                    </div>
+                    <div className="text-[11px] leading-tight text-[#7A6652] tabular-nums">
+                      Lv.{pokemon.level} · {levelOk ? source : `Min. Lv.${HYPER_MIN_LEVEL}`}
+                    </div>
+                  </div>
+                </div>
+                {selected && <Check className="w-3.5 h-3.5 text-[#0891B2] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#D9CCB4]">
+          {activeHyperPreview ? (
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src={activeHyperPreview.form.spritePath}
+                alt={activeHyperPreview.form.name}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 object-contain rounded-lg bg-[#F7F1E3] border border-[#0891B2] p-0.5 shrink-0"
+              />
+              <div className="min-w-0 text-xs">
+                <div className="font-bold text-[#4A3728] truncate">
+                  Hasil: {activeHyperPreview.form.name} Lv.{MAX_HYPER_LEVEL}
+                </div>
+                <div className="text-[11px] text-[#7A6652] truncate">
+                  Normal · Tahan 0.75× · Bahan tetap aman
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs text-[#7A6652]">
+              Klik resep siap atau pilih 2–3 Pokémon minimal Lv.{HYPER_MIN_LEVEL}.
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={
+              disabled ||
+              hyperCardUses < 1 ||
+              !activeHyperPreview ||
+              selectedHyperPokemon.length < 2 ||
+              selectedHyperPokemon.length > 3 ||
+              !selectedHyperPokemon.every((p) => p.level >= HYPER_MIN_LEVEL)
+            }
+            onClick={handleActivateHyperArceus}
+            className="px-3.5 py-2 rounded-lg bg-[#0891B2] text-white text-xs font-bold hover:bg-[#0E7490] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+          >
+            Aktifkan Hyper
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
       <button
@@ -527,8 +805,11 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
 
       <button
         type="button"
-        disabled={!hyperCanActivate}
-        onClick={handleActivateHyper}
+        disabled={!hyperCanOpenMenu}
+        onClick={() => {
+          soundEngine.playClick();
+          setImproveView('HYPER_CHOICE');
+        }}
         className="p-3 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#06B6D4] disabled:opacity-55 disabled:cursor-not-allowed text-left transition-colors cursor-pointer"
       >
         <div className="flex items-center justify-between gap-2">
@@ -537,7 +818,7 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
             className={`text-xs leading-tight font-bold px-2 py-0.5 rounded text-white whitespace-nowrap tabular-nums ${
               improve.hyperActive
                 ? 'bg-[#0891B2]'
-                : hyperCanActivate
+                : hyperCanOpenMenu
                 ? 'bg-[#06B6D4]'
                 : 'bg-[#7A6652]'
             }`}
@@ -551,12 +832,10 @@ export const RemoteImprovePanel: React.FC<RemoteImprovePanelProps> = ({
         </div>
         <div className="text-xs text-[#7A6652] mt-1 tabular-nums">
           {improve.hyperActive
-            ? 'Kekuatan gabungan Fusion & Mega sedang menyala!'
+            ? 'Kekuatan Hyper sedang aktif!'
             : hyperCardUses < 1
             ? 'Hyper Card habis (0×). Beli di Poke Center & Mart (50.000 Koin · 10× pakai).'
-            : !hyperBaseReady
-            ? `Aktifkan Mega/Fusion dulu, lalu gunakan 1× Hyper Card (Sisa: ${hyperCardUses}×).`
-            : `Aktifkan mode Hyper memakai 1× Hyper Card (Sisa: ${hyperCardUses}×)!`}
+            : `Arceus / Shadow / Shine (min. Lv.${HYPER_MIN_LEVEL}) atau upgrade Mega/Fusion (${hyperCardUses}×).`}
         </div>
       </button>
     </div>

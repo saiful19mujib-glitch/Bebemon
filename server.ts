@@ -2077,6 +2077,7 @@ async function startServer() {
   interface TradeStoreData {
     listings: TradeListing[];
     settlements: TradeSettlement[];
+    soldUidsBySeller: Record<string, string[]>;
   }
 
   function loadTradeStore(): TradeStoreData {
@@ -2084,18 +2085,69 @@ async function startServer() {
       if (fs.existsSync(TRADE_STORE_PATH)) {
         const raw = fs.readFileSync(TRADE_STORE_PATH, 'utf8');
         const parsed = JSON.parse(raw) as Partial<TradeStoreData>;
+        const rawSold =
+          parsed.soldUidsBySeller && typeof parsed.soldUidsBySeller === 'object'
+            ? parsed.soldUidsBySeller
+            : {};
+        const soldUidsBySeller: Record<string, string[]> = {};
+        for (const [uid, list] of Object.entries(rawSold)) {
+          if (typeof uid === 'string' && Array.isArray(list)) {
+            const clean = Array.from(
+              new Set(list.filter((item): item is string => typeof item === 'string' && item.length > 0))
+            );
+            if (clean.length > 0) soldUidsBySeller[uid] = clean;
+          }
+        }
         return {
           listings: Array.isArray(parsed.listings) ? parsed.listings : [],
           settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [],
+          soldUidsBySeller,
         };
       }
     } catch (err) {
       console.error('Failed to load trade store:', err);
     }
-    return { listings: [], settlements: [] };
+    return { listings: [], settlements: [], soldUidsBySeller: {} };
   }
 
   const tradeStore: TradeStoreData = loadTradeStore();
+
+  function addSoldPokemonUid(sellerUid: string, pokemonUid: string) {
+    if (!sellerUid || !pokemonUid) return;
+    const list = tradeStore.soldUidsBySeller[sellerUid] || [];
+    if (!list.includes(pokemonUid)) {
+      list.push(pokemonUid);
+      if (list.length > 500) {
+        list.splice(0, list.length - 500);
+      }
+      tradeStore.soldUidsBySeller[sellerUid] = list;
+    }
+  }
+
+  function removeSoldPokemonUid(ownerUid: string, pokemonUid: string) {
+    if (!ownerUid || !pokemonUid) return;
+    const list = tradeStore.soldUidsBySeller[ownerUid];
+    if (!list || list.length === 0) return;
+    const next = list.filter((u) => u !== pokemonUid);
+    if (next.length > 0) {
+      tradeStore.soldUidsBySeller[ownerUid] = next;
+    } else {
+      delete tradeStore.soldUidsBySeller[ownerUid];
+    }
+  }
+
+  function getLockedPokemonUidsForUid(uid: string): string[] {
+    const set = new Set<string>();
+    for (const l of tradeStore.listings) {
+      if (l.sellerUid === uid && l.pokemon?.uid) {
+        set.add(l.pokemon.uid);
+      }
+    }
+    for (const soldUid of tradeStore.soldUidsBySeller[uid] || []) {
+      if (soldUid) set.add(soldUid);
+    }
+    return Array.from(set);
+  }
 
   function saveTradeStore() {
     try {
@@ -2155,6 +2207,7 @@ async function startServer() {
     return {
       listings: tradeStore.listings,
       pendingSettlements: tradeStore.settlements.filter((s) => s.recipientUid === uid),
+      lockedPokemonUids: getLockedPokemonUidsForUid(uid),
     };
   }
 
@@ -2164,6 +2217,7 @@ async function startServer() {
       sendJson(p.ws, {
         type: 'trade:sync',
         listings: tradeStore.listings,
+        lockedPokemonUids: getLockedPokemonUidsForUid(p.uid),
       });
       if (affectedSet.has(p.uid)) {
         const settlements = tradeStore.settlements.filter((s) => s.recipientUid === p.uid);
@@ -2224,6 +2278,11 @@ async function startServer() {
       return;
     }
 
+    if ((tradeStore.soldUidsBySeller[authed.uid] || []).includes(sanitized.pokemon.uid)) {
+      res.status(400).json({ error: 'Pokémon ini sudah terjual sebelumnya dan tidak dapat dipajang ulang.' });
+      return;
+    }
+
     const sellerName =
       String(req.body?.sellerName || authed.name || 'Pelatih').trim().slice(0, 30) || 'Pelatih';
     const adminFee = getTradeAdminFee(sanitized.category);
@@ -2264,6 +2323,7 @@ async function startServer() {
     }
 
     tradeStore.listings.splice(idx, 1);
+    removeSoldPokemonUid(authed.uid, listing.pokemon.uid);
 
     const affectedUids = [authed.uid];
     const noticeByUid: Record<string, string> = {};
@@ -2465,8 +2525,10 @@ async function startServer() {
       return;
     }
 
-    // ACCEPT: Selesaikan transaksi secara atomik
+    // ACCEPT: Selesaikan transaksi secara atomik & kunci UID terjual dari pemilik sebelumnya
     tradeStore.listings.splice(listingIdx, 1);
+    addSoldPokemonUid(listing.sellerUid, listing.pokemon.uid);
+    removeSoldPokemonUid(chosenOffer.buyerUid, listing.pokemon.uid);
     affectedUids.push(listing.sellerUid, chosenOffer.buyerUid);
 
     const sellerMsg = `${listing.speciesName} terjual ke ${chosenOffer.buyerName}! Anda menerima +${chosenOffer.offerCoins.toLocaleString('id-ID')} Koin.`;
@@ -2476,6 +2538,7 @@ async function startServer() {
       recipientUid: listing.sellerUid,
       kind: 'PAYOUT_COINS',
       coinsDelta: chosenOffer.offerCoins,
+      soldPokemonUid: listing.pokemon.uid,
       message: sellerMsg,
       createdAt: now,
     });
@@ -2606,7 +2669,11 @@ async function startServer() {
 
           players.set(uid, player);
           sendJson(ws, { type: 'auth:ok', uid, onlineCount: players.size });
-          sendJson(ws, { type: 'trade:sync', listings: tradeStore.listings });
+          sendJson(ws, {
+            type: 'trade:sync',
+            listings: tradeStore.listings,
+            lockedPokemonUids: getLockedPokemonUidsForUid(uid),
+          });
           const pendingTradeSettlements = tradeStore.settlements.filter((s) => s.recipientUid === uid);
           if (pendingTradeSettlements.length > 0) {
             sendJson(ws, { type: 'trade:settled', settlements: pendingTradeSettlements });

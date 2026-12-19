@@ -104,6 +104,9 @@ interface SideDrawersProps {
     | { type: 'LEADERBOARD' }
     | { type: 'CODE_AD' }
     | { type: 'WORLD_MAP' }
+    | { type: 'Q_AND_T' }
+    | { type: 'VISIT_ESTATE'; ownerUid: string }
+    | { type: 'SHIP_TRAVEL' }
   >;
   gameState: GameStateData;
   slotSummaries: SaveSlotSummary[];
@@ -127,6 +130,7 @@ interface SideDrawersProps {
   onSaveToSlot: (slotIndex: number) => void;
   onDownloadJson: () => void;
   onOpenEncyclopedia?: () => void;
+  onOpenRearrangeLayout?: () => void;
   onExitToTitle: () => void;
 }
 
@@ -154,6 +158,7 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
   onSaveToSlot,
   onDownloadJson,
   onOpenEncyclopedia,
+  onOpenRearrangeLayout,
   onExitToTitle,
 }) => {
   const [tasTab, setTasTab] = useState<TasTab>(
@@ -184,6 +189,7 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
     TIM: `Tim, Penyimpanan & Pokédex (${POKEMON_LIST.length} Spesies)`,
     BERRY: berryTab === 'ENCYCLOPEDIA' ? 'Berry & Ensiklopedia Item' : 'Berry & Bibit Kebun',
     POKEBALL: 'Poké Ball & Kartu Improve',
+    LETAK_RUMAH: 'Atur Letak Rumah & Kebun (Area 00 · Biaya 25k)',
     SIMPAN: 'Simpan & Kelola Permainan',
     ENSIKLOPEDIA: 'Ensiklopedia Pokémon (Basic, Median, Strong, Mega, Fusion & Hyper)',
   };
@@ -221,22 +227,36 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
 
         {modal.type === 'BAG' && (
           <div className="px-5 pt-3 pb-2.5 bg-[#EFE6D2]/60 border-b border-[#D9CCB4]">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 min-w-0">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 min-w-0">
               {(
                 [
                   { id: 'TIM' as const, label: `Tim (${gameState.team.length}/6)`, icon: Users },
                   { id: 'BERRY' as const, label: 'Berry', icon: Sprout },
                   { id: 'POKEBALL' as const, label: 'Bola & Kartu', icon: CircleDot },
+                  {
+                    id: 'LETAK_RUMAH' as const,
+                    label: 'Atur Letak',
+                    icon: Home,
+                    disabled: gameState.coins < 25000,
+                    costBadge: '25k',
+                  },
                   { id: 'SIMPAN' as const, label: 'Simpan', icon: Save },
                   { id: 'ENSIKLOPEDIA' as const, label: 'Ensiklopedia', icon: BookOpen },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
                 const active = tasTab === tab.id;
+                const isDisabled = 'disabled' in tab && Boolean(tab.disabled);
                 return (
                   <button
                     key={tab.id}
                     type="button"
+                    disabled={isDisabled}
+                    title={
+                      isDisabled
+                        ? 'Saldo kurang! Butuh 25.000 Koin untuk mengatur letak rumah.'
+                        : undefined
+                    }
                     onClick={() => {
                       soundEngine.playClick();
                       if (tab.id === 'ENSIKLOPEDIA' && onOpenEncyclopedia) {
@@ -246,14 +266,25 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                       }
                       setTasTab(tab.id);
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[#4A3728] text-[#FFFBEB] shadow-sm'
-                        : 'bg-[#FFFDF8] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2]'
+                    className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                      isDisabled
+                        ? 'bg-[#EFE6D2]/40 border border-[#D9CCB4]/60 text-[#A89884] opacity-50 cursor-not-allowed'
+                        : active
+                          ? 'bg-[#4A3728] text-[#FFFBEB] shadow-sm cursor-pointer'
+                          : 'bg-[#FFFDF8] border border-[#D9CCB4] text-[#4A3728] hover:bg-[#EFE6D2] cursor-pointer'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{tab.label}</span>
+                    {'costBadge' in tab && tab.costBadge && (
+                      <span
+                        className={`text-[10px] font-bold tabular-nums ml-0.5 ${
+                          isDisabled ? 'text-[#D94E41]' : active ? 'text-[#FDE68A]' : 'text-[#B45309]'
+                        }`}
+                      >
+                        ({tab.costBadge})
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -405,7 +436,7 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
 
           {/* TAB TIM, PENYIMPANAN & POKEDEX */}
           {modal.type === 'BAG' && tasTab === 'TIM' && (() => {
-            const activeCategoryPool: Array<'basic' | 'median' | 'strong' | 'fusion'> =
+            const activeCategoryPool: Array<'basic' | 'median' | 'strong' | 'fusion' | 'hyper'> =
               teamTab === 'TEAM'
                 ? gameState.team.map((p) => getPokemonCategoryBySpeciesId(p.speciesId))
                 : teamTab === 'STORAGE'
@@ -602,6 +633,9 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                     ) : (
                       filteredStorage.map((poke) => {
                         const meta = resolveDrawerPokemonMeta(poke.speciesId);
+                        const isWorker = poke.uid === gameState.workerPokemonUid;
+                        const isGuard = poke.uid === gameState.guardPokemonUid;
+                        const onDuty = isWorker || isGuard;
                         return (
                           <div
                             key={poke.uid}
@@ -623,6 +657,11 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                                   >
                                     {meta.categoryLabel}
                                   </span>
+                                  {onDuty && (
+                                    <span className="ml-2 text-xs font-semibold text-amber-700">
+                                      ({isGuard ? 'Penjaga Rumah' : 'Pekerja Kebun'})
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-[#7A6652] tabular-nums">
                                   HP {poke.hp}/{poke.maxHp} · {meta.types.join(' / ')} · EXP{' '}
@@ -632,12 +671,12 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                             </div>
                             <button
                               type="button"
-                              disabled={gameState.team.length >= 6}
+                              disabled={gameState.team.length >= 6 || onDuty}
                               onClick={() => onSwapTeamStorage(null, poke.uid)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2F855A] text-white text-xs font-semibold hover:bg-[#276749] disabled:opacity-40 cursor-pointer whitespace-nowrap"
                             >
                               <ArrowRightLeft className="w-3.5 h-3.5" />
-                              <span>Masukkan ke Tim</span>
+                              <span>{onDuty ? 'Sedang Bertugas' : 'Masukkan ke Tim'}</span>
                             </button>
                           </div>
                         );
@@ -919,6 +958,96 @@ export const SideDrawers: React.FC<SideDrawersProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB ATUR LETAK RUMAH & KEBUN */}
+          {modal.type === 'BAG' && tasTab === 'LETAK_RUMAH' && (
+            <div className="space-y-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#FFFDF8] border border-[#D9CCB4] space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-[#4A3728] text-[#FFFBEB] flex items-center justify-center shrink-0 shadow-sm">
+                    <Home className="w-6 h-6 text-[#FDE68A]" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-[#4A3728]">
+                      Atur Letak Rumah &amp; Kebun (Area 00)
+                    </h3>
+                    <p className="text-xs text-[#7A6652]">
+                      Pindahkan letak rumah dan lahan pertanian 5×5 Anda ke koordinat baru di peta Area 00.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs tabular-nums">
+                  <div className="p-3 rounded-xl bg-[#EFE6D2]/60 border border-[#D9CCB4] space-y-1">
+                    <div className="text-[11px] font-semibold text-[#7A6652] uppercase">
+                      Biaya Relokasi
+                    </div>
+                    <div className="text-base font-bold text-[#D94E41]">
+                      25.000 Koin
+                    </div>
+                    <p className="text-[11px] text-[#7A6652]">
+                      Koin hanya dipotong jika Anda menekan tombol &quot;Simpan &amp; Bayar&quot; di layar penataan.
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#EFE6D2]/60 border border-[#D9CCB4] space-y-1">
+                    <div className="text-[11px] font-semibold text-[#7A6652] uppercase">
+                      Saldo Koin Anda
+                    </div>
+                    <div
+                      className={`text-base font-bold ${
+                        gameState.coins >= 25000 ? 'text-[#2F855A]' : 'text-[#D94E41]'
+                      }`}
+                    >
+                      {gameState.coins.toLocaleString('id-ID')} Koin
+                    </div>
+                    <p className="text-[11px] text-[#7A6652]">
+                      {gameState.coins >= 25000
+                        ? 'Saldo koin mencukupi untuk penataan.'
+                        : `Kurang ${(25000 - gameState.coins).toLocaleString('id-ID')} Koin lagi.`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#78350F] leading-relaxed space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <span>Aturan Penataan Bersama Area 00:</span>
+                  </div>
+                  <ul className="list-disc list-inside space-y-0.5 text-[11px]">
+                    <li>Rumah dan kebun 5×5 dapat digeser bebas di dalam batas peta Area 00.</li>
+                    <li>Posisi baru tidak boleh menabrak rintangan atau rumah/lahan pemain lain.</li>
+                    <li>Jika dibatalkan (tombol Kembali), saldo koin Anda 100% aman tanpa potongan apa pun.</li>
+                  </ul>
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setTasTab('POKEBALL');
+                    }}
+                    className="px-4 py-2 rounded-xl border border-[#D9CCB4] bg-[#FFFDF8] text-xs font-semibold text-[#4A3728] hover:bg-[#EFE6D2] cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gameState.coins < 25000}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onClose();
+                      onOpenRearrangeLayout?.();
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D94E41] text-xs font-bold text-white shadow-md hover:bg-[#C03E32] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Home className="w-4 h-4" />
+                    <span>Buka Layar Penataan (25.000 Koin)</span>
+                  </button>
                 </div>
               </div>
             </div>
