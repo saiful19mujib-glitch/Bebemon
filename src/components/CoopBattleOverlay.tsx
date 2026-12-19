@@ -15,6 +15,7 @@ import {
   POKE_BALLS,
   POKEMON_SPECIES,
   getPokemonCategoryBySpeciesId,
+  getPokemonDisplayScale,
   getPokemonCategoryColor,
   getPokemonCategoryLabel,
   getTypeBadgeColor,
@@ -435,6 +436,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                           ? 'opacity-35 grayscale'
                           : ''
                       }`}
+                      style={{ transform: `scale(${getPokemonDisplayScale(enemy.speciesId)})`, transformOrigin: 'center bottom' }}
                     />
                     {enemyFainting && (
                       <FaintingVisualCue
@@ -503,6 +505,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
                             ? 'opacity-35 grayscale'
                             : ''
                         }`}
+                        style={{ transform: `scale(${getPokemonDisplayScale(active.speciesId)})`, transformOrigin: 'center bottom' }}
                       />
                       {isFainting && (
                         <FaintingVisualCue

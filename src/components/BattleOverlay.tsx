@@ -32,6 +32,7 @@ import {
   createHyperPokemonInstance,
   getMegaDisplayInfo,
   getPokemonCategoryBySpeciesId,
+  getPokemonDisplayScale,
   getPokemonCategoryColor,
   getPokemonCategoryLabel,
   getTypeBadgeColor,
@@ -218,6 +219,14 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           spritePath: playerSp.spritePath,
           moves: playerSp.moves,
         };
+
+  const enemyDisplayScale = getPokemonDisplayScale(battle.enemy.speciesId);
+  const playerDisplaySpeciesId = battle.improve.hyperFormId ?? battle.improve.fusionFormId ?? playerPoke.speciesId;
+  const playerDisplayScale = Math.min(
+    5,
+    getPokemonDisplayScale(playerDisplaySpeciesId) +
+      (battle.improve.megaActive && !battle.improve.fusionActive ? 0.5 : 0)
+  );
 
   const battleRef = useRef(battle);
   battleRef.current = battle;
@@ -1392,6 +1401,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md transition-opacity duration-200"
                     style={{
                       opacity: enemyShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
+                      transform: `scale(${enemyDisplayScale})`,
+                      transformOrigin: 'center bottom',
                     }}
                   />
                   {enemyShaking && (
@@ -1521,6 +1532,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   }`}
                   style={{
                     opacity: playerShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
+                    transform: `scale(${playerDisplayScale})`,
+                    transformOrigin: 'center bottom',
                   }}
                 />
                 {playerShaking && (

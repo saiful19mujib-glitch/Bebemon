@@ -4015,6 +4015,24 @@ export function getPokemonCategoryColor(label: PokemonCategoryDisplayLabel | Pok
   }
 }
 
+/**
+ * Ukuran visual relatif Pokémon: Pikachu adalah patokan 1.0×.
+ * spriteSize dipakai sebagai indeks skala bertahap 0.5× (64 px = 1.0×,
+ * setiap +2 px menaikkan satu tingkat); skala dijaga pada rentang 0.5×–5.0×.
+ */
+export function getPokemonDisplayScale(speciesId: string): number {
+  const species = POKEMON_SPECIES[speciesId];
+  if (!species) {
+    if (FUSION_FORMS[speciesId as FusionFormId]) return 3;
+    if (HYPER_FORMS[speciesId as HyperFormId]) return 5;
+    return 1;
+  }
+  if (speciesId === 'pikachu') return 1;
+  if (['eevee', 'mew', 'celebi', 'victini', 'manaphy', 'jirachi', 'shaymin', 'marshadow'].includes(speciesId)) return 0.5;
+  const tiers = Math.round((species.spriteSize - POKEMON_SPECIES.pikachu.spriteSize) / 2);
+  return Math.max(0.5, Math.min(5, Math.round((1 + tiers * 0.5) * 2) / 2));
+}
+
 export function createPokemonInstance(
   speciesId: string,
   level = 10,
