@@ -24,7 +24,10 @@ import {
   POKEMON_LEVEL_STEP,
   POKE_BALLS,
   POKEMON_SPECIES,
-  RENTED_FARM_PACKAGES,
+  RENTED_FARM_BASE_CELLS,
+  RENTED_FARM_BASE_PRICE,
+  RENTED_FARM_EXTRA_CELL_PRICE,
+  RENTED_FARM_SEASON_DAYS,
   TRAINING_PACKAGES,
   TYPE_CHART,
   getPokemonCategoryBySpeciesId,
@@ -33,6 +36,7 @@ import {
   getTypeBadgeColor,
 } from '../data/gameData';
 import {
+  Area2EFarmBounds,
   BallId,
   BerryCategory,
   BuildingId,
@@ -104,6 +108,7 @@ function resolvePokemonSpeciesMeta(speciesId: string): {
 interface BuildingModalsProps {
   buildingId: BuildingId;
   initialPlotIndex?: number;
+  selectedArea2EFarm?: Area2EFarmBounds | null;
   gameState: GameStateData;
   onClose: () => void;
   onHealAndSleep: (skipToMorning: boolean) => void;
@@ -133,6 +138,7 @@ interface BuildingModalsProps {
 export const BuildingModals: React.FC<BuildingModalsProps> = ({
   buildingId,
   initialPlotIndex,
+  selectedArea2EFarm,
   gameState,
   onClose,
   onHealAndSleep,
@@ -1488,7 +1494,10 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
           })()}
 
           {buildingId === 'lahan_sewa_00' && (() => {
-            const isRented = gameState.rentedGardenExpiryDay > gameState.totalDays;
+            const farmBounds = selectedArea2EFarm ?? gameState.area2eFarmBounds ?? null;
+            const farmCellCount = farmBounds ? farmBounds.cols * farmBounds.rows : 0;
+            const farmRentCost = RENTED_FARM_BASE_PRICE + Math.max(0, farmCellCount - RENTED_FARM_BASE_CELLS) * RENTED_FARM_EXTRA_CELL_PRICE;
+            const isRented = Boolean(farmBounds) && gameState.rentedGardenExpiryDay > gameState.totalDays;
             const remainingDays = Math.max(0, gameState.rentedGardenExpiryDay - gameState.totalDays);
             const availableSeeds = BERRIES.filter((b) => (gameState.bag.seeds[b.id] || 0) > 0);
             const plantedCount = gameState.rentedGardenPlots.filter((p) => Boolean(p.berryId)).length;
@@ -1522,14 +1531,16 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                     </div>
                     <div className="text-xs opacity-90 mt-0.5 tabular-nums">
                       {isRented
-                        ? `Hari Total ke-${gameState.totalDays} · 40 petak (5×8) di sisi kiri jalan bawah Area 00 dengan hasil panen 2× lipat.`
+                        ? `Hari ke-${gameState.totalDays} · lahan ${farmBounds?.cols}×${farmBounds?.rows} petak di Area 2E · hasil panen 2×.`
                         : plantedCount > 0
                           ? `${plantedCount} tanaman tersimpan aman (pertumbuhan dijeda sampai sewa diperpanjang)${
                               readyCount > 0
                                 ? ` · ${readyCount} petak siap panen tetap dapat dipanen sekarang.`
                                 : '.'
                             }`
-                          : 'Lahan pertanian 5×8 petak (40 petak) di kiri jalan bawah Area 00. Sewa paket di bawah untuk mulai menanam.'}
+                          : farmBounds
+                            ? `Lahan ${farmBounds.cols}×${farmBounds.rows} petak Area 2E menunggu disewa.`
+                            : 'Tarik area rumput minimal 5×5 petak di Area 2E untuk memilih lahan sewa.'}
                     </div>
                   </div>
                   {(isRented || readyCount > 0) && (
@@ -1558,27 +1569,27 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
 
                 <div className="space-y-2">
                   <div className="text-xs font-bold text-[#4A3728]">
-                    {isRented ? 'Perpanjang Masa Sewa Lahan:' : 'Pilih Paket Sewa Lahan Pertanian 5×8 Petak:'}
+                    {isRented ? 'Perpanjang sewa lahan Area 2E:' : 'Sewa lahan pertanian Area 2E:'}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {RENTED_FARM_PACKAGES.map((pkg) => {
+                    {[{ id: 'one-season', name: 'Sewa 1 Musim (21 Hari)', days: RENTED_FARM_SEASON_DAYS, cost: farmRentCost, description: farmBounds ? `Lahan ${farmBounds.cols}×${farmBounds.rows} petak · tarif 1.000G untuk 25 petak + 40G per petak tambahan.` : 'Tarik area minimal 5×5 petak di Area 2E untuk memilih lahan sewa.' }].map((pkg) => {
                       const canAfford = gameState.coins >= pkg.cost;
                       return (
                         <button
                           key={pkg.id}
                           type="button"
-                          disabled={!canAfford}
+                          disabled={!farmBounds || !canAfford}
                           onClick={() => onRentLand(pkg.days, pkg.cost)}
                           className="p-3.5 rounded-xl bg-[#4A3728] text-[#FFFBEB] text-left hover:bg-[#3A2B1F] disabled:opacity-45 cursor-pointer space-y-1 transition-colors"
                         >
                           <div className="text-sm font-bold text-[#FDE68A]">{pkg.name}</div>
                           <div className="text-xs font-bold text-white tabular-nums">
-                            Biaya: {pkg.cost.toLocaleString('id-ID')} Koin
+                            Biaya: {pkg.cost.toLocaleString('id-ID')} G
                           </div>
                           <div className="text-[11px] text-[#E5D8BC]">
                             {canAfford
                               ? pkg.description
-                              : `Kurang ${(pkg.cost - gameState.coins).toLocaleString('id-ID')} Koin untuk paket ini.`}
+                              : `Kurang ${(pkg.cost - gameState.coins).toLocaleString('id-ID')} G untuk paket ini.`}
                           </div>
                         </button>
                       );
@@ -1591,15 +1602,15 @@ export const BuildingModals: React.FC<BuildingModalsProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-bold text-[#4A3728]">
                         {isRented
-                          ? '40 Petak Lahan Pertanian Sewaan (Klik petak untuk menanam / merawat)'
-                          : '40 Petak Lahan Tersimpan (Mode Lindung · Hanya Panen Siap)'}
+                          ? `${gameState.rentedGardenPlots.length} petak sewaan ${farmBounds?.cols}×${farmBounds?.rows} (klik untuk menanam / merawat)`
+                          : `${gameState.rentedGardenPlots.length} petak tersimpan (mode lindung · hanya panen siap)`}
                       </div>
                       <div className="text-xs text-[#7A6652]">
                         Musim: {SEASON_NAMES[gameState.seasonIndex % 4]}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-8 gap-1.5 p-3 rounded-xl bg-[#EFE6D2]/60 border border-[#D9CCB4]">
+                    <div className="grid grid-cols-8 gap-1.5 max-h-72 overflow-y-auto parchment-scroll p-3 rounded-xl bg-[#EFE6D2]/60 border border-[#D9CCB4]">
                       {gameState.rentedGardenPlots.map((plot) => {
                         const berry = plot.berryId ? BERRY_MAP[plot.berryId] : null;
                         const isSelected = selectedRentedPlotIndex === plot.index;

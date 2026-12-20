@@ -26,13 +26,13 @@ import { createInitialQuestState } from './quests';
 export const CURRENT_SAVE_VERSION = 1;
 export const GARDEN_PLOT_COUNT = 25;
 export const RENTED_GARDEN_PLOT_COUNT = 40;
-export const RENTED_FARM_PACKAGES = [
-  { id: 'rent_season', name: 'Sewa 1 Musim (21 Hari)', days: 21, cost: 25000, description: 'Sewa lahan pertanian 5×8 petak selama 1 musim penuh (21 hari).' },
-  { id: 'rent_half_year', name: 'Sewa Setengah Tahun (42 Hari)', days: 42, cost: 45000, description: 'Sewa lahan pertanian 5×8 petak selama 42 hari game (2 musim).' },
-  { id: 'rent_full_year', name: 'Sewa 1 Tahun (84 Hari)', days: 84, cost: 85000, description: 'Sewa lahan pertanian 5×8 petak selama 1 tahun (4 musim · 84 hari).' },
-];
+export const RENTED_FARM_SEASON_DAYS = 21;
+export const RENTED_FARM_BASE_CELLS = 25;
+export const RENTED_FARM_BASE_PRICE = 1000;
+export const RENTED_FARM_EXTRA_CELL_PRICE = 40;
+export const FARM_CELL_SIZE = 46;
+export const FARM_CELL_GAP = 6;
 export const GARDEN_ORIGIN = { x: 1723, y: 180, cols: 5, rows: 5, cellW: 46, cellH: 46, gap: 6 };
-export const RENTED_GARDEN_ORIGIN = { x: 675, y: 760, cols: 8, rows: 5, cellW: 46, cellH: 46, gap: 6 };
 export const WORLD_WIDTH = 2400;
 export const WORLD_HEIGHT = 1350;
 export const AREA_0_HEIGHT = WORLD_HEIGHT * 2;
@@ -584,7 +584,6 @@ const areasRecord: Record<AreaId, AreaDef> = {
     ],
     signposts: [
       { id: 'sp_0_1', x: 1526, y: 405, title: 'Rumah & Kebun Pelatih', subtitle: 'Istirahat & rawat kebun 25 petak (5×5)' },
-      { id: 'sp_0_2', x: 632, y: 760, title: 'Lahan Sewaan (5×8)', subtitle: '40 petak pertanian sewa di kiri jalan bawah Area 00' },
     ],
     roadMarkings: [],
     spawns: [
@@ -777,7 +776,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_2c_to_2b', x: 75, y: 678, radius: 48, targetArea: 'area_2b', targetX: 2200, targetY: 678, label: 'Area 2B · Rimba Timur', directionHint: 'Barat' },
-      { id: 'p_2c_to_2e', x: 1200, y: 1290, radius: 48, targetArea: 'area_2e', targetX: 6000, targetY: 60, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Selatan' },
+      { id: 'p_2c_to_2f', x: 1200, y: 1290, radius: 48, targetArea: 'area_2f', targetX: 1200, targetY: 60, label: 'Area 2F · Padang Rumput Timur', directionHint: 'Selatan' },
       { id: 'p_2c_to_2d', x: 2320, y: 678, radius: 48, targetArea: 'area_2d', targetX: 190, targetY: 678, label: 'Area 2D · Dataran Tinggi Volkanik', directionHint: 'Timur' },
     ],
     signposts: [],
@@ -829,17 +828,17 @@ const areasRecord: Record<AreaId, AreaDef> = {
     name: 'Area 2E · Padang Rumput Luas',
     subtitle: 'Hamparan padang rumput luas di antara Area 2A–2C dan Area 3B (Rekomendasi Lv. 30–70)',
     bgPath: '',
-    width: WORLD_WIDTH * 3,
+    width: WORLD_WIDTH * 2,
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_2e_to_0', x: 60, y: 675, radius: 48, targetArea: 'area_0', targetX: 2320, targetY: 1900, label: 'Area 0 · Rumah & Kebun', directionHint: 'Barat' },
       { id: 'p_2e_to_2a', x: 1200, y: 60, radius: 48, targetArea: 'area_2a', targetX: 1200, targetY: 1290, label: 'Area 2A · Hutan Lebat', directionHint: 'Utara' },
       { id: 'p_2e_to_2b', x: 3600, y: 60, radius: 48, targetArea: 'area_2b', targetX: 1200, targetY: 1290, label: 'Area 2B · Rimba Timur', directionHint: 'Utara' },
-      { id: 'p_2e_to_2c', x: 6000, y: 60, radius: 48, targetArea: 'area_2c', targetX: 1200, targetY: 1290, label: 'Area 2C · Lereng Volkanik', directionHint: 'Utara' },
-      { id: 'p_2e_to_3b', x: 3600, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 60, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
+      { id: 'p_2e_to_2f', x: 4740, y: 675, radius: 48, targetArea: 'area_2f', targetX: 60, targetY: 675, label: 'Area 2F · Padang Timur', directionHint: 'Timur' },
+      { id: 'p_2e_to_3b', x: 2400, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 60, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
     ],
     signposts: [
-      { id: 'sp_2e_meadow', x: 3600, y: 620, title: 'Padang Rumput 2E', subtitle: 'Jalan-jalan ke timur untuk menjelajahi padang yang terbentang luas' },
+      { id: 'sp_2e_meadow', x: 2400, y: 620, title: 'Padang Rumput 2E', subtitle: 'Jalan-jalan ke timur untuk menjelajahi padang yang terbentang luas' },
     ],
     roadMarkings: [],
     spawns: [
@@ -847,14 +846,36 @@ const areasRecord: Record<AreaId, AreaDef> = {
       { spawnId: 'sp_2e_eevee', speciesId: 'eevee', level: 35, patrolSpeed: 46, waypoints: [{ x: 1850, y: 820 }, { x: 2150, y: 820 }, { x: 2150, y: 940 }, { x: 1850, y: 940 }] },
       { spawnId: 'sp_2e_lilligant', speciesId: 'lilligant', level: 40, patrolSpeed: 46, waypoints: [{ x: 2850, y: 350 }, { x: 3150, y: 350 }, { x: 3150, y: 470 }, { x: 2850, y: 470 }] },
       { spawnId: 'sp_2e_dragonite', speciesId: 'dragonite', level: 50, patrolSpeed: 50, waypoints: [{ x: 3900, y: 850 }, { x: 4250, y: 850 }, { x: 4250, y: 980 }, { x: 3900, y: 980 }] },
-      { spawnId: 'sp_2e_celebi', speciesId: 'celebi', level: 60, patrolSpeed: 50, waypoints: [{ x: 5000, y: 380 }, { x: 5300, y: 380 }, { x: 5300, y: 500 }, { x: 5000, y: 500 }] },
-      { spawnId: 'sp_2e_rayquaza', speciesId: 'rayquaza', level: 70, patrolSpeed: 54, waypoints: [{ x: 6200, y: 820 }, { x: 6700, y: 820 }, { x: 6700, y: 950 }, { x: 6200, y: 950 }] },
     ],
     forageNodes: [
       { id: 'fn_2e_1', areaId: 'area_2e', x: 1350, y: 320, berryId: 'sitrus', respawnMinutes: 1440 },
       { id: 'fn_2e_2', areaId: 'area_2e', x: 2450, y: 990, berryId: 'oran', respawnMinutes: 1440 },
-      { id: 'fn_2e_3', areaId: 'area_2e', x: 4650, y: 300, berryId: 'rawst', respawnMinutes: 1440 },
-      { id: 'fn_2e_4', areaId: 'area_2e', x: 5850, y: 1030, berryId: 'leppa', respawnMinutes: 1440 },
+      { id: 'fn_2e_3', areaId: 'area_2e', x: 4150, y: 300, berryId: 'rawst', respawnMinutes: 1440 },
+    ],
+  },
+  area_2f: {
+    id: 'area_2f',
+    code: '2F',
+    name: 'Area 2F · Padang Rumput Timur',
+    subtitle: 'Hamparan padang rumput di sisi timur Area 2E (Rekomendasi Lv. 60–70)',
+    bgPath: '',
+    width: WORLD_WIDTH,
+    height: WORLD_HEIGHT,
+    portals: [
+      { id: 'p_2f_to_2e', x: 60, y: 675, radius: 48, targetArea: 'area_2e', targetX: 4740, targetY: 675, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Barat' },
+      { id: 'p_2f_to_2c', x: 1200, y: 60, radius: 48, targetArea: 'area_2c', targetX: 1200, targetY: 1290, label: 'Area 2C · Lereng Volkanik', directionHint: 'Utara' },
+      { id: 'p_2f_to_3b', x: 1200, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 60, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
+    ],
+    signposts: [
+      { id: 'sp_2f_meadow', x: 1200, y: 620, title: 'Padang Rumput 2F', subtitle: 'Bagian timur padang rumput luas' },
+    ],
+    roadMarkings: [],
+    spawns: [
+      { spawnId: 'sp_2f_celebi', speciesId: 'celebi', level: 60, patrolSpeed: 50, waypoints: [{ x: 200, y: 380 }, { x: 500, y: 380 }, { x: 500, y: 500 }, { x: 200, y: 500 }] },
+      { spawnId: 'sp_2f_rayquaza', speciesId: 'rayquaza', level: 70, patrolSpeed: 54, waypoints: [{ x: 1400, y: 820 }, { x: 1900, y: 820 }, { x: 1900, y: 950 }, { x: 1400, y: 950 }] },
+    ],
+    forageNodes: [
+      { id: 'fn_2f_1', areaId: 'area_2f', x: 1050, y: 1030, berryId: 'leppa', respawnMinutes: 1440 },
     ],
   },
   area_3a: {
@@ -897,7 +918,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_3b_to_3a', x: 75, y: 672, radius: 48, targetArea: 'area_3a', targetX: 2200, targetY: 672, label: 'Area 3A · Pantai & Pelabuhan', directionHint: 'Barat' },
-      { id: 'p_3b_to_2e', x: 1200, y: 60, radius: 48, targetArea: 'area_2e', targetX: 3600, targetY: 1290, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Utara' },
+      { id: 'p_3b_to_2f', x: 1200, y: 60, radius: 48, targetArea: 'area_2f', targetX: 1200, targetY: 1290, label: 'Area 2F · Padang Rumput Timur', directionHint: 'Utara' },
     ],
     signposts: [
       { id: 'sp_3b_dock', x: 902, y: 1095, title: 'Dermaga Selatan Area 3B', subtitle: 'Pelayaran Kapal ke Pulau Area 3C · 5.000 Koin sekali jalan' },
@@ -4211,6 +4232,7 @@ export function createInitialGameState(
       readyToHarvest: false,
     })),
     rentedGardenExpiryDay: 0,
+    area2eFarmBounds: null,
     forageCooldowns: {},
     redeemedCodes: [],
     caughtSpeciesIds: [starterId],
@@ -4259,7 +4281,7 @@ const AREA_CONNECTIONS: Record<AreaId, Array<{ target: AreaId; portalId: string 
   area_2c: [
     { target: 'area_2b', portalId: 'p_2c_to_2b' },
     { target: 'area_2d', portalId: 'p_2c_to_2d' },
-    { target: 'area_2e', portalId: 'p_2c_to_2e' },
+    { target: 'area_2f', portalId: 'p_2c_to_2f' },
   ],
   area_2d: [
     { target: 'area_2c', portalId: 'p_2d_to_2c' },
@@ -4268,8 +4290,13 @@ const AREA_CONNECTIONS: Record<AreaId, Array<{ target: AreaId; portalId: string 
     { target: 'area_0', portalId: 'p_2e_to_0' },
     { target: 'area_2a', portalId: 'p_2e_to_2a' },
     { target: 'area_2b', portalId: 'p_2e_to_2b' },
-    { target: 'area_2c', portalId: 'p_2e_to_2c' },
+    { target: 'area_2f', portalId: 'p_2e_to_2f' },
     { target: 'area_3b', portalId: 'p_2e_to_3b' },
+  ],
+  area_2f: [
+    { target: 'area_2e', portalId: 'p_2f_to_2e' },
+    { target: 'area_2c', portalId: 'p_2f_to_2c' },
+    { target: 'area_3b', portalId: 'p_2f_to_3b' },
   ],
   area_3a: [
     { target: 'area_0', portalId: 'p_3a_to_0' },
@@ -4278,7 +4305,7 @@ const AREA_CONNECTIONS: Record<AreaId, Array<{ target: AreaId; portalId: string 
   ],
   area_3b: [
     { target: 'area_3a', portalId: 'p_3b_to_3a' },
-    { target: 'area_2e', portalId: 'p_3b_to_2e' },
+    { target: 'area_2f', portalId: 'p_3b_to_2f' },
   ],
   area_3c: [],
   area_3d: [

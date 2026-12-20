@@ -5,7 +5,6 @@ import {
   BUILDINGS,
   DEFAULT_AREA0_LAYOUT,
   GARDEN_ORIGIN,
-  RENTED_GARDEN_ORIGIN,
   WORLD_WIDTH,
 } from '../data/gameData';
 import {
@@ -100,23 +99,8 @@ function padRect(r: LayoutRect, pad: number): LayoutRect {
 
 export function getLayoutObstacles(otherEstates: Area0Estate[] = []): LayoutRect[] {
   const buildings = Object.values(BUILDINGS)
-    .filter((building) => building.areaId === 'area_0' && building.id !== 'rumah_player')
+    .filter((building) => building.areaId === 'area_0' && building.id !== 'rumah_player' && building.id !== 'lahan_sewa_00')
     .map(getBuildingRect);
-
-  const rentedW =
-    RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
-    (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
-    20;
-  const rentedH =
-    RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
-    (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
-    20;
-  const rentedRect: LayoutRect = {
-    left: RENTED_GARDEN_ORIGIN.x - 10,
-    top: RENTED_GARDEN_ORIGIN.y - 10,
-    right: RENTED_GARDEN_ORIGIN.x + rentedW - 10,
-    bottom: RENTED_GARDEN_ORIGIN.y + rentedH - 10,
-  };
 
   const props = getAreaSceneProps('area_0')
     .filter((prop) => TREE_SPRITES.has(prop.sprite) || BUILDING_SPRITES.has(prop.sprite))
@@ -146,7 +130,7 @@ export function getLayoutObstacles(otherEstates: Area0Estate[] = []): LayoutRect
     otherEstateRects.push(padRect(makeGardenRect(est.gardenX, est.gardenY), ESTATE_GAP));
   }
 
-  return [...buildings, rentedRect, ...props, ...roads, ...water, ...portals, ...otherEstateRects];
+  return [...buildings, ...props, ...roads, ...water, ...portals, ...otherEstateRects];
 }
 
 function isWithinArea(rect: LayoutRect): boolean {
