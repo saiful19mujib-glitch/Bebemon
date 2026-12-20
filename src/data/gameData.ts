@@ -775,7 +775,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_2c_to_2b', x: 75, y: 678, radius: 48, targetArea: 'area_2b', targetX: 2200, targetY: 678, label: 'Area 2B · Rimba Timur', directionHint: 'Barat' },
-      { id: 'p_2c_to_2f', x: 1200, y: 1290, radius: 48, targetArea: 'area_2f', targetX: 1200, targetY: 60, label: 'Area 2F · Padang Rumput Timur', directionHint: 'Selatan' },
+      { id: 'p_2c_to_2f', x: 1200, y: 1290, radius: 48, targetArea: 'area_2f', targetX: 1200, targetY: 180, label: 'Area 2F · Padang Rumput Timur', directionHint: 'Selatan' },
       { id: 'p_2c_to_2d', x: 2320, y: 678, radius: 48, targetArea: 'area_2d', targetX: 190, targetY: 678, label: 'Area 2D · Dataran Tinggi Volkanik', directionHint: 'Timur' },
     ],
     signposts: [
@@ -830,11 +830,11 @@ const areasRecord: Record<AreaId, AreaDef> = {
     width: WORLD_WIDTH * 2,
     height: WORLD_HEIGHT,
     portals: [
-      { id: 'p_2e_to_0', x: 60, y: 675, radius: 48, targetArea: 'area_0', targetX: 2320, targetY: 1900, label: 'Area 0 · Rumah & Kebun', directionHint: 'Barat' },
-      { id: 'p_2e_to_2a', x: 1200, y: 60, radius: 48, targetArea: 'area_2a', targetX: 1200, targetY: 1290, label: 'Area 2A · Hutan Lebat', directionHint: 'Utara' },
-      { id: 'p_2e_to_2b', x: 3600, y: 60, radius: 48, targetArea: 'area_2b', targetX: 1200, targetY: 1290, label: 'Area 2B · Rimba Timur', directionHint: 'Utara' },
-      { id: 'p_2e_to_2f', x: 4740, y: 675, radius: 48, targetArea: 'area_2f', targetX: 60, targetY: 675, label: 'Area 2F · Padang Timur', directionHint: 'Timur' },
-      { id: 'p_2e_to_3b', x: 2400, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 60, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
+      { id: 'p_2e_to_0', x: 60, y: 675, radius: 48, targetArea: 'area_0', targetX: 2320, targetY: 1780, label: 'Area 0 · Rumah & Kebun', directionHint: 'Barat' },
+      { id: 'p_2e_to_2a', x: 1200, y: 60, radius: 48, targetArea: 'area_2a', targetX: 1200, targetY: 1170, label: 'Area 2A · Hutan Lebat', directionHint: 'Utara' },
+      { id: 'p_2e_to_2b', x: 3600, y: 60, radius: 48, targetArea: 'area_2b', targetX: 1200, targetY: 1170, label: 'Area 2B · Rimba Timur', directionHint: 'Utara' },
+      { id: 'p_2e_to_2f', x: 4740, y: 675, radius: 48, targetArea: 'area_2f', targetX: 180, targetY: 675, label: 'Area 2F · Padang Timur', directionHint: 'Timur' },
+      { id: 'p_2e_to_3b', x: 2400, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 180, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
     ],
     signposts: [
       { id: 'sp_2e_meadow', x: 2400, y: 620, title: 'Padang Rumput 2E', subtitle: 'Jalan-jalan ke timur untuk menjelajahi padang yang terbentang luas' },
@@ -861,9 +861,9 @@ const areasRecord: Record<AreaId, AreaDef> = {
     width: WORLD_WIDTH,
     height: WORLD_HEIGHT,
     portals: [
-      { id: 'p_2f_to_2e', x: 60, y: 675, radius: 48, targetArea: 'area_2e', targetX: 4740, targetY: 675, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Barat' },
-      { id: 'p_2f_to_2c', x: 1200, y: 60, radius: 48, targetArea: 'area_2c', targetX: 1200, targetY: 1290, label: 'Area 2C · Lereng Volkanik', directionHint: 'Utara' },
-      { id: 'p_2f_to_3b', x: 1200, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 60, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
+      { id: 'p_2f_to_2e', x: 60, y: 675, radius: 48, targetArea: 'area_2e', targetX: 4560, targetY: 675, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Barat' },
+      { id: 'p_2f_to_2c', x: 1200, y: 60, radius: 48, targetArea: 'area_2c', targetX: 1200, targetY: 1170, label: 'Area 2C · Lereng Volkanik', directionHint: 'Utara' },
+      { id: 'p_2f_to_3b', x: 1200, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 180, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
     ],
     signposts: [
       { id: 'sp_2f_meadow', x: 1200, y: 620, title: 'Padang Rumput 2F', subtitle: 'Bagian timur padang rumput luas' },
@@ -916,7 +916,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_3b_to_3a', x: 75, y: 672, radius: 48, targetArea: 'area_3a', targetX: 2200, targetY: 672, label: 'Area 3A · Pantai & Pelabuhan', directionHint: 'Barat' },
-      { id: 'p_3b_to_2f', x: 1200, y: 60, radius: 48, targetArea: 'area_2f', targetX: 1200, targetY: 1290, label: 'Area 2F · Padang Rumput Timur', directionHint: 'Utara' },
+      { id: 'p_3b_to_2f', x: 1200, y: 60, radius: 48, targetArea: 'area_2f', targetX: 1200, targetY: 1170, label: 'Area 2F · Padang Rumput Timur', directionHint: 'Utara' },
     ],
     signposts: [
       { id: 'sp_3b_dock', x: 902, y: 1095, title: 'Dermaga Selatan Area 3B', subtitle: 'Pelayaran Kapal ke Pulau Area 3C · 5.000 Koin sekali jalan' },
