@@ -1638,9 +1638,9 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         </div>
 
         {/* Panel Log & Aksi Pertarungan */}
-        <div className="max-h-[34vh] overflow-hidden shrink-0 p-2 sm:p-2.5 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-1.5">
-          <div className="min-h-7 px-2 py-1 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-[11px] sm:text-xs font-medium text-[#4A3728] flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate">{battle.logMessage}</span>
+        <div className="max-h-[30vh] overflow-y-auto parchment-scroll shrink-0 p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-2.5">
+          <div className="px-3 py-2 rounded-xl bg-[#EFE6D2] border border-[#D9CCB4] text-xs sm:text-sm font-medium text-[#4A3728] flex items-center justify-between gap-3">
+            <span>{battle.logMessage}</span>
             {battle.phase !== 'PLAYER_CHOICE' && (
               <span className="text-xs font-bold text-[#D97706] tabular-nums shrink-0">
                 {Math.max(0, ((battle.phaseDurationMs * (1 - animProgress)) / 1000)).toFixed(1)}s
@@ -1649,16 +1649,16 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           </div>
 
           {battle.phase === 'PLAYER_CHOICE' ? (
-            <div className="space-y-1">
+            <div className="space-y-2.5">
               {/* Bar 5 Sub-Menu Seragam: 4 Jurus | Improve | Tas | Ganti Pokémon | Kabur */}
-              <div className="grid grid-cols-5 gap-0.5 sm:gap-1 p-0.5 bg-[#EFE6D2] rounded-lg border border-[#D9CCB4]">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 bg-[#EFE6D2] rounded-xl border border-[#D9CCB4]">
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
                     setSubMenu('MOVES');
                   }}
-                  className={`w-full inline-flex items-center justify-center gap-0.5 px-1 sm:px-2 py-1 rounded-md text-[9px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                     subMenu === 'MOVES'
                       ? 'bg-[#F7F1E3] text-[#4A3728] shadow-sm'
                       : 'text-[#7A6652] hover:text-[#4A3728]'
@@ -1675,7 +1675,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     setImproveView('OVERVIEW');
                     setSubMenu('IMPROVE');
                   }}
-                  className={`w-full inline-flex items-center justify-center gap-0.5 px-1 sm:px-2 py-1 rounded-md text-[9px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                     subMenu === 'IMPROVE'
                       ? 'bg-[#F7F1E3] text-[#4A3728] shadow-sm'
                       : 'text-[#7A6652] hover:text-[#4A3728]'
@@ -1691,7 +1691,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     soundEngine.playClick();
                     setSubMenu('BAG');
                   }}
-                  className={`w-full inline-flex items-center justify-center gap-0.5 px-1 sm:px-2 py-1 rounded-md text-[9px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                     subMenu === 'BAG'
                       ? 'bg-[#F7F1E3] text-[#4A3728] shadow-sm'
                       : 'text-[#7A6652] hover:text-[#4A3728]'
@@ -1707,7 +1707,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     soundEngine.playClick();
                     setSubMenu('SWITCH');
                   }}
-                  className={`w-full inline-flex items-center justify-center gap-0.5 px-1 sm:px-2 py-1 rounded-md text-[9px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                     subMenu === 'SWITCH'
                       ? 'bg-[#F7F1E3] text-[#4A3728] shadow-sm'
                       : 'text-[#7A6652] hover:text-[#4A3728]'
@@ -1723,7 +1723,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     soundEngine.playClick();
                     onFinishBattle({ outcome: 'FLED', expGained: 0, coinsGained: 0 });
                   }}
-                  className="col-span-1 w-full inline-flex items-center justify-center gap-0.5 px-1 sm:px-2 py-1 rounded-md text-[9px] sm:text-xs font-semibold text-[#7A6652] hover:bg-[#F7F1E3] hover:text-[#D94E41] cursor-pointer whitespace-nowrap transition-colors"
+                  className="col-span-2 sm:col-span-1 w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#7A6652] hover:bg-[#F7F1E3] hover:text-[#D94E41] cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <Footprints className="w-3.5 h-3.5 shrink-0" />
                   <span>Kabur</span>
@@ -1731,13 +1731,13 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               </div>
 
               {subMenu === 'MOVES' && (
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {stagePlayerDisplay.moves.map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => handlePlayerMove(m)}
-                      className="min-w-0 p-1.5 sm:p-2 rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] text-left transition-colors cursor-pointer"
+                      className="p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] text-left transition-colors cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-display text-sm font-bold text-[#4A3728]">
@@ -2295,7 +2295,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
               )}
 
               {subMenu === 'BAG' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* 3 Poké Ball */}
                   <div className="space-y-1.5">
                     <div className="text-xs font-bold text-[#7A6652]">Lempar Poké Ball</div>
@@ -2317,7 +2317,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                           type="button"
                           disabled={qty <= 0 || enemyUncatchable}
                           onClick={() => handleThrowBall(ballId)}
-                          className="w-full flex items-center justify-between p-1.5 rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left transition-colors"
+                          className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#D94E41] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left transition-colors"
                         >
                           <div className="flex items-center gap-2">
                             <img
@@ -2360,8 +2360,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   </div>
 
                   {/* Berry Penyembuh */}
-                  <div className="sm:col-span-2 grid grid-cols-2 gap-1 content-start">
-                    <div className="col-span-2 text-xs font-bold text-[#7A6652]">Gunakan Berry</div>
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto parchment-scroll">
+                    <div className="text-xs font-bold text-[#7A6652]">Gunakan Berry</div>
                     {BERRIES.filter(
                       (b) => b.healAmount > 0 && (gameState.bag.berries[b.id] || 0) > 0
                     ).length === 0 ? (
@@ -2377,7 +2377,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                           type="button"
                           disabled={stagePlayerPoke.hp >= stagePlayerPoke.maxHp}
                           onClick={() => handleUseBerry(b.id)}
-                          className="w-full flex items-center justify-between gap-1 p-1.5 rounded-lg bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#2F855A] disabled:opacity-40 cursor-pointer text-left"
+                          className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D9CCB4] hover:border-[#2F855A] disabled:opacity-40 cursor-pointer text-left"
                         >
                           <span className="text-xs font-semibold text-[#4A3728]">
                             {b.name} (+{b.healAmount} HP)
