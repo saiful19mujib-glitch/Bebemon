@@ -12,6 +12,9 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AREAS,
+  FARM_CELL_GAP,
+  FARM_CELL_SIZE,
   REMOVED_BERRY_IDS,
   RENTED_GARDEN_PLOT_COUNT,
   normalizeImproveCardBag,
@@ -41,16 +44,36 @@ function sanitizeCloudBerryStock(raw: Record<string, number> | undefined): Recor
 
 function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const rentedPlots = Array.isArray(parsed.rentedGardenPlots) ? parsed.rentedGardenPlots : [];
-  const normalizedRentedPlots: GardenPlot[] = Array.from({ length: RENTED_GARDEN_PLOT_COUNT }, (_, index) => {
-    const existing = rentedPlots[index];
-    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
-      ? { ...existing, index }
-      : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
-  });
+  const rawFarmBounds = parsed.area2eFarmBounds;
+  const area2eFarmBounds = rawFarmBounds &&
+    Number.isFinite(rawFarmBounds.x) && Number.isFinite(rawFarmBounds.y) &&
+    Number.isInteger(rawFarmBounds.cols) && Number.isInteger(rawFarmBounds.rows) &&
+    rawFarmBounds.cols >= 5 && rawFarmBounds.rows >= 5 &&
+    rawFarmBounds.x >= 0 && rawFarmBounds.y >= 0 &&
+    rawFarmBounds.x + rawFarmBounds.cols * (FARM_CELL_SIZE + FARM_CELL_GAP) - FARM_CELL_GAP <= AREAS.area_2e.width &&
+    rawFarmBounds.y + rawFarmBounds.rows * (FARM_CELL_SIZE + FARM_CELL_GAP) - FARM_CELL_GAP <= AREAS.area_2e.height
+    ? rawFarmBounds
+    : null;
   const gardenMigration = normalizeGardenPlots(
     parsed.gardenPlots,
     sanitizeCloudBerryStock(parsed.homeInventory)
   );
+  const homeInventory = { ...gardenMigration.homeInventory };
+  if (!area2eFarmBounds) {
+    for (const plot of rentedPlots) {
+      if (!plot?.berryId || REMOVED_BERRY_IDS.has(plot.berryId)) continue;
+      homeInventory[plot.berryId] = (homeInventory[plot.berryId] || 0) + (plot.readyToHarvest ? 2 : 1);
+    }
+  }
+  const plotCount = area2eFarmBounds
+    ? area2eFarmBounds.cols * area2eFarmBounds.rows
+    : RENTED_GARDEN_PLOT_COUNT;
+  const normalizedRentedPlots: GardenPlot[] = Array.from({ length: plotCount }, (_, index) => {
+    const existing = area2eFarmBounds ? rentedPlots[index] : undefined;
+    return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
+      ? { ...existing, index }
+      : { index, berryId: null, progress: 0, watered: false, readyToHarvest: false };
+  });
 
   return enforceDutyTeamExclusion({
     ...parsed,
@@ -71,10 +94,11 @@ function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
       seeds: sanitizeCloudBerryStock(parsed.bag?.seeds),
       cards: normalizeImproveCardBag(parsed.bag?.cards),
     },
-    homeInventory: gardenMigration.homeInventory,
+    homeInventory,
     gardenPlots: gardenMigration.plots,
     rentedGardenPlots: normalizedRentedPlots,
-    rentedGardenExpiryDay: typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
+    rentedGardenExpiryDay: area2eFarmBounds && typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
+    area2eFarmBounds,
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
     quests: syncQuestState(parsed.quests, parsed.totalDays || 1),

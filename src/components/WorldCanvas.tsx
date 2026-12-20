@@ -5,6 +5,8 @@ import {
   BERRIES,
   BERRY_MAP,
   BUILDINGS,
+  FARM_CELL_GAP,
+  FARM_CELL_SIZE,
   FUSION_FORMS,
   FUSION_FORM_LIST,
   HYPER_FORM_LIST,
@@ -14,8 +16,6 @@ import {
   PLAYER_SPEED,
   PLAYER_SPRITE_HEIGHT,
   POKEMON_SPECIES,
-  RENTED_GARDEN_ORIGIN,
-  RENTED_GARDEN_PLOT_COUNT,
   SHIP_DOCKS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -26,6 +26,7 @@ import {
 import {
   Area0Estate,
   Area0Layout,
+  Area2EFarmBounds,
   ActiveModal,
   AreaId,
   BuildingId,
@@ -66,6 +67,7 @@ import {
   resolvePlayerSlidingMove,
 } from '../utils/worldNavigation';
 import {
+  AREA_SCENE_LAYOUTS,
   drawTilesetProp,
   getAreaSceneProps,
   getAreaTerrainCanvas,
@@ -83,6 +85,80 @@ export type AutoPlayAction =
 const MAX_INTERACTION_DIST_DOOR = 54;
 const MAX_INTERACTION_DIST_PLOT = 52;
 const MAX_INTERACTION_DIST_FORAGE = 52;
+const AREA2E_FARM_CELL = FARM_CELL_SIZE;
+const AREA2E_FARM_GAP = FARM_CELL_GAP;
+const AREA2E_FARM_PITCH = AREA2E_FARM_CELL + AREA2E_FARM_GAP;
+const AREA2E_FARM_MIN_SIDE = 5;
+
+type Area2EFarmDragCandidate = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  clientX: number;
+  clientY: number;
+};
+
+type Area2EFarmDrag = {
+  pointerId: number;
+  startCol: number;
+  startRow: number;
+  endCol: number;
+  endRow: number;
+};
+
+function getArea2EFarmBoundsFromDrag(drag: Area2EFarmDrag): Area2EFarmBounds | null {
+  const minCol = Math.min(drag.startCol, drag.endCol);
+  const maxCol = Math.max(drag.startCol, drag.endCol);
+  const minRow = Math.min(drag.startRow, drag.endRow);
+  const maxRow = Math.max(drag.startRow, drag.endRow);
+  const cols = maxCol - minCol + 1;
+  const rows = maxRow - minRow + 1;
+  if (cols < AREA2E_FARM_MIN_SIDE || rows < AREA2E_FARM_MIN_SIDE) return null;
+
+  const x = minCol * AREA2E_FARM_PITCH;
+  const y = minRow * AREA2E_FARM_PITCH;
+  const roads = AREA_SCENE_LAYOUTS.area_2e.roads;
+  for (let row = minRow; row <= maxRow; row++) {
+    for (let col = minCol; col <= maxCol; col++) {
+      const cellX = col * AREA2E_FARM_PITCH;
+      const cellY = row * AREA2E_FARM_PITCH;
+      if (
+        cellX < 0 || cellY < 0 ||
+        cellX + AREA2E_FARM_CELL > AREAS.area_2e.width ||
+        cellY + AREA2E_FARM_CELL > AREAS.area_2e.height ||
+        roads.some((road) =>
+          cellX < road.x + road.w && cellX + AREA2E_FARM_CELL > road.x &&
+          cellY < road.y + road.h && cellY + AREA2E_FARM_CELL > road.y
+        ) ||
+        AREAS.area_2e.portals.some((portal) => {
+          const nearestX = clamp(portal.x, cellX, cellX + AREA2E_FARM_CELL);
+          const nearestY = clamp(portal.y, cellY, cellY + AREA2E_FARM_CELL);
+          return Math.hypot(portal.x - nearestX, portal.y - nearestY) < portal.radius + 10;
+        })
+      ) return null;
+    }
+  }
+  return { x, y, cols, rows };
+}
+
+function getArea2EFarmPlotRect(index: number, bounds: Area2EFarmBounds) {
+  const col = index % bounds.cols;
+  const row = Math.floor(index / bounds.cols);
+  return {
+    x: bounds.x + col * AREA2E_FARM_PITCH,
+    y: bounds.y + row * AREA2E_FARM_PITCH,
+    w: AREA2E_FARM_CELL,
+    h: AREA2E_FARM_CELL,
+  };
+}
+
+function getArea2EFarmPlotIndexAt(x: number, y: number, bounds: Area2EFarmBounds): number | null {
+  const col = Math.floor((x - bounds.x) / AREA2E_FARM_PITCH);
+  const row = Math.floor((y - bounds.y) / AREA2E_FARM_PITCH);
+  if (col < 0 || col >= bounds.cols || row < 0 || row >= bounds.rows) return null;
+  const rect = getArea2EFarmPlotRect(row * bounds.cols + col, bounds);
+  return x <= rect.x + rect.w && y <= rect.y + rect.h ? row * bounds.cols + col : null;
+}
 
 interface WorldCanvasProps {
   mode: 'TITLE' | 'EXPLORING' | 'PAUSED' | 'LAYOUT';
@@ -97,6 +173,8 @@ interface WorldCanvasProps {
   onAdvanceTime: (minutesDelta: number, autoHarvestPlots?: number[], autoWaterPlots?: number[]) => void;
   onEnterPortal: (portal: PortalDef) => void;
   onOpenBuilding: (buildingId: BuildingId, initialPlotIndex?: number) => void;
+  onSelectArea2EFarm: (bounds: Area2EFarmBounds) => void;
+  onArea2EFarmSelectionError?: () => void;
   onOpenShipTravel: (dock: ShipDockDef) => void;
   onOpenGardenPlot: (plotIndex: number) => void;
   onForageBerry: (nodeId: string, berryId: string) => void;
@@ -144,6 +222,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   onAdvanceTime,
   onEnterPortal,
   onOpenBuilding,
+  onSelectArea2EFarm,
+  onArea2EFarmSelectionError,
   onOpenShipTravel,
   onOpenGardenPlot,
   onForageBerry,
@@ -189,12 +269,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     currentLayout: Area0Layout;
   } | null>(null);
   const layoutBlockedRef = useRef(false);
+  const area2eFarmDragRef = useRef<Area2EFarmDrag | null>(null);
+  const area2eFarmDragCandidateRef = useRef<Area2EFarmDragCandidate | null>(null);
 
   const callbacksRef = useRef({
     onSyncPlayerPos,
     onAdvanceTime,
     onEnterPortal,
     onOpenBuilding,
+    onSelectArea2EFarm,
+    onArea2EFarmSelectionError,
     onOpenShipTravel,
     onOpenGardenPlot,
     onForageBerry,
@@ -214,6 +298,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onAdvanceTime,
     onEnterPortal,
     onOpenBuilding,
+    onSelectArea2EFarm,
+    onArea2EFarmSelectionError,
     onOpenShipTravel,
     onOpenGardenPlot,
     onForageBerry,
@@ -1249,7 +1335,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               let promptKey = '';
               let promptObj: { label: string; action: () => void } | null = null;
               for (const b of Object.values(BUILDINGS)) {
-                if (b.areaId === activeAreaId && Math.hypot(sim.px - b.doorX, sim.py - b.doorY) <= MAX_INTERACTION_DIST_DOOR) {
+                if (b.id !== 'lahan_sewa_00' && b.areaId === activeAreaId && Math.hypot(sim.px - b.doorX, sim.py - b.doorY) <= MAX_INTERACTION_DIST_DOOR) {
                   promptKey = `b_${b.id}`;
                   promptObj = {
                     label: `Masuk ${b.name} (Tekan E / Spasi)`,
@@ -1308,35 +1394,6 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
                       callbacksRef.current.onOpenGardenPlot(nearPlot);
                     },
                   };
-                } else {
-                  const nearRented = findNearestRentedGardenPlot(
-                    sim.px,
-                    sim.py,
-                    MAX_INTERACTION_DIST_PLOT
-                  );
-                  if (nearRented !== null) {
-                    const isRented = gs.rentedGardenExpiryDay > gs.totalDays;
-                    const rPlot = gs.rentedGardenPlots[nearRented];
-                    const hasProtectedCrops = gs.rentedGardenPlots.some((p) => Boolean(p.berryId));
-                    const hasReadyCrops = gs.rentedGardenPlots.some((p) => p.readyToHarvest);
-                    const berryName = rPlot?.berryId ? BERRY_MAP[rPlot.berryId]?.name : 'Kosong';
-                    promptKey = `rplot_${nearRented}_${isRented ? 1 : 0}_${rPlot?.readyToHarvest ? 1 : 0}_${hasProtectedCrops ? 1 : 0}_${hasReadyCrops ? 1 : 0}`;
-                    promptObj = {
-                      label: rPlot?.readyToHarvest
-                        ? `Panen Lahan Sewa #${nearRented + 1} · ${berryName} (E / Klik)`
-                        : !isRented
-                          ? hasReadyCrops
-                            ? 'Lahan Sewa Habis · Ada Panen Siap (E / Klik)'
-                            : hasProtectedCrops
-                              ? 'Lahan Sewa Habis · Tanaman Terlindungi (E / Klik)'
-                              : 'Sewa Lahan 5×8 (Belum Disewa · E / Klik)'
-                          : `Kelola Lahan Sewa #${nearRented + 1} · ${berryName} (E / Klik)`,
-                      action: () => {
-                        soundEngine.playClick();
-                        callbacksRef.current.onOpenBuilding('lahan_sewa_00', nearRented);
-                      },
-                    };
-                  }
                 }
               }
               if (!promptObj) {
@@ -1496,6 +1553,37 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
+            if (activeAreaId === 'area_2e' && gs.area2eFarmBounds) {
+              const farmBounds = gs.area2eFarmBounds;
+              const farmW = farmBounds.cols * AREA2E_FARM_CELL + (farmBounds.cols - 1) * AREA2E_FARM_GAP + 20;
+              const farmH = farmBounds.rows * AREA2E_FARM_CELL + (farmBounds.rows - 1) * AREA2E_FARM_GAP + 20;
+              if (farmBounds.x - 10 + farmW >= viewMinX && farmBounds.x - 10 <= viewMaxX && farmBounds.y - 10 + farmH >= viewMinY && farmBounds.y - 10 <= viewMaxY) {
+                drawRentedGardenPlots(
+                  ctx,
+                  gs.rentedGardenPlots,
+                  gs.rentedGardenExpiryDay > gs.totalDays,
+                  now,
+                  gs.seasonIndex,
+                  farmBounds
+                );
+              }
+            }
+            const farmDrag = area2eFarmDragRef.current;
+            if (activeAreaId === 'area_2e' && farmDrag) {
+              const preview = getArea2EFarmBoundsFromDrag(farmDrag);
+              if (preview) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(47, 133, 90, 0.22)';
+                ctx.strokeStyle = '#2F855A';
+                ctx.lineWidth = 3;
+                const previewW = preview.cols * AREA2E_FARM_CELL + (preview.cols - 1) * AREA2E_FARM_GAP;
+                const previewH = preview.rows * AREA2E_FARM_CELL + (preview.rows - 1) * AREA2E_FARM_GAP;
+                ctx.fillRect(preview.x - 8, preview.y - 8, previewW + 16, previewH + 16);
+                ctx.strokeRect(preview.x - 8, preview.y - 8, previewW + 16, previewH + 16);
+                ctx.restore();
+              }
+            }
+
             // 3. Kebun 25 Petak (5×5) milik Player + Kebun Pemain Lain di Area 00
             const otherArea0Estates =
               activeAreaId === 'area_0'
@@ -1549,32 +1637,6 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               }
             }
 
-            // 3b. Lahan Pertanian Sewaan 5×8 (40 Petak) di Area 00 sebelah kiri jalan di atas rumah
-            const rentedTotalW =
-              RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
-              (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
-              20;
-            const rentedTotalH =
-              RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
-              (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
-              20;
-            if (
-              activeAreaId === 'area_0' &&
-              RENTED_GARDEN_ORIGIN.x - 10 + rentedTotalW >= viewMinX &&
-              RENTED_GARDEN_ORIGIN.x - 10 <= viewMaxX &&
-              RENTED_GARDEN_ORIGIN.y - 28 + rentedTotalH + 28 >= viewMinY &&
-              RENTED_GARDEN_ORIGIN.y - 28 <= viewMaxY
-            ) {
-              const isRentedActive = gs.rentedGardenExpiryDay > gs.totalDays;
-              drawRentedGardenPlots(
-                ctx,
-                gs.rentedGardenPlots,
-                isRentedActive,
-                now,
-                gs.seasonIndex
-              );
-            }
-
             // 4. Portal 2 Arah
             drawPortals(ctx, area.portals, now);
 
@@ -1622,6 +1684,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
 
             for (const b of Object.values(BUILDINGS)) {
               if (
+                b.id !== 'lahan_sewa_00' &&
                 b.areaId === activeAreaId &&
                 b.x + b.width >= viewMinX &&
                 b.x <= viewMaxX &&
@@ -1993,6 +2056,43 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       return;
     }
 
+    if (
+      modeRef.current === 'EXPLORING' &&
+      !modalRef.current &&
+      simRef.current.areaId === 'area_2e' &&
+      !(e.pointerType === 'mouse' && e.button !== 0)
+    ) {
+      const point = getPointerWorldPosition(e);
+      const state = stateRef.current;
+      if (point?.areaId === 'area_2e') {
+        const bounds = state.area2eFarmBounds;
+        if (bounds) {
+          const plotIndex = getArea2EFarmPlotIndexAt(point.worldX, point.worldY, bounds);
+          if (plotIndex !== null) {
+            soundEngine.playClick();
+            callbacksRef.current.onOpenBuilding('lahan_sewa_00', plotIndex);
+            e.preventDefault();
+            return;
+          }
+        }
+        const canSelect = !bounds || state.rentedGardenExpiryDay <= state.totalDays;
+        if (canSelect) {
+          area2eFarmDragCandidateRef.current = {
+            pointerId: e.pointerId,
+            startX: point.worldX,
+            startY: point.worldY,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          };
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore pointer capture errors; ordinary click behavior remains available.
+          }
+        }
+      }
+    }
+
     if (modeRef.current !== 'EXPLORING' || modalRef.current) return;
     const point = getPointerWorldPosition(e);
     if (!point) return;
@@ -2104,6 +2204,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     // Cek klik langsung pada bangunan di area aktif
     for (const b of Object.values(BUILDINGS)) {
       if (
+        b.id !== 'lahan_sewa_00' &&
         b.areaId === sim.areaId &&
         worldX >= b.x &&
         worldX <= b.x + b.width &&
@@ -2221,33 +2322,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         return;
       }
 
-      const clickedRentedPlot = hitTestRentedGardenPlot(worldX, worldY);
-      if (clickedRentedPlot !== null) {
-        const rect = getRentedGardenPlotRect(clickedRentedPlot);
-        const center = getRentedGardenPlotCenter(clickedRentedPlot);
-        const edgeDist = Math.hypot(
-          sim.px - clamp(sim.px, rect.x, rect.x + rect.w),
-          sim.py - clamp(sim.py, rect.y, rect.y + rect.h)
-        );
-        if (edgeDist <= MAX_INTERACTION_DIST_PLOT) {
-          soundEngine.playClick();
-          callbacksRef.current.onOpenBuilding('lahan_sewa_00', clickedRentedPlot);
-          return;
-        }
-        sim.targetX = center.x;
-        sim.targetY = center.y;
-        sim.pendingRentedPlot = clickedRentedPlot;
-        sim.pendingPlot = null;
-        sim.pendingBuilding = null;
-        sim.pendingShip = null;
-        sim.pendingForage = null;
-        sim.clickPath = [];
-        sim.clickPathGoalKey = '';
-        sim.clickStuckAnchor = null;
-        sim.manualOverrideUntil = performance.now() + 1800;
-        sim.ripple = { x: center.x, y: center.y, startedAt: performance.now() };
-        return;
-      }
+
     }
 
     // Cek klik langsung pada semak Berry liar di area aktif
@@ -2319,6 +2394,45 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const candidate = area2eFarmDragCandidateRef.current;
+    if (candidate && candidate.pointerId === e.pointerId && !area2eFarmDragRef.current) {
+      if (Math.hypot(e.clientX - candidate.clientX, e.clientY - candidate.clientY) >= 8) {
+        const state = stateRef.current;
+        if (!state.area2eFarmBounds || state.rentedGardenExpiryDay <= state.totalDays) {
+          const startCol = Math.floor(candidate.startX / AREA2E_FARM_PITCH);
+          const startRow = Math.floor(candidate.startY / AREA2E_FARM_PITCH);
+          area2eFarmDragRef.current = {
+            pointerId: candidate.pointerId,
+            startCol,
+            endCol: startCol,
+            startRow,
+            endRow: startRow,
+          };
+          const sim = simRef.current;
+          sim.targetX = null;
+          sim.targetY = null;
+          sim.pendingBuilding = null;
+          sim.pendingVisitEstate = null;
+          sim.pendingShip = null;
+          sim.pendingPlot = null;
+          sim.pendingRentedPlot = null;
+          sim.pendingForage = null;
+          sim.clickPath = [];
+          sim.clickPathGoalKey = '';
+          sim.clickStuckAnchor = null;
+        }
+      }
+    }
+    const farmDrag = area2eFarmDragRef.current;
+    if (farmDrag && farmDrag.pointerId === e.pointerId) {
+      const point = getPointerWorldPosition(e);
+      if (point?.areaId === 'area_2e') {
+        farmDrag.endCol = Math.floor(point.worldX / AREA2E_FARM_PITCH);
+        farmDrag.endRow = Math.floor(point.worldY / AREA2E_FARM_PITCH);
+        e.preventDefault();
+      }
+      return;
+    }
     const drag = layoutDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
 
@@ -2380,14 +2494,37 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     callbacksRef.current.onArea0LayoutDrop?.(finalLayout);
   };
 
+  const finalizeArea2EFarmDrag = (pointerId?: number, canvasEl?: HTMLCanvasElement | null, cancel = false) => {
+    const candidate = area2eFarmDragCandidateRef.current;
+    if (candidate && (pointerId === undefined || candidate.pointerId === pointerId)) {
+      area2eFarmDragCandidateRef.current = null;
+    }
+    const drag = area2eFarmDragRef.current;
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+    area2eFarmDragRef.current = null;
+    if (canvasEl && pointerId !== undefined) {
+      try {
+        if (canvasEl.hasPointerCapture(pointerId)) canvasEl.releasePointerCapture(pointerId);
+      } catch {
+        // Ignore pointer capture errors.
+      }
+    }
+    if (cancel) return;
+    const bounds = getArea2EFarmBoundsFromDrag(drag);
+    if (bounds) callbacksRef.current.onSelectArea2EFarm(bounds);
+    else callbacksRef.current.onArea2EFarmSelectionError?.();
+  };
+
   useEffect(() => {
     const onGlobalPointerUp = (ev: PointerEvent) => {
-      if (!layoutDragRef.current) return;
-      finalizeLayoutDrag(ev.pointerId, canvasRef.current);
+      if (area2eFarmDragRef.current) {
+        finalizeArea2EFarmDrag(ev.pointerId, canvasRef.current);
+      }
+      if (layoutDragRef.current) finalizeLayoutDrag(ev.pointerId, canvasRef.current);
     };
     const onWindowBlur = () => {
-      if (!layoutDragRef.current) return;
-      finalizeLayoutDrag(undefined, canvasRef.current);
+      if (area2eFarmDragRef.current) finalizeArea2EFarmDrag(undefined, canvasRef.current, true);
+      if (layoutDragRef.current) finalizeLayoutDrag(undefined, canvasRef.current);
     };
     window.addEventListener('pointerup', onGlobalPointerUp);
     window.addEventListener('blur', onWindowBlur);
@@ -2398,10 +2535,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   }, []);
 
   const releaseLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    finalizeArea2EFarmDrag(e.pointerId, e.currentTarget);
     finalizeLayoutDrag(e.pointerId, e.currentTarget);
   };
 
   const cancelLayoutPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    finalizeArea2EFarmDrag(e.pointerId, e.currentTarget, true);
     finalizeLayoutDrag(e.pointerId, e.currentTarget);
   };
 
@@ -2450,75 +2589,6 @@ function findNearestGardenPlot(px: number, py: number, maxDist: number): number 
   for (let i = 0; i < GARDEN_PLOT_COUNT; i++) {
     const c = getGardenPlotCenter(i);
     const d = Math.hypot(px - c.x, py - c.y);
-    if (d <= bestD) {
-      bestD = d;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function getRentedGardenPlotRect(index: number) {
-  const col = index % RENTED_GARDEN_ORIGIN.cols;
-  const row = Math.floor(index / RENTED_GARDEN_ORIGIN.cols);
-  const x = RENTED_GARDEN_ORIGIN.x + col * (RENTED_GARDEN_ORIGIN.cellW + RENTED_GARDEN_ORIGIN.gap);
-  const y = RENTED_GARDEN_ORIGIN.y + row * (RENTED_GARDEN_ORIGIN.cellH + RENTED_GARDEN_ORIGIN.gap);
-  return { x, y, w: RENTED_GARDEN_ORIGIN.cellW, h: RENTED_GARDEN_ORIGIN.cellH };
-}
-
-function getRentedGardenPlotCenter(index: number) {
-  const r = getRentedGardenPlotRect(index);
-  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-}
-
-function hitTestRentedGardenPlot(wx: number, wy: number): number | null {
-  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
-    const r = getRentedGardenPlotRect(i);
-    if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
-      return i;
-    }
-  }
-
-  const totalW =
-    RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
-    (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
-    20;
-  const totalH =
-    RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
-    (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
-    20;
-  const frameLeft = RENTED_GARDEN_ORIGIN.x - 10;
-  const frameTop = RENTED_GARDEN_ORIGIN.y - 10;
-  const inFrame =
-    wx >= frameLeft && wx <= frameLeft + totalW && wy >= frameTop && wy <= frameTop + totalH;
-  const badgeW = 316;
-  const badgeX = frameLeft + (totalW - badgeW) / 2;
-  const badgeY = RENTED_GARDEN_ORIGIN.y - 26;
-  const inBadge = wx >= badgeX && wx <= badgeX + badgeW && wy >= badgeY && wy <= badgeY + 24;
-
-  if (!inFrame && !inBadge) return null;
-
-  let best = 0;
-  let bestD = Infinity;
-  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
-    const c = getRentedGardenPlotCenter(i);
-    const d = Math.hypot(wx - c.x, wy - c.y);
-    if (d < bestD) {
-      bestD = d;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function findNearestRentedGardenPlot(px: number, py: number, maxDist: number): number | null {
-  let best: number | null = null;
-  let bestD = maxDist;
-  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
-    const r = getRentedGardenPlotRect(i);
-    const nearestX = clamp(px, r.x, r.x + r.w);
-    const nearestY = clamp(py, r.y, r.y + r.h);
-    const d = Math.hypot(px - nearestX, py - nearestY);
     if (d <= bestD) {
       bestD = d;
       best = i;
@@ -3437,30 +3507,14 @@ function drawRentedGardenPlots(
   plots: GardenPlot[],
   isRented: boolean,
   now: number,
-  seasonIndex: number
+  seasonIndex: number,
+  bounds: Area2EFarmBounds
 ) {
-  const totalW =
-    RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
-    (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap +
-    20;
-  const totalH =
-    RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
-    (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap +
-    20;
-
   ctx.save();
-  // Pagar kayu cokelat-emas untuk Lahan Sewa 5×8 (40 petak)
-  ctx.fillStyle = isRented ? 'rgba(120, 74, 24, 0.94)' : 'rgba(92, 64, 40, 0.92)';
-  roundRect(ctx, RENTED_GARDEN_ORIGIN.x - 10, RENTED_GARDEN_ORIGIN.y - 10, totalW, totalH, 9);
-  ctx.fill();
 
-  ctx.fillStyle = isRented ? '#F5E7C4' : '#E2D4B5';
-  roundRect(ctx, RENTED_GARDEN_ORIGIN.x - 7, RENTED_GARDEN_ORIGIN.y - 7, totalW - 6, totalH - 6, 7);
-  ctx.fill();
-
-  for (let i = 0; i < RENTED_GARDEN_PLOT_COUNT; i++) {
+  for (let i = 0; i < plots.length; i++) {
     const plot = plots[i];
-    const r = getRentedGardenPlotRect(i);
+    const r = getArea2EFarmPlotRect(i, bounds);
 
     ctx.fillStyle = !isRented
       ? '#8A6748'
@@ -3565,36 +3619,8 @@ function drawRentedGardenPlots(
     }
   }
 
-  // Papan label di atas pagar agar mudah dikenali
-  const hasReadyCrop = plots.some((p) => p.readyToHarvest);
-  const hasProtectedCrop = plots.some((p) => Boolean(p.berryId));
-  const badgeLabel = isRented
-    ? 'LAHAN SEWA 5×8 · AKTIF (KLIK / E)'
-    : hasReadyCrop
-      ? 'LAHAN SEWA 5×8 · ADA PANEN SIAP (KLIK / E)'
-      : hasProtectedCrop
-        ? 'LAHAN SEWA 5×8 · SEWA HABIS (TERLINDUNGI)'
-        : 'LAHAN SEWA 5×8 · BELUM DISEWA (KLIK / E)';
-  const badgeW = isRented ? 228 : hasReadyCrop || hasProtectedCrop ? 316 : 296;
-  const badgeH = 22;
-  const badgeX = RENTED_GARDEN_ORIGIN.x - 10 + (totalW - badgeW) / 2;
-  const badgeY = RENTED_GARDEN_ORIGIN.y - 26;
-  ctx.fillStyle = isRented ? '#2F855A' : hasReadyCrop ? '#B45309' : '#92400E';
-  roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 6);
-  ctx.fill();
-  ctx.strokeStyle = '#FEF3C7';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#FFFBEB';
-  ctx.fillText(badgeLabel, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5);
-
   ctx.restore();
 }
-
 function drawForageBush(
   ctx: CanvasRenderingContext2D,
   node: ForageNodeDef,

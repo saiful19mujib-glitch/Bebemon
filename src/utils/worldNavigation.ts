@@ -2,7 +2,6 @@ import {
   AREAS,
   BUILDINGS,
   GARDEN_ORIGIN,
-  RENTED_GARDEN_ORIGIN,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../data/gameData';
@@ -103,7 +102,7 @@ export function getStaticCollisionRects(areaId: AreaId): RectBox[] {
 
   const rects: RectBox[] = [];
   for (const b of Object.values(BUILDINGS)) {
-    if (b.areaId === areaId) {
+    if (b.areaId === areaId && b.id !== 'lahan_sewa_00') {
       rects.push(getBuildingCollisionRect(b));
     }
   }
@@ -234,20 +233,7 @@ export function isWildWanderPointSafe(
       return false;
     }
 
-    const rentedW =
-      RENTED_GARDEN_ORIGIN.cols * RENTED_GARDEN_ORIGIN.cellW +
-      (RENTED_GARDEN_ORIGIN.cols - 1) * RENTED_GARDEN_ORIGIN.gap;
-    const rentedH =
-      RENTED_GARDEN_ORIGIN.rows * RENTED_GARDEN_ORIGIN.cellH +
-      (RENTED_GARDEN_ORIGIN.rows - 1) * RENTED_GARDEN_ORIGIN.gap;
-    if (
-      x >= RENTED_GARDEN_ORIGIN.x - 45 &&
-      x <= RENTED_GARDEN_ORIGIN.x + rentedW + 45 &&
-      y >= RENTED_GARDEN_ORIGIN.y - 45 &&
-      y <= RENTED_GARDEN_ORIGIN.y + rentedH + 45
-    ) {
-      return false;
-    }
+
   }
 
   return true;

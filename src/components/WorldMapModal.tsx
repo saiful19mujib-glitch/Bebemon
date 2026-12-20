@@ -103,6 +103,7 @@ const RAW_PLACEMENTS: Array<{
   { id: 'area_2c', shortCode: '2C', shortName: 'Lereng Volkanik', worldX: 7200, worldY: 0, biome: 'volcano' },
   { id: 'area_2d', shortCode: '2D', shortName: 'Dataran Magma', worldX: 9600, worldY: 0, biome: 'volcano' },
   { id: 'area_2e', shortCode: '2E', shortName: 'Padang Rumput Luas', worldX: 2400, worldY: 1350, biome: 'meadow' },
+  { id: 'area_2f', shortCode: '2F', shortName: 'Padang Rumput Timur', worldX: 7200, worldY: 1350, biome: 'meadow' },
 
   // Selatan, Pulau Samudera & Potongan Melintang Bawah Laut
   {
@@ -227,7 +228,9 @@ function getExtraFacilitiesForArea(areaId: AreaId): Array<{ name: string; subtit
     case 'area_2d':
       return [{ name: 'Dataran Tinggi Magma', subtitle: 'Pos Poke Center & Mart di ujung timur wilayah volkanik' }];
     case 'area_2e':
-      return [{ name: 'Padang Rumput Luas', subtitle: 'Hamparan hijau lebar yang menghubungkan Area 0 dengan wilayah timur' }];
+      return [{ name: 'Padang Rumput Luas', subtitle: 'Bagian barat hamparan hijau luas' }];
+    case 'area_2f':
+      return [{ name: 'Padang Rumput Timur', subtitle: 'Bagian timur hamparan hijau, terhubung langsung ke Area 2E' }];
     case 'area_3a':
       return [{ name: 'Pesisir Pantai & Pelabuhan Awal', subtitle: 'Akses menuju Tanjung (3D) dan Palung Dimensi (3B)' }];
     case 'area_3b':
@@ -867,7 +870,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   const selectedShipDock = SHIP_DOCKS[selectedAreaId];
 
   const areaBuildings = useMemo(
-    () => Object.values(BUILDINGS).filter((b) => b.areaId === selectedAreaId),
+    () => Object.values(BUILDINGS).filter((b) => b.areaId === selectedAreaId && b.id !== 'lahan_sewa_00'),
     [selectedAreaId]
   );
   const extraFacilities = useMemo(() => getExtraFacilitiesForArea(selectedAreaId), [selectedAreaId]);
@@ -1368,7 +1371,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   })}
 
                 {/* Penanda Bangunan Utama pada Koordinat Asli */}
-                {Object.values(BUILDINGS).map((b) => {
+                {Object.values(BUILDINGS).filter((b) => b.id !== 'lahan_sewa_00').map((b) => {
                   const style = BUILDING_ICON_STYLE[b.id];
                   const Icon = style.icon;
                   const pl = PLACEMENT_BY_ID[b.areaId];

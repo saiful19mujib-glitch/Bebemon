@@ -9,6 +9,7 @@ export type AreaId =
   | 'area_2c'
   | 'area_2d'
   | 'area_2e'
+  | 'area_2f'
   | 'area_3a'
   | 'area_3b'
   | 'area_3c'
@@ -132,6 +133,13 @@ export interface BerryDef {
   color: string;
   dualColor?: string;
   description: string;
+}
+
+export interface Area2EFarmBounds {
+  x: number;
+  y: number;
+  cols: number;
+  rows: number;
 }
 
 export interface GardenPlot {
@@ -277,6 +285,7 @@ export interface GameStateData {
   gardenPlots: GardenPlot[];
   rentedGardenPlots: GardenPlot[];
   rentedGardenExpiryDay: number;
+  area2eFarmBounds?: Area2EFarmBounds | null;
   forageCooldowns: Record<string, number>; // nodeId -> > 0 jika sudah dipetik hari ini (reset tiap ganti hari)
   bag: BagInventory;
   homeInventory: Record<string, number>; // Hasil panen 2x masuk Inventori Rumah

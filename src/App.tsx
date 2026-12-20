@@ -82,6 +82,10 @@ import {
   DAYS_PER_SEASON,
   FUSION_FORMS,
   GARDEN_PLOT_COUNT,
+  RENTED_FARM_BASE_CELLS,
+  RENTED_FARM_BASE_PRICE,
+  RENTED_FARM_EXTRA_CELL_PRICE,
+  RENTED_FARM_SEASON_DAYS,
   IMPROVE_CARDS,
   MAX_MEGA_FUSION_LEVEL,
   MAX_POKEMON_LEVEL,
@@ -98,6 +102,7 @@ import { claimQuestReward, incrementQuestProgress, syncQuestState } from './data
 import {
   ActiveBattleState,
   Area0Estate,
+  Area2EFarmBounds,
   Area0GuardSnapshot,
   Area0Layout,
   ActiveModal,
@@ -219,6 +224,7 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(false);
   const [masterVolume, setMasterVolume] = useState<number>(() => soundEngine.getMasterVolume());
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [selectedArea2EFarm, setSelectedArea2EFarm] = useState<Area2EFarmBounds | null>(null);
   const [battle, setBattle] = useState<ActiveBattleState | null>(null);
   const [proximityPrompt, setProximityPrompt] = useState<{
     label: string;
@@ -2219,10 +2225,16 @@ export default function App() {
 
   const handleOpenBuilding = useCallback(
     (buildingId: BuildingId, initialPlotIndex?: number) => {
+      setSelectedArea2EFarm(null);
       setActiveModal({ type: 'BUILDING', buildingId, initialPlotIndex });
     },
     []
   );
+
+  const handleSelectArea2EFarm = useCallback((bounds: Area2EFarmBounds) => {
+    setSelectedArea2EFarm(bounds);
+    setActiveModal({ type: 'BUILDING', buildingId: 'lahan_sewa_00' });
+  }, []);
 
   const handleOpenShipTravel = useCallback((dock: ShipDockDef) => {
     soundEngine.playClick();
@@ -2686,24 +2698,55 @@ export default function App() {
 
   // Aksi Lahan Sewa Pertanian 5x8 di Area 00
   const handleRentLand = useCallback(
-    (days: number, cost: number) => {
+    (_days: number, _cost: number) => {
       soundEngine.playClick();
       setGameState((prev) => {
-        if (prev.coins < cost) {
-          showToast('Koin tidak cukup untuk menyewa lahan!');
+        const bounds = selectedArea2EFarm ?? prev.area2eFarmBounds;
+        if (!bounds || bounds.cols * bounds.rows < 25) {
+          showToast('Pilih lahan minimal 5×5 petak di Area 2E terlebih dahulu.');
           return prev;
         }
-        const currentExpiry = prev.rentedGardenExpiryDay > prev.totalDays ? prev.rentedGardenExpiryDay : prev.totalDays;
-        const nextExpiry = currentExpiry + days;
-        showToast(`Berhasil menyewa lahan pertanian selama ${days} hari (-${cost.toLocaleString('id-ID')} Koin)!`);
+        const isSameField = prev.area2eFarmBounds &&
+          prev.area2eFarmBounds.x === bounds.x &&
+          prev.area2eFarmBounds.y === bounds.y &&
+          prev.area2eFarmBounds.cols === bounds.cols &&
+          prev.area2eFarmBounds.rows === bounds.rows;
+        const isActive = prev.rentedGardenExpiryDay > prev.totalDays;
+        if (isActive && !isSameField) {
+          showToast('Selesaikan masa sewa lahan saat ini sebelum memilih petak lain.');
+          return prev;
+        }
+        if (!isSameField && prev.rentedGardenPlots.some((plot) => plot.berryId)) {
+          showToast('Panen atau kelola tanaman di lahan lama sebelum menyewa petak baru.');
+          return prev;
+        }
+        const actualCost = RENTED_FARM_BASE_PRICE + Math.max(0, bounds.cols * bounds.rows - RENTED_FARM_BASE_CELLS) * RENTED_FARM_EXTRA_CELL_PRICE;
+        if (prev.coins < actualCost) {
+          showToast(`Koin tidak cukup! Biaya sewa ${actualCost.toLocaleString('id-ID')}G.`);
+          return prev;
+        }
+        const currentExpiry = isActive ? prev.rentedGardenExpiryDay : prev.totalDays;
+        const nextExpiry = currentExpiry + RENTED_FARM_SEASON_DAYS;
+        const plots = isSameField
+          ? prev.rentedGardenPlots
+          : Array.from({ length: bounds.cols * bounds.rows }, (_, index) => ({
+              index,
+              berryId: null,
+              progress: 0,
+              watered: false,
+              readyToHarvest: false,
+            }));
+        showToast(`Lahan ${bounds.cols}×${bounds.rows} disewa 1 musim · ${actualCost.toLocaleString('id-ID')}G.`);
         return {
           ...prev,
-          coins: prev.coins - cost,
+          coins: prev.coins - actualCost,
           rentedGardenExpiryDay: nextExpiry,
+          rentedGardenPlots: plots,
+          area2eFarmBounds: bounds,
         };
       });
     },
-    [showToast]
+    [selectedArea2EFarm, showToast]
   );
 
   const handlePlantRentedSeed = useCallback(
@@ -3638,6 +3681,8 @@ export default function App() {
         onAdvanceTime={handleAdvanceTime}
         onEnterPortal={handleEnterPortal}
         onOpenBuilding={handleOpenBuilding}
+        onSelectArea2EFarm={handleSelectArea2EFarm}
+        onArea2EFarmSelectionError={() => showToast('Pilih minimal 5×5 petak dan jangan melintasi jalan.')}
         onOpenShipTravel={handleOpenShipTravel}
         onOpenGardenPlot={handleOpenGardenPlot}
         onForageBerry={handleForageBerry}
@@ -3854,8 +3899,12 @@ export default function App() {
         <BuildingModals
           buildingId={activeModal.buildingId}
           initialPlotIndex={activeModal.initialPlotIndex}
+          selectedArea2EFarm={selectedArea2EFarm}
           gameState={gameState}
-          onClose={() => setActiveModal(null)}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedArea2EFarm(null);
+          }}
           onHealAndSleep={handleHealAndSleep}
           onMoveHomeItemToBag={handleMoveHomeItemToBag}
           onSetWorkerPokemon={handleSetWorkerPokemon}

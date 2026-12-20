@@ -2,7 +2,6 @@ import {
   AREAS,
   BUILDINGS,
   GARDEN_ORIGIN,
-  RENTED_GARDEN_ORIGIN,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../data/gameData';
@@ -3546,17 +3545,13 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
   area_2e: {
     baseStyle: 'meadow',
     roads: [
-      // Poros utama padang rumput membentang Barat (Portal Area 0) ke Timur.
-      { x: 0, y: 620, w: 7200, h: 92, style: 'dirt' },
-      // Tiga cabang utara lurus sejajar persis sumbu Portal Area 2A, 2B, & 2C
+      // Jalan utama dan cabang Area 2E; jalan menjadi pembatas alami petak sewa.
+      { x: 0, y: 620, w: 4800, h: 92, style: 'dirt' },
       { x: 1156, y: 20, w: 88, h: 650, style: 'dirt' },
       { x: 3556, y: 20, w: 88, h: 1310, style: 'dirt' },
-      { x: 5956, y: 20, w: 88, h: 650, style: 'dirt' },
     ],
     waterRects: [],
     props: [
-      // === GUGUS POHON & BATU ALAMI PADANG RUMPUT LUAS 2E (7200 x 1350) ===
-      // Zona Barat (x: 200..1100)
       { id: 'a2e_tree_w1', sprite: 'f4_broad_oak_tree', x: 260, y: 110, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
       { id: 'a2e_tree_w2', sprite: 'f4_pine_hero', x: 420, y: 140, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
       { id: 'a2e_tree_w3', sprite: 'f4_blossom_tree', x: 520, y: 920, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
@@ -3565,7 +3560,6 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a2e_bush_w1', sprite: 'f4_flowering_bush', x: 760, y: 310, w: 54, h: 56 },
       { id: 'a2e_bush_w2', sprite: 'f4_fern_bush', x: 1030, y: 420, w: 46, h: 66 },
       { id: 'a2e_bush_w3', sprite: 'f4_flower_bush_lg', x: 260, y: 490, w: 68, h: 52 },
-      // Zona Barat-Tengah (x: 1350..2400)
       { id: 'a2e_tree_1', sprite: 'f4_pine_wide', x: 1520, y: 112, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
       { id: 'a2e_tree_wm1', sprite: 'f4_oak_lush', x: 1680, y: 170, w: 112, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
       { id: 'a2e_tree_wm2', sprite: 'f4_pine_tall_dark', x: 1480, y: 960, w: 112, h: 142, collisionInset: { left: 26, top: 84, right: 26, bottom: 10 } },
@@ -3575,7 +3569,6 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a2e_bush_wm1', sprite: 'f4_bush_med_1', x: 2140, y: 930, w: 44, h: 54 },
       { id: 'a2e_bush_wm2', sprite: 'f4_flowering_bush', x: 1580, y: 510, w: 54, h: 56 },
       { id: 'a2e_bush_wm3', sprite: 'f4_fern_bush', x: 1760, y: 760, w: 46, h: 66 },
-      // Zona Tengah (x: 2450..4650)
       { id: 'a2e_tree_3', sprite: 'f4_blossom_tree', x: 2500, y: 135, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
       { id: 'a2e_tree_c1', sprite: 'f4_broad_oak_tree', x: 2680, y: 970, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
       { id: 'a2e_tree_c2', sprite: 'f4_tall_green_tree', x: 3320, y: 160, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
@@ -3590,22 +3583,32 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
       { id: 'a2e_bush_4', sprite: 'f4_flower_bush_lg', x: 4480, y: 955, w: 68, h: 52 },
       { id: 'a2e_bush_c1', sprite: 'f4_flowering_bush', x: 3450, y: 770, w: 54, h: 56 },
       { id: 'a2e_bush_c2', sprite: 'f4_flower_bush_lg', x: 4050, y: 490, w: 68, h: 52 },
-      // Zona Timur (x: 4750..7050)
-      { id: 'a2e_tree_5', sprite: 'f4_tall_green_tree', x: 5050, y: 120, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
-      { id: 'a2e_tree_e1', sprite: 'f4_dark_oak_tree', x: 4820, y: 980, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
-      { id: 'a2e_tree_e2', sprite: 'f4_oak_lush', x: 5420, y: 185, w: 112, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
-      { id: 'a2e_tree_e3', sprite: 'f4_pine_wide', x: 5620, y: 995, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
-      { id: 'a2e_tree_e4', sprite: 'f4_blossom_tree', x: 6180, y: 205, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
-      { id: 'a2e_tree_6', sprite: 'f4_pine_hero', x: 6500, y: 112, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
-      { id: 'a2e_tree_e5', sprite: 'f4_broad_oak_tree', x: 6840, y: 250, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
-      { id: 'a2e_tree_e6', sprite: 'f4_oak_hero', x: 6880, y: 990, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
-      { id: 'a2e_log_e1', sprite: 'f4_log_diag', x: 5220, y: 815, w: 132, h: 54, collisionInset: { left: 14, top: 20, right: 14, bottom: 8 } },
-      { id: 'a2e_rock_e1', sprite: 'f4_rock_cluster_low', x: 5760, y: 460, w: 92, h: 80, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
-      { id: 'a2e_rock_e2', sprite: 'f4_mossy_stone', x: 6360, y: 495, w: 56, h: 62, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
-      { id: 'a2e_bush_5', sprite: 'f4_flowering_bush', x: 5500, y: 355, w: 54, h: 56 },
-      { id: 'a2e_bush_6', sprite: 'f4_fern_bush', x: 6900, y: 920, w: 46, h: 66 },
       { id: 'a2e_bush_e1', sprite: 'f4_flower_bush_lg', x: 4720, y: 500, w: 68, h: 52 },
-      { id: 'a2e_bush_e2', sprite: 'f4_flowering_bush', x: 6160, y: 760, w: 54, h: 56 },
+    ],
+  },
+  area_2f: {
+    baseStyle: 'meadow',
+    roads: [
+      // Kelanjutan jalan timur dan cabang yang membatasi bagian 2F.
+      { x: 0, y: 620, w: 2400, h: 92, style: 'dirt' },
+      { x: 1156, y: 20, w: 88, h: 650, style: 'dirt' },
+    ],
+    waterRects: [],
+    props: [
+      { id: 'a2f_tree_5', sprite: 'f4_tall_green_tree', x: 250, y: 120, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2f_tree_e1', sprite: 'f4_dark_oak_tree', x: 20, y: 980, w: 126, h: 132, collisionInset: { left: 26, top: 74, right: 26, bottom: 10 } },
+      { id: 'a2f_tree_e2', sprite: 'f4_oak_lush', x: 620, y: 185, w: 112, h: 124, collisionInset: { left: 24, top: 68, right: 24, bottom: 10 } },
+      { id: 'a2f_tree_e3', sprite: 'f4_pine_wide', x: 820, y: 995, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2f_tree_e4', sprite: 'f4_blossom_tree', x: 1380, y: 205, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2f_tree_6', sprite: 'f4_pine_hero', x: 1700, y: 112, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2f_tree_e5', sprite: 'f4_broad_oak_tree', x: 2040, y: 250, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2f_tree_e6', sprite: 'f4_oak_hero', x: 2080, y: 990, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2f_log_e1', sprite: 'f4_log_diag', x: 420, y: 815, w: 132, h: 54, collisionInset: { left: 14, top: 20, right: 14, bottom: 8 } },
+      { id: 'a2f_rock_e1', sprite: 'f4_rock_cluster_low', x: 960, y: 460, w: 92, h: 80, collisionInset: { left: 12, top: 32, right: 12, bottom: 8 } },
+      { id: 'a2f_rock_e2', sprite: 'f4_mossy_stone', x: 1560, y: 495, w: 56, h: 62, collisionInset: { left: 8, top: 24, right: 8, bottom: 6 } },
+      { id: 'a2f_bush_5', sprite: 'f4_flowering_bush', x: 700, y: 355, w: 54, h: 56 },
+      { id: 'a2f_bush_6', sprite: 'f4_fern_bush', x: 2100, y: 920, w: 46, h: 66 },
+      { id: 'a2f_bush_e2', sprite: 'f4_flowering_bush', x: 1360, y: 760, w: 54, h: 56 },
     ],
   },
   area_4d: {
@@ -6991,17 +6994,6 @@ export function getAreaSatelliteThumbnail(
         '#7C5A37',
         '#9A6B41'
       );
-      drawFarmPatch(
-        RENTED_GARDEN_ORIGIN.x,
-        RENTED_GARDEN_ORIGIN.y,
-        RENTED_GARDEN_ORIGIN.cols,
-        RENTED_GARDEN_ORIGIN.rows,
-        RENTED_GARDEN_ORIGIN.cellW,
-        RENTED_GARDEN_ORIGIN.cellH,
-        RENTED_GARDEN_ORIGIN.gap,
-        '#6E5032',
-        '#8A5E36'
-      );
     }
 
     // Gambar seluruh objek/prop dan bangunan utama terurut kedalaman Y
@@ -7017,7 +7009,9 @@ export function getAreaSatelliteThumbnail(
       });
     }
 
-    const buildings = Object.values(BUILDINGS).filter((b) => b.areaId === areaId);
+    const buildings = Object.values(BUILDINGS).filter(
+      (b) => b.areaId === areaId && b.id !== 'lahan_sewa_00'
+    );
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       items.push({

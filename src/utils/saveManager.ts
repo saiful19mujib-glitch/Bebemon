@@ -1,6 +1,8 @@
 import {
   AREAS,
   CURRENT_SAVE_VERSION,
+  FARM_CELL_GAP,
+  FARM_CELL_SIZE,
   GARDEN_PLOT_COUNT,
   REMOVED_BERRY_IDS,
   RENTED_GARDEN_PLOT_COUNT,
@@ -64,9 +66,9 @@ export function normalizeGardenPlots(
   return { plots: normalizedPlots, homeInventory: nextHomeInventory };
 }
 
-function normalizeRentedGardenPlots(plots: GardenPlot[] | undefined): GardenPlot[] {
+function normalizeRentedGardenPlots(plots: GardenPlot[] | undefined, count = RENTED_GARDEN_PLOT_COUNT): GardenPlot[] {
   const list = Array.isArray(plots) ? plots : [];
-  return Array.from({ length: RENTED_GARDEN_PLOT_COUNT }, (_, index) => {
+  return Array.from({ length: count }, (_, index) => {
     const existing = list[index];
     return existing && (!existing.berryId || !REMOVED_BERRY_IDS.has(existing.berryId))
       ? { ...existing, index }
@@ -217,10 +219,28 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
   const rawY = typeof parsed.playerY === 'number' ? parsed.playerY : 390;
   const scaledX = needsWorldScaleMigration ? rawX * 2 : rawX;
   const scaledY = needsWorldScaleMigration ? rawY * 2 : rawY;
-  const migratedAreaId: AreaId = (parsed.areaId as string) === 'area_3' ? 'area_3a' : (parsed.areaId || 'area_0');
+  const oldAreaId = parsed.areaId as string;
+  const migratedAreaId: AreaId = oldAreaId === 'area_3'
+    ? 'area_3a'
+    : oldAreaId === 'area_2e' && scaledX >= AREAS.area_2e.width
+    ? 'area_2f'
+    : (parsed.areaId || 'area_0');
+  const migratedX = oldAreaId === 'area_2e' && migratedAreaId === 'area_2f'
+    ? scaledX - AREAS.area_2e.width
+    : scaledX;
   const areaDef = AREAS[migratedAreaId];
   const areaWidth = areaDef?.width ?? WORLD_WIDTH;
   const areaHeight = areaDef?.height ?? WORLD_HEIGHT;
+  const rawFarmBounds = parsed.area2eFarmBounds;
+  const area2eFarmBounds = rawFarmBounds &&
+    Number.isFinite(rawFarmBounds.x) && Number.isFinite(rawFarmBounds.y) &&
+    Number.isInteger(rawFarmBounds.cols) && Number.isInteger(rawFarmBounds.rows) &&
+    rawFarmBounds.cols >= 5 && rawFarmBounds.rows >= 5 &&
+    rawFarmBounds.x >= 0 && rawFarmBounds.y >= 0 &&
+    rawFarmBounds.x + rawFarmBounds.cols * (FARM_CELL_SIZE + FARM_CELL_GAP) - FARM_CELL_GAP <= AREAS.area_2e.width &&
+    rawFarmBounds.y + rawFarmBounds.rows * (FARM_CELL_SIZE + FARM_CELL_GAP) - FARM_CELL_GAP <= AREAS.area_2e.height
+    ? rawFarmBounds
+    : null;
 
   const cleanedTeam = (parsed.team || [])
     .filter((p) => p && !REMOVED_SPECIES_IDS.has(p.speciesId))
@@ -235,13 +255,25 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
     parsed.gardenPlots,
     sanitizeBerryStock(parsed.homeInventory)
   );
+  const homeInventory = { ...gardenMigration.homeInventory };
+  const legacyRentedPlots = Array.isArray(parsed.rentedGardenPlots) ? parsed.rentedGardenPlots : [];
+  if (!area2eFarmBounds) {
+    for (const plot of legacyRentedPlots) {
+      if (!plot?.berryId || REMOVED_BERRY_IDS.has(plot.berryId)) continue;
+      homeInventory[plot.berryId] = (homeInventory[plot.berryId] || 0) + (plot.readyToHarvest ? 2 : 1);
+    }
+  }
+  const rentedGardenPlots = normalizeRentedGardenPlots(
+    area2eFarmBounds ? parsed.rentedGardenPlots : [],
+    area2eFarmBounds ? area2eFarmBounds.cols * area2eFarmBounds.rows : RENTED_GARDEN_PLOT_COUNT
+  );
 
   return enforceDutyTeamExclusion({
     ...parsed,
     version: CURRENT_SAVE_VERSION,
     areaId: migratedAreaId,
     characterId: normalizeCharacterId(parsed.characterId),
-    playerX: Math.max(30, Math.min(areaWidth - 30, scaledX)),
+    playerX: Math.max(30, Math.min(areaWidth - 30, migratedX)),
     playerY: Math.max(30, Math.min(areaHeight - 30, scaledY)),
     team: cleanedTeam,
     storage: cleanedStorage,
@@ -260,10 +292,11 @@ export function normalizeLoadedGameState(parsed: GameStateData): GameStateData {
       seeds: sanitizeBerryStock(parsed.bag?.seeds),
       cards: normalizeImproveCardBag(parsed.bag?.cards),
     },
-    homeInventory: gardenMigration.homeInventory,
+    homeInventory,
     gardenPlots: gardenMigration.plots,
-    rentedGardenPlots: normalizeRentedGardenPlots(parsed.rentedGardenPlots),
-    rentedGardenExpiryDay: typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
+    rentedGardenPlots,
+    rentedGardenExpiryDay: area2eFarmBounds && typeof parsed.rentedGardenExpiryDay === 'number' ? parsed.rentedGardenExpiryDay : 0,
+    area2eFarmBounds,
     speedMultiplier: normalizeSpeedMultiplier(parsed.speedMultiplier),
     forageCooldowns: parsed.forageCooldowns ?? {},
     quests: syncQuestState(parsed.quests, parsed.totalDays || 1),
@@ -286,6 +319,7 @@ export const AREA_LABELS: Record<AreaId, string> = {
   area_2c: 'Area 2C · Lereng Volkanik',
   area_2d: 'Area 2D · Dataran Tinggi Volkanik',
   area_2e: 'Area 2E · Padang Rumput Luas',
+  area_2f: 'Area 2F · Padang Rumput Timur',
   area_3a: 'Area 3A · Pantai & Pelabuhan',
   area_3b: 'Area 3B · Pesisir Palung Dimensi',
   area_3c: 'Area 3C · Pulau Menara Samudera',
