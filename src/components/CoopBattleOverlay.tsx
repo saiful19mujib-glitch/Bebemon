@@ -347,7 +347,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
         </div>
 
         {/* Panggung Pertarungan 2v2 */}
-        <div className="relative min-h-0 flex-1 bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-3 py-3 sm:px-5 sm:py-4 space-y-3 overflow-y-auto">
+        <div className="relative min-h-0 flex-1 bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-3 py-2 sm:px-5 sm:py-3 space-y-2 overflow-hidden">
           {/* Baris Atas: 2 Pokémon Liar (Dapat diklik untuk memilih target) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {displayedEnemies.map((enemy) => {
@@ -603,7 +603,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
         </div>
 
         {/* Panel Log & Aksi */}
-        <div className="max-h-[42vh] overflow-y-auto parchment-scroll shrink-0 p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-3">
+        <div className="shrink-0 max-h-none overflow-visible p-2.5 sm:p-3 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-2">
           <div className="px-3.5 py-2.5 rounded-xl bg-[#EFE6D2] border border-[#D9CCB4] text-xs sm:text-sm font-medium text-[#4A3728]">
             {battle.logMessage}
           </div>
