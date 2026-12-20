@@ -1190,7 +1190,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         </div>
 
         {/* Panggung Pertarungan */}
-        <div className="relative bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-4 py-2.5 sm:px-5 sm:py-3 min-h-[56vh] flex-1 flex flex-col justify-between overflow-visible">
+        <div className="relative min-h-0 bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-3 py-2 sm:px-5 sm:py-3 flex-1 flex flex-col justify-between overflow-hidden">
           {/* Overlay Cinematic Item Anim 4 Detik */}
           {battle.phase === 'ITEM_ANIM' && battle.pendingAction?.kind === 'USE_BERRY' && (
             <div className="absolute inset-0 z-30 bg-[#1B140E]/88 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
@@ -1638,7 +1638,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         </div>
 
         {/* Panel Log & Aksi Pertarungan */}
-        <div className="max-h-[34vh] overflow-hidden shrink-0 p-2 sm:p-2.5 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-1.5">
+        <div className="max-h-[40vh] overflow-hidden shrink-0 p-2 sm:p-2.5 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-1.5">
           <div className="min-h-7 px-2 py-1 rounded-lg bg-[#EFE6D2] border border-[#D9CCB4] text-[11px] sm:text-xs font-medium text-[#4A3728] flex items-center justify-between gap-2">
             <span className="min-w-0 truncate">{battle.logMessage}</span>
             {battle.phase !== 'PLAYER_CHOICE' && (

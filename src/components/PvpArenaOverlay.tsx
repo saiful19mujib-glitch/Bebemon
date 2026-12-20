@@ -555,7 +555,7 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
         </div>
 
         {/* Log & Kontrol Aksi */}
-        <div className="max-h-[42vh] overflow-y-auto parchment-scroll shrink-0 p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-3">
+        <div className="shrink-0 max-h-none overflow-visible p-2.5 sm:p-3 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-2">
           <div className="px-3.5 py-2.5 rounded-xl bg-[#EFE6D2] border border-[#D9CCB4] text-xs sm:text-sm font-medium text-[#4A3728]">
             {battle.logMessage}
           </div>
