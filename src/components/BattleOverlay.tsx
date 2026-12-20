@@ -220,17 +220,23 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           moves: playerSp.moves,
         };
 
-  const enemyDisplayScale = getPokemonDisplayScale(battle.enemy.speciesId);
+  const getBattleSizeTier = (speciesId: string): 'small' | 'medium' | 'large' => {
+    const smallSpecies = new Set(['pikachu', 'manaphy', 'celebi', 'mew', 'eevee', 'victini', 'jirachi', 'shaymin', 'marshadow']);
+    const largeSpecies = new Set(['giratina', 'eternatus']);
+    if (smallSpecies.has(speciesId)) return 'small';
+    if (largeSpecies.has(speciesId)) return 'large';
+    const relativeSize = getPokemonDisplayScale(speciesId);
+    return relativeSize <= 1 ? 'small' : relativeSize >= 2.5 ? 'large' : 'medium';
+  };
+  const tierScale = { small: 1, medium: 2, large: 3 } as const;
+  const enemyDisplayScale = tierScale[getBattleSizeTier(battle.enemy.speciesId)];
   const playerDisplaySpeciesId = battle.improve.hyperFormId ?? battle.improve.fusionFormId ?? playerPoke.speciesId;
-  const playerDisplayScale = Math.min(
-    5,
-    getPokemonDisplayScale(playerDisplaySpeciesId) +
-      (battle.improve.megaActive && !battle.improve.fusionActive ? 0.5 : 0)
-  );
-  // Base sprite adapts to viewport so even a 5× Pokémon fits inside the scene.
+  const playerDisplayScale = tierScale[getBattleSizeTier(playerDisplaySpeciesId)];
+  // A fixed small-tier canvas preserves the 1× / 2× / 3× visual relationship;
+  // the scene centers are spaced widely enough that the largest sprites stay visible.
   const battleSpriteBasePx = typeof window === 'undefined'
-    ? 88
-    : Math.max(28, Math.min(96, (window.innerHeight * 0.56) / 5, (window.innerWidth * 0.3) / 5));
+    ? 76
+    : Math.max(48, Math.min(84, window.innerHeight * 0.11, window.innerWidth * 0.22));
 
   const battleRef = useRef(battle);
   battleRef.current = battle;
@@ -1376,7 +1382,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             </div>
 
             {/* Sprite Lawan (Kanan Atas) */}
-            <div className="absolute left-[65%] top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center">
+            <div className="absolute left-[72%] top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center">
               <div className="absolute bottom-1 w-24 h-4 rounded-full bg-[#4A3728]/20" />
 
               {/* Tampilkan sprite lawan kecuali saat sedang masuk ke Poké Ball */}
@@ -1503,7 +1509,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           {/* Baris Bawah: Sprite Player (Kiri Bawah), Kartu Status Lawan (Kanan Bawah) */}
           <div className="flex items-end justify-between gap-3 mt-1.5">
             {/* Sprite Player Pokémon (Kiri Bawah) */}
-            <div className="absolute left-[35%] top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-32 h-28 sm:w-36 sm:h-32 flex items-center justify-center">
+            <div className="absolute left-[28%] top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-32 h-28 sm:w-36 sm:h-32 flex items-center justify-center">
               <div className="absolute bottom-0.5 w-20 h-4 rounded-full bg-[#4A3728]/20" />
               {hasAnyStageImprove && (
                 <div
