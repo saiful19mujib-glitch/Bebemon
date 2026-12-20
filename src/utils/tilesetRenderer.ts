@@ -3629,6 +3629,31 @@ export const AREA_SCENE_LAYOUTS: Record<AreaId, AreaSceneDefinition> = {
     ],
   },
 
+  area_2e: {
+    baseStyle: 'meadow',
+    roads: [
+      // Jalan padang rumput membentang sepanjang tiga area 2A–2C.
+      { x: 0, y: 620, w: 7200, h: 92, style: 'dirt' },
+      { x: 1120, y: 280, w: 78, h: 420, style: 'dirt' },
+      { x: 3440, y: 640, w: 78, h: 460, style: 'dirt' },
+      { x: 5800, y: 650, w: 78, h: 420, style: 'dirt' },
+    ],
+    waterRects: [],
+    props: [
+      { id: 'a2e_tree_1', sprite: 'f4_broad_oak_tree', x: 420, y: 120, w: 118, h: 162, collisionInset: { left: 26, top: 94, right: 26, bottom: 10 } },
+      { id: 'a2e_tree_2', sprite: 'f4_pine_wide', x: 1520, y: 112, w: 94, h: 142, collisionInset: { left: 22, top: 84, right: 22, bottom: 10 } },
+      { id: 'a2e_tree_3', sprite: 'f4_blossom_tree', x: 2500, y: 135, w: 124, h: 126, collisionInset: { left: 26, top: 68, right: 26, bottom: 10 } },
+      { id: 'a2e_tree_4', sprite: 'f4_oak_hero', x: 3750, y: 105, w: 132, h: 142, collisionInset: { left: 28, top: 82, right: 28, bottom: 10 } },
+      { id: 'a2e_tree_5', sprite: 'f4_tall_green_tree', x: 5050, y: 120, w: 92, h: 158, collisionInset: { left: 22, top: 96, right: 22, bottom: 10 } },
+      { id: 'a2e_tree_6', sprite: 'f4_pine_hero', x: 6500, y: 112, w: 106, h: 158, collisionInset: { left: 24, top: 96, right: 24, bottom: 10 } },
+      { id: 'a2e_bush_1', sprite: 'f4_flowering_bush', x: 900, y: 330, w: 54, h: 56 },
+      { id: 'a2e_bush_2', sprite: 'f4_bush_med_1', x: 2140, y: 930, w: 44, h: 54 },
+      { id: 'a2e_bush_3', sprite: 'f4_fern_bush', x: 3100, y: 390, w: 46, h: 66 },
+      { id: 'a2e_bush_4', sprite: 'f4_flower_bush_lg', x: 4480, y: 955, w: 68, h: 52 },
+      { id: 'a2e_bush_5', sprite: 'f4_flowering_bush', x: 5500, y: 355, w: 54, h: 56 },
+      { id: 'a2e_bush_6', sprite: 'f4_fern_bush', x: 6900, y: 920, w: 46, h: 66 },
+    ],
+  },
   area_4d: {
     baseStyle: 'meadow',
     roads: [

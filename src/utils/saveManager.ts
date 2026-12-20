@@ -285,6 +285,7 @@ export const AREA_LABELS: Record<AreaId, string> = {
   area_2b: 'Area 2B · Rimba Timur',
   area_2c: 'Area 2C · Lereng Volkanik',
   area_2d: 'Area 2D · Dataran Tinggi Volkanik',
+  area_2e: 'Area 2E · Padang Rumput Luas',
   area_3a: 'Area 3A · Pantai & Pelabuhan',
   area_3b: 'Area 3B · Pesisir Palung Dimensi',
   area_3c: 'Area 3C · Pulau Menara Samudera',
