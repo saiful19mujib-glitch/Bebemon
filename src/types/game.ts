@@ -8,6 +8,7 @@ export type AreaId =
   | 'area_2b'
   | 'area_2c'
   | 'area_2d'
+  | 'area_2e'
   | 'area_3a'
   | 'area_3b'
   | 'area_3c'

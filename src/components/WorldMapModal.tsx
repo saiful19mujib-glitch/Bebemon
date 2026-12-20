@@ -96,19 +96,20 @@ const RAW_PLACEMENTS: Array<{
   { id: 'area_1', shortCode: '1A', shortName: 'Kota Pasar', worldX: 0, worldY: -1350, biome: 'town' },
 
   // Pusat & Timur (2A..2D sejajar lurus dengan portal timur Area 00 di y=1108 -> 430+678)
-  { id: 'area_4d', shortCode: '4D', shortName: 'Kawasan Aspal Luas', worldX: -6000, worldY: 0, biome: 'town' },
+  { id: 'area_4d', shortCode: '4D', shortName: 'Kawasan Aspal Luas', worldX: -4800, worldY: 0, biome: 'town' },
   { id: 'area_0', shortCode: '0', shortName: 'Rumah & Kebun', worldX: 0, worldY: 0, biome: 'meadow' },
-  { id: 'area_2a', shortCode: '2A', shortName: 'Hutan Lebat', worldX: 2400, worldY: 430, biome: 'forest' },
-  { id: 'area_2b', shortCode: '2B', shortName: 'Rimba Timur', worldX: 4800, worldY: 430, biome: 'forest' },
-  { id: 'area_2c', shortCode: '2C', shortName: 'Lereng Volkanik', worldX: 7200, worldY: 430, biome: 'volcano' },
-  { id: 'area_2d', shortCode: '2D', shortName: 'Dataran Magma', worldX: 9600, worldY: 430, biome: 'volcano' },
+  { id: 'area_2a', shortCode: '2A', shortName: 'Hutan Lebat', worldX: 2400, worldY: 0, biome: 'forest' },
+  { id: 'area_2b', shortCode: '2B', shortName: 'Rimba Timur', worldX: 4800, worldY: 0, biome: 'forest' },
+  { id: 'area_2c', shortCode: '2C', shortName: 'Lereng Volkanik', worldX: 7200, worldY: 0, biome: 'volcano' },
+  { id: 'area_2d', shortCode: '2D', shortName: 'Dataran Magma', worldX: 9600, worldY: 0, biome: 'volcano' },
+  { id: 'area_2e', shortCode: '2E', shortName: 'Padang Rumput Luas', worldX: 2400, worldY: 1350, biome: 'meadow' },
 
   // Selatan, Pulau Samudera & Potongan Melintang Bawah Laut
   {
     id: 'area_underwater',
     shortCode: 'BL',
     shortName: 'Bawah Laut',
-    worldX: -5400,
+    worldX: -4800,
     worldY: 3180,
     biome: 'underwater',
     isInset: true,
@@ -225,6 +226,8 @@ function getExtraFacilitiesForArea(areaId: AreaId): Array<{ name: string; subtit
       return [{ name: 'Jalur Lereng Volkanik', subtitle: 'Transisi rimba menuju dataran magma berbatu' }];
     case 'area_2d':
       return [{ name: 'Dataran Tinggi Magma', subtitle: 'Pos Poke Center & Mart di ujung timur wilayah volkanik' }];
+    case 'area_2e':
+      return [{ name: 'Padang Rumput Luas', subtitle: 'Hamparan hijau lebar yang menghubungkan Area 0 dengan wilayah timur' }];
     case 'area_3a':
       return [{ name: 'Pesisir Pantai & Pelabuhan Awal', subtitle: 'Akses menuju Tanjung (3D) dan Palung Dimensi (3B)' }];
     case 'area_3b':
@@ -828,31 +831,32 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     y2: worldToStageY(pBL.worldY + 675),
   };
 
-  // Jalur penghubung dari 4C/4B/4A ke gerbang utara 4D
+  // Jalan 4C/4B/4A masuk ke 4D yang kini menempel pada Area 0.
   const p4D = PLACEMENT_BY_ID.area_4d;
   const area4Connectors = [
     {
       key: '4c-4d',
-      x1: worldToStageX(PLACEMENT_BY_ID.area_4c.worldX + 1200),
-      y1: worldToStageY(PLACEMENT_BY_ID.area_4c.worldY + 1279),
-      x2: worldToStageX(p4D.worldX + 222),
-      y2: worldToStageY(p4D.worldY + 75),
+      points: [
+        `${worldToStageX(PLACEMENT_BY_ID.area_4c.worldX + 1200)},${worldToStageY(PLACEMENT_BY_ID.area_4c.worldY + 1279)}`,
+        `${worldToStageX(PLACEMENT_BY_ID.area_4c.worldX + PLACEMENT_BY_ID.area_4c.width)},${worldToStageY(PLACEMENT_BY_ID.area_4c.worldY + PLACEMENT_BY_ID.area_4c.height)}`,
+        `${worldToStageX(p4D.worldX + 222)},${worldToStageY(p4D.worldY + 75)}`,
+      ].join(' '),
       active: selectedAreaId === 'area_4c' || selectedAreaId === 'area_4d',
     },
     {
       key: '4b-4d',
-      x1: worldToStageX(PLACEMENT_BY_ID.area_4b.worldX + 1200),
-      y1: worldToStageY(PLACEMENT_BY_ID.area_4b.worldY + 1279),
-      x2: worldToStageX(p4D.worldX + 2400),
-      y2: worldToStageY(p4D.worldY + 75),
+      points: [
+        `${worldToStageX(PLACEMENT_BY_ID.area_4b.worldX + 1200)},${worldToStageY(PLACEMENT_BY_ID.area_4b.worldY + 1279)}`,
+        `${worldToStageX(p4D.worldX + 2400)},${worldToStageY(p4D.worldY + 75)}`,
+      ].join(' '),
       active: selectedAreaId === 'area_4b' || selectedAreaId === 'area_4d',
     },
     {
       key: '4a-4d',
-      x1: worldToStageX(PLACEMENT_BY_ID.area_4a.worldX + 1200),
-      y1: worldToStageY(PLACEMENT_BY_ID.area_4a.worldY + 1279),
-      x2: worldToStageX(p4D.worldX + 4278),
-      y2: worldToStageY(p4D.worldY + 75),
+      points: [
+        `${worldToStageX(PLACEMENT_BY_ID.area_4a.worldX + 1200)},${worldToStageY(PLACEMENT_BY_ID.area_4a.worldY + 1279)}`,
+        `${worldToStageX(p4D.worldX + 4278)},${worldToStageY(p4D.worldY + 75)}`,
+      ].join(' '),
       active: selectedAreaId === 'area_4a' || selectedAreaId === 'area_4d',
     },
   ];
@@ -1029,23 +1033,21 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 >
                   {area4Connectors.map((c) => (
                     <g key={c.key}>
-                      <line
-                        x1={c.x1}
-                        y1={c.y1}
-                        x2={c.x2}
-                        y2={c.y2}
+                      <polyline
+                        points={c.points}
+                        fill="none"
                         stroke="#0F172A"
                         strokeWidth={6}
                         opacity={0.45}
+                        strokeLinejoin="round"
                       />
-                      <line
-                        x1={c.x1}
-                        y1={c.y1}
-                        x2={c.x2}
-                        y2={c.y2}
+                      <polyline
+                        points={c.points}
+                        fill="none"
                         stroke={c.active ? '#FBBF24' : '#FDE68A'}
                         strokeWidth={c.active ? 3.5 : 2.5}
                         strokeDasharray="7 5"
+                        strokeLinejoin="round"
                       />
                     </g>
                   ))}

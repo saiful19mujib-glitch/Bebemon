@@ -580,6 +580,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
       { id: 'p_0_to_1', x: 1193, y: 73, radius: 48, targetArea: 'area_1', targetX: 1193, targetY: 1160, label: 'Area 1 · Kota Pallet', directionHint: 'Utara' },
       { id: 'p_0_to_3a', x: 1193, y: 2620, radius: 48, targetArea: 'area_3a', targetX: 1193, targetY: 190, label: 'Area 3A · Pantai & Pelabuhan', directionHint: 'Selatan' },
       { id: 'p_0_to_2a', x: 2320, y: 1108, radius: 48, targetArea: 'area_2a', targetX: 190, targetY: 678, label: 'Area 2A · Hutan Lebat', directionHint: 'Timur' },
+      { id: 'p_0_to_2e', x: 2320, y: 1900, radius: 48, targetArea: 'area_2e', targetX: 60, targetY: 675, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Timur' },
     ],
     signposts: [
       { id: 'sp_0_1', x: 1526, y: 405, title: 'Rumah & Kebun Pelatih', subtitle: 'Istirahat & rawat kebun 25 petak (5×5)' },
@@ -719,6 +720,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_2a_to_0', x: 75, y: 678, radius: 48, targetArea: 'area_0', targetX: 2200, targetY: 1108, label: 'Area 0 · Rumah & Kebun', directionHint: 'Barat' },
+      { id: 'p_2a_to_2e', x: 1200, y: 1290, radius: 48, targetArea: 'area_2e', targetX: 1200, targetY: 60, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Selatan' },
       { id: 'p_2a_to_2b', x: 2320, y: 678, radius: 48, targetArea: 'area_2b', targetX: 190, targetY: 678, label: 'Area 2B · Rimba Timur', directionHint: 'Timur' },
     ],
     signposts: [],
@@ -746,6 +748,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_2b_to_2a', x: 75, y: 678, radius: 48, targetArea: 'area_2a', targetX: 2200, targetY: 678, label: 'Area 2A · Hutan Lebat', directionHint: 'Barat' },
+      { id: 'p_2b_to_2e', x: 1200, y: 1290, radius: 48, targetArea: 'area_2e', targetX: 3600, targetY: 60, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Selatan' },
       { id: 'p_2b_to_2c', x: 2320, y: 678, radius: 48, targetArea: 'area_2c', targetX: 190, targetY: 678, label: 'Area 2C · Lereng Volkanik', directionHint: 'Timur' },
     ],
     signposts: [
@@ -774,6 +777,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_2c_to_2b', x: 75, y: 678, radius: 48, targetArea: 'area_2b', targetX: 2200, targetY: 678, label: 'Area 2B · Rimba Timur', directionHint: 'Barat' },
+      { id: 'p_2c_to_2e', x: 1200, y: 1290, radius: 48, targetArea: 'area_2e', targetX: 6000, targetY: 60, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Selatan' },
       { id: 'p_2c_to_2d', x: 2320, y: 678, radius: 48, targetArea: 'area_2d', targetX: 190, targetY: 678, label: 'Area 2D · Dataran Tinggi Volkanik', directionHint: 'Timur' },
     ],
     signposts: [],
@@ -819,6 +823,40 @@ const areasRecord: Record<AreaId, AreaDef> = {
       { id: 'fn_2d_2', areaId: 'area_2d', x: 1600, y: 800, berryId: 'es_abadi', respawnMinutes: 1440 },
     ],
   },
+  area_2e: {
+    id: 'area_2e',
+    code: '2E',
+    name: 'Area 2E · Padang Rumput Luas',
+    subtitle: 'Hamparan padang rumput luas di antara Area 2A–2C dan Area 3B (Rekomendasi Lv. 30–70)',
+    bgPath: '',
+    width: WORLD_WIDTH * 3,
+    height: WORLD_HEIGHT,
+    portals: [
+      { id: 'p_2e_to_0', x: 60, y: 675, radius: 48, targetArea: 'area_0', targetX: 2320, targetY: 1900, label: 'Area 0 · Rumah & Kebun', directionHint: 'Barat' },
+      { id: 'p_2e_to_2a', x: 1200, y: 60, radius: 48, targetArea: 'area_2a', targetX: 1200, targetY: 1290, label: 'Area 2A · Hutan Lebat', directionHint: 'Utara' },
+      { id: 'p_2e_to_2b', x: 3600, y: 60, radius: 48, targetArea: 'area_2b', targetX: 1200, targetY: 1290, label: 'Area 2B · Rimba Timur', directionHint: 'Utara' },
+      { id: 'p_2e_to_2c', x: 6000, y: 60, radius: 48, targetArea: 'area_2c', targetX: 1200, targetY: 1290, label: 'Area 2C · Lereng Volkanik', directionHint: 'Utara' },
+      { id: 'p_2e_to_3b', x: 3600, y: 1290, radius: 48, targetArea: 'area_3b', targetX: 1200, targetY: 60, label: 'Area 3B · Pesisir Palung Dimensi', directionHint: 'Selatan' },
+    ],
+    signposts: [
+      { id: 'sp_2e_meadow', x: 3600, y: 620, title: 'Padang Rumput 2E', subtitle: 'Jalan-jalan ke timur untuk menjelajahi padang yang terbentang luas' },
+    ],
+    roadMarkings: [],
+    spawns: [
+      { spawnId: 'sp_2e_pikachu', speciesId: 'pikachu', level: 30, patrolSpeed: 48, waypoints: [{ x: 680, y: 400 }, { x: 980, y: 400 }, { x: 980, y: 530 }, { x: 680, y: 530 }] },
+      { spawnId: 'sp_2e_eevee', speciesId: 'eevee', level: 35, patrolSpeed: 46, waypoints: [{ x: 1850, y: 820 }, { x: 2150, y: 820 }, { x: 2150, y: 940 }, { x: 1850, y: 940 }] },
+      { spawnId: 'sp_2e_lilligant', speciesId: 'lilligant', level: 40, patrolSpeed: 46, waypoints: [{ x: 2850, y: 350 }, { x: 3150, y: 350 }, { x: 3150, y: 470 }, { x: 2850, y: 470 }] },
+      { spawnId: 'sp_2e_dragonite', speciesId: 'dragonite', level: 50, patrolSpeed: 50, waypoints: [{ x: 3900, y: 850 }, { x: 4250, y: 850 }, { x: 4250, y: 980 }, { x: 3900, y: 980 }] },
+      { spawnId: 'sp_2e_celebi', speciesId: 'celebi', level: 60, patrolSpeed: 50, waypoints: [{ x: 5000, y: 380 }, { x: 5300, y: 380 }, { x: 5300, y: 500 }, { x: 5000, y: 500 }] },
+      { spawnId: 'sp_2e_rayquaza', speciesId: 'rayquaza', level: 70, patrolSpeed: 54, waypoints: [{ x: 6200, y: 820 }, { x: 6700, y: 820 }, { x: 6700, y: 950 }, { x: 6200, y: 950 }] },
+    ],
+    forageNodes: [
+      { id: 'fn_2e_1', areaId: 'area_2e', x: 1350, y: 320, berryId: 'sitrus', respawnMinutes: 1440 },
+      { id: 'fn_2e_2', areaId: 'area_2e', x: 2450, y: 990, berryId: 'oran', respawnMinutes: 1440 },
+      { id: 'fn_2e_3', areaId: 'area_2e', x: 4650, y: 300, berryId: 'rawst', respawnMinutes: 1440 },
+      { id: 'fn_2e_4', areaId: 'area_2e', x: 5850, y: 1030, berryId: 'leppa', respawnMinutes: 1440 },
+    ],
+  },
   area_3a: {
     id: 'area_3a',
     code: '3A',
@@ -859,6 +897,7 @@ const areasRecord: Record<AreaId, AreaDef> = {
     height: WORLD_HEIGHT,
     portals: [
       { id: 'p_3b_to_3a', x: 75, y: 672, radius: 48, targetArea: 'area_3a', targetX: 2200, targetY: 672, label: 'Area 3A · Pantai & Pelabuhan', directionHint: 'Barat' },
+      { id: 'p_3b_to_2e', x: 1200, y: 60, radius: 48, targetArea: 'area_2e', targetX: 3600, targetY: 1290, label: 'Area 2E · Padang Rumput Luas', directionHint: 'Utara' },
     ],
     signposts: [
       { id: 'sp_3b_dock', x: 902, y: 1095, title: 'Dermaga Selatan Area 3B', subtitle: 'Pelayaran Kapal ke Pulau Area 3C · 5.000 Koin sekali jalan' },
@@ -4189,6 +4228,7 @@ const AREA_CONNECTIONS: Record<AreaId, Array<{ target: AreaId; portalId: string 
     { target: 'area_1', portalId: 'p_0_to_1' },
     { target: 'area_3a', portalId: 'p_0_to_3a' },
     { target: 'area_2a', portalId: 'p_0_to_2a' },
+    { target: 'area_2e', portalId: 'p_0_to_2e' },
   ],
   area_1: [
     { target: 'area_0', portalId: 'p_1_to_0' },
@@ -4209,17 +4249,27 @@ const AREA_CONNECTIONS: Record<AreaId, Array<{ target: AreaId; portalId: string 
   area_2a: [
     { target: 'area_0', portalId: 'p_2a_to_0' },
     { target: 'area_2b', portalId: 'p_2a_to_2b' },
+    { target: 'area_2e', portalId: 'p_2a_to_2e' },
   ],
   area_2b: [
     { target: 'area_2a', portalId: 'p_2b_to_2a' },
     { target: 'area_2c', portalId: 'p_2b_to_2c' },
+    { target: 'area_2e', portalId: 'p_2b_to_2e' },
   ],
   area_2c: [
     { target: 'area_2b', portalId: 'p_2c_to_2b' },
     { target: 'area_2d', portalId: 'p_2c_to_2d' },
+    { target: 'area_2e', portalId: 'p_2c_to_2e' },
   ],
   area_2d: [
     { target: 'area_2c', portalId: 'p_2d_to_2c' },
+  ],
+  area_2e: [
+    { target: 'area_0', portalId: 'p_2e_to_0' },
+    { target: 'area_2a', portalId: 'p_2e_to_2a' },
+    { target: 'area_2b', portalId: 'p_2e_to_2b' },
+    { target: 'area_2c', portalId: 'p_2e_to_2c' },
+    { target: 'area_3b', portalId: 'p_2e_to_3b' },
   ],
   area_3a: [
     { target: 'area_0', portalId: 'p_3a_to_0' },
@@ -4228,6 +4278,7 @@ const AREA_CONNECTIONS: Record<AreaId, Array<{ target: AreaId; portalId: string 
   ],
   area_3b: [
     { target: 'area_3a', portalId: 'p_3b_to_3a' },
+    { target: 'area_2e', portalId: 'p_3b_to_2e' },
   ],
   area_3c: [],
   area_3d: [
