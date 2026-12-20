@@ -281,8 +281,8 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
   }, [isEnded, battle.roomId, didWin, isDraw]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/80 p-2 sm:p-4">
-      <div className="w-full max-w-5xl max-h-[95vh] bg-[#F7F1E3] border-2 border-[#D9CCB4] rounded-2xl shadow-2xl overflow-y-auto parchment-scroll flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-[#2B2118]/90 p-0">
+      <div className="w-full h-[100dvh] max-w-none max-h-none bg-[#F7F1E3] border-0 rounded-none shadow-2xl overflow-hidden flex flex-col">
         {/* Header Arena PvP */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#EFE6D2] border-b border-[#D9CCB4] shrink-0">
           <div className="flex items-center gap-2">
@@ -327,7 +327,7 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
         </div>
 
         {/* Panggung Pertarungan PvP */}
-        <div className="relative bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-4 py-3 sm:px-6 sm:py-4 min-h-[210px] flex flex-col justify-between gap-3 shrink-0">
+        <div className="relative min-h-0 flex-1 bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-4 py-3 sm:px-6 sm:py-4 flex flex-col justify-between gap-3 overflow-visible">
           {/* Baris Atas: Kartu Status Player (Kiri), Sprite Lawan (Kanan) */}
           <div className="flex items-start justify-between gap-3">
             {/* Kartu Status Kita */}
@@ -555,7 +555,7 @@ export const PvpArenaOverlay: React.FC<PvpArenaOverlayProps> = ({
         </div>
 
         {/* Log & Kontrol Aksi */}
-        <div className="p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-3">
+        <div className="max-h-[42vh] overflow-y-auto parchment-scroll shrink-0 p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-3">
           <div className="px-3.5 py-2.5 rounded-xl bg-[#EFE6D2] border border-[#D9CCB4] text-xs sm:text-sm font-medium text-[#4A3728]">
             {battle.logMessage}
           </div>

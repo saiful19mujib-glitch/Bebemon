@@ -227,6 +227,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
     getPokemonDisplayScale(playerDisplaySpeciesId) +
       (battle.improve.megaActive && !battle.improve.fusionActive ? 0.5 : 0)
   );
+  // Base sprite adapts to viewport so even a 5× Pokémon fits inside the scene.
+  const battleSpriteBasePx = typeof window === 'undefined'
+    ? 88
+    : Math.max(28, Math.min(96, (window.innerHeight * 0.56) / 5, (window.innerWidth * 0.3) / 5));
 
   const battleRef = useRef(battle);
   battleRef.current = battle;
@@ -1152,8 +1156,8 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
   const hasAnyStageImprove = stageMode !== 'NORMAL';
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#2B2118]/75 p-2 sm:p-4">
-      <div className="w-full max-w-5xl max-h-[95vh] bg-[#F7F1E3] border-2 border-[#D9CCB4] rounded-2xl shadow-2xl overflow-y-auto parchment-scroll flex flex-col">
+    <div className="fixed inset-0 z-40 flex items-stretch justify-stretch bg-[#2B2118]/90 p-0">
+      <div className="w-full h-[100dvh] max-w-none max-h-none bg-[#F7F1E3] border-0 rounded-none shadow-2xl overflow-hidden flex flex-col">
         {/* Header Arena Battle */}
         <div className="flex items-center justify-between px-4 py-2 bg-[#EFE6D2] border-b border-[#D9CCB4] shrink-0">
           <div className="flex items-center gap-2">
@@ -1180,7 +1184,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         </div>
 
         {/* Panggung Pertarungan */}
-        <div className="relative bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-4 py-2.5 sm:px-5 sm:py-3 min-h-[172px] sm:min-h-[192px] flex flex-col justify-between overflow-hidden shrink-0">
+        <div className="relative bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-4 py-2.5 sm:px-5 sm:py-3 min-h-[56vh] flex-1 flex flex-col justify-between overflow-visible">
           {/* Overlay Cinematic Item Anim 4 Detik */}
           {battle.phase === 'ITEM_ANIM' && battle.pendingAction?.kind === 'USE_BERRY' && (
             <div className="absolute inset-0 z-30 bg-[#1B140E]/88 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
@@ -1302,7 +1306,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           {/* Baris Atas: Kartu Status Player (Kiri Atas), Sprite Lawan (Kanan Atas) */}
           <div className="flex items-start justify-between gap-3">
             {/* Kartu Status Player Pokémon (Kiri Atas) */}
-            <div className="w-72 sm:w-96 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl p-2.5 shadow-sm">
+            <div className="w-48 sm:w-64 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl p-2.5 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-xs sm:text-sm font-bold text-[#4A3728] truncate">
                   {stagePlayerDisplay.name}
@@ -1372,7 +1376,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             </div>
 
             {/* Sprite Lawan (Kanan Atas) */}
-            <div className="relative w-28 h-24 sm:w-32 sm:h-28 flex items-center justify-center ml-auto">
+            <div className="absolute left-[65%] top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center">
               <div className="absolute bottom-1 w-24 h-4 rounded-full bg-[#4A3728]/20" />
 
               {/* Tampilkan sprite lawan kecuali saat sedang masuk ke Poké Ball */}
@@ -1401,8 +1405,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                     className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-md transition-opacity duration-200"
                     style={{
                       opacity: enemyShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
+                      width: `${battleSpriteBasePx}px`,
+                      height: `${battleSpriteBasePx}px`,
                       transform: `scale(${enemyDisplayScale})`,
-                      transformOrigin: 'center bottom',
+                      transformOrigin: 'center center',
                     }}
                   />
                   {enemyShaking && (
@@ -1497,7 +1503,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
           {/* Baris Bawah: Sprite Player (Kiri Bawah), Kartu Status Lawan (Kanan Bawah) */}
           <div className="flex items-end justify-between gap-3 mt-1.5">
             {/* Sprite Player Pokémon (Kiri Bawah) */}
-            <div className="relative w-32 h-22 sm:w-36 sm:h-24 flex items-center justify-center">
+            <div className="absolute left-[35%] top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-32 h-28 sm:w-36 sm:h-32 flex items-center justify-center">
               <div className="absolute bottom-0.5 w-20 h-4 rounded-full bg-[#4A3728]/20" />
               {hasAnyStageImprove && (
                 <div
@@ -1532,8 +1538,10 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
                   }`}
                   style={{
                     opacity: playerShaking && Math.floor(animProgress * 24) % 2 === 0 ? 0.65 : 1,
+                    width: `${battleSpriteBasePx}px`,
+                    height: `${battleSpriteBasePx}px`,
                     transform: `scale(${playerDisplayScale})`,
-                    transformOrigin: 'center bottom',
+                    transformOrigin: 'center center',
                   }}
                 />
                 {playerShaking && (
@@ -1566,7 +1574,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
             </div>
 
             {/* Kartu Status Lawan (Kanan Bawah) */}
-            <div className="w-72 sm:w-96 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl p-2.5 shadow-sm ml-auto">
+            <div className="w-48 sm:w-64 bg-[#F7F1E3]/95 border border-[#D9CCB4] rounded-xl p-2.5 shadow-sm ml-auto">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-xs sm:text-sm font-bold text-[#4A3728] truncate">
                   {enemySp.name}
@@ -1624,7 +1632,7 @@ export const BattleOverlay: React.FC<BattleOverlayProps> = ({
         </div>
 
         {/* Panel Log & Aksi Pertarungan */}
-        <div className="p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-2.5">
+        <div className="max-h-[30vh] overflow-y-auto parchment-scroll shrink-0 p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-2.5">
           <div className="px-3 py-2 rounded-xl bg-[#EFE6D2] border border-[#D9CCB4] text-xs sm:text-sm font-medium text-[#4A3728] flex items-center justify-between gap-3">
             <span>{battle.logMessage}</span>
             {battle.phase !== 'PLAYER_CHOICE' && (

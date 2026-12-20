@@ -313,8 +313,8 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
   const didFlee = isEnded && battle.outcome === 'FLED';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/80 p-2 sm:p-4">
-      <div className="w-full max-w-5xl max-h-[95vh] bg-[#F7F1E3] border-2 border-[#D9CCB4] rounded-2xl shadow-2xl overflow-y-auto parchment-scroll flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-[#2B2118]/90 p-0">
+      <div className="w-full h-[100dvh] max-w-none max-h-none bg-[#F7F1E3] border-0 rounded-none shadow-2xl overflow-hidden flex flex-col">
         {/* Header Arena Tim Battle */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#EFE6D2] border-b border-[#D9CCB4] shrink-0">
           <div className="flex items-center gap-2">
@@ -347,7 +347,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
         </div>
 
         {/* Panggung Pertarungan 2v2 */}
-        <div className="relative bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-3 py-3 sm:px-5 sm:py-4 space-y-3 shrink-0">
+        <div className="relative min-h-0 flex-1 bg-gradient-to-b from-[#DCEAD2] via-[#E9E4C9] to-[#DDD0B3] px-3 py-3 sm:px-5 sm:py-4 space-y-3 overflow-y-auto">
           {/* Baris Atas: 2 Pokémon Liar (Dapat diklik untuk memilih target) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {displayedEnemies.map((enemy) => {
@@ -603,7 +603,7 @@ export const CoopBattleOverlay: React.FC<CoopBattleOverlayProps> = ({
         </div>
 
         {/* Panel Log & Aksi */}
-        <div className="p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-3">
+        <div className="max-h-[42vh] overflow-y-auto parchment-scroll shrink-0 p-3 sm:p-4 bg-[#F7F1E3] border-t border-[#D9CCB4] space-y-3">
           <div className="px-3.5 py-2.5 rounded-xl bg-[#EFE6D2] border border-[#D9CCB4] text-xs sm:text-sm font-medium text-[#4A3728]">
             {battle.logMessage}
           </div>
