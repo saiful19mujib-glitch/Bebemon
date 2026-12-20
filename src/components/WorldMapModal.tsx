@@ -61,7 +61,6 @@ interface AreaPlacement {
   width: number;
   height: number;
   biome: 'town' | 'metro' | 'rocket' | 'meadow' | 'forest' | 'volcano' | 'coast' | 'abyss' | 'underwater';
-  isInset?: boolean;
 }
 
 interface HighlightedSpot {
@@ -74,7 +73,8 @@ const STAGE_UNIT_SCALE = 0.1; // 10 world px = 1 stage px
 const THUMB_BAKE_SCALE = 0.12;
 const WORLD_MARGIN_PX = 960;
 
-// Posisi dunia 1:1 berdasarkan penyelarasan koordinat portal asli antar area
+// Tata letak tile rapat 6×4. Koordinat memakai unit dunia persis sesuai ukuran area
+// (2400×1350); area tinggi/lebar menempati 2 sel sehingga semua tepi saling bertemu.
 const RAW_PLACEMENTS: Array<{
   id: AreaId;
   shortCode: string;
@@ -82,41 +82,30 @@ const RAW_PLACEMENTS: Array<{
   worldX: number;
   worldY: number;
   biome: AreaPlacement['biome'];
-  isInset?: boolean;
 }> = [
-  // Koridor Utara
-  { id: 'area_1b', shortCode: '1B', shortName: 'Metropolis', worldX: 0, worldY: -2700, biome: 'metro' },
-  { id: 'area_1c', shortCode: '1C', shortName: 'Kota & Bukit', worldX: 2400, worldY: -2700, biome: 'town' },
-  { id: 'area_1d', shortCode: '1D', shortName: 'Menara & Bukit', worldX: 4800, worldY: -2700, biome: 'metro' },
-
-  // Koridor Barat & Kota Pasar
-  { id: 'area_4c', shortCode: '4C', shortName: 'Markas Rocket', worldX: -7200, worldY: -1350, biome: 'rocket' },
-  { id: 'area_4b', shortCode: '4B', shortName: 'Jalan Barat II', worldX: -4800, worldY: -1350, biome: 'town' },
-  { id: 'area_4a', shortCode: '4A', shortName: 'Jalan Barat I', worldX: -2400, worldY: -1350, biome: 'town' },
-  { id: 'area_1', shortCode: '1A', shortName: 'Kota Pasar', worldX: 0, worldY: -1350, biome: 'town' },
-
-  // Pusat & Timur (2A..2D sejajar lurus dengan portal timur Area 00 di y=1108 -> 430+678)
-  { id: 'area_4d', shortCode: '4D', shortName: 'Kawasan Aspal Luas', worldX: -6000, worldY: 0, biome: 'town' },
+  // Baris atas: area tinggi mengisi dua baris tanpa menyisakan celah.
   { id: 'area_0', shortCode: '0', shortName: 'Rumah & Kebun', worldX: 0, worldY: 0, biome: 'meadow' },
-  { id: 'area_2a', shortCode: '2A', shortName: 'Hutan Lebat', worldX: 2400, worldY: 430, biome: 'forest' },
-  { id: 'area_2b', shortCode: '2B', shortName: 'Rimba Timur', worldX: 4800, worldY: 430, biome: 'forest' },
-  { id: 'area_2c', shortCode: '2C', shortName: 'Lereng Volkanik', worldX: 7200, worldY: 430, biome: 'volcano' },
-  { id: 'area_2d', shortCode: '2D', shortName: 'Dataran Magma', worldX: 9600, worldY: 430, biome: 'volcano' },
+  { id: 'area_1c', shortCode: '1C', shortName: 'Kota & Bukit', worldX: 2400, worldY: 0, biome: 'town' },
+  { id: 'area_1d', shortCode: '1D', shortName: 'Menara & Bukit', worldX: 4800, worldY: 0, biome: 'metro' },
+  { id: 'area_3c', shortCode: '3C', shortName: 'Pulau Menara', worldX: 7200, worldY: 0, biome: 'coast' },
+  { id: 'area_3d', shortCode: '3D', shortName: 'Tanjung & Laut', worldX: 9600, worldY: 0, biome: 'coast' },
+  { id: 'area_1', shortCode: '1A', shortName: 'Kota Pasar', worldX: 12000, worldY: 0, biome: 'town' },
+  { id: 'area_1b', shortCode: '1B', shortName: 'Metropolis', worldX: 12000, worldY: 1350, biome: 'metro' },
 
-  // Selatan, Pulau Samudera & Potongan Melintang Bawah Laut
-  {
-    id: 'area_underwater',
-    shortCode: 'BL',
-    shortName: 'Bawah Laut',
-    worldX: -5400,
-    worldY: 3180,
-    biome: 'underwater',
-    isInset: true,
-  },
-  { id: 'area_3d', shortCode: '3D', shortName: 'Tanjung & Laut', worldX: -2400, worldY: 2700, biome: 'coast' },
-  { id: 'area_3a', shortCode: '3A', shortName: 'Pantai Tropis', worldX: 0, worldY: 2700, biome: 'coast' },
-  { id: 'area_3b', shortCode: '3B', shortName: 'Palung Dimensi', worldX: 2400, worldY: 2700, biome: 'abyss' },
-  { id: 'area_3c', shortCode: '3C', shortName: 'Pulau Menara', worldX: 5280, worldY: 2700, biome: 'coast' },
+  // Baris tengah.
+  { id: 'area_4d', shortCode: '4D', shortName: 'Kawasan Aspal Luas', worldX: 0, worldY: 2700, biome: 'town' },
+  { id: 'area_2a', shortCode: '2A', shortName: 'Hutan Lebat', worldX: 4800, worldY: 2700, biome: 'forest' },
+  { id: 'area_2b', shortCode: '2B', shortName: 'Rimba Timur', worldX: 7200, worldY: 2700, biome: 'forest' },
+  { id: 'area_2c', shortCode: '2C', shortName: 'Lereng Volkanik', worldX: 9600, worldY: 2700, biome: 'volcano' },
+  { id: 'area_2d', shortCode: '2D', shortName: 'Dataran Magma', worldX: 12000, worldY: 2700, biome: 'volcano' },
+
+  // Baris bawah.
+  { id: 'area_3a', shortCode: '3A', shortName: 'Pantai Tropis', worldX: 0, worldY: 4050, biome: 'coast' },
+  { id: 'area_3b', shortCode: '3B', shortName: 'Palung Dimensi', worldX: 2400, worldY: 4050, biome: 'abyss' },
+  { id: 'area_underwater', shortCode: 'BL', shortName: 'Bawah Laut', worldX: 4800, worldY: 4050, biome: 'underwater' },
+  { id: 'area_4a', shortCode: '4A', shortName: 'Jalan Barat I', worldX: 7200, worldY: 4050, biome: 'town' },
+  { id: 'area_4b', shortCode: '4B', shortName: 'Jalan Barat II', worldX: 9600, worldY: 4050, biome: 'town' },
+  { id: 'area_4c', shortCode: '4C', shortName: 'Markas Rocket', worldX: 12000, worldY: 4050, biome: 'rocket' },
 ];
 
 const AREA_PLACEMENTS: AreaPlacement[] = RAW_PLACEMENTS.map((p) => {
@@ -980,7 +969,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     </filter>
                   </defs>
                   <g filter="url(#coastGlow)" opacity="0.55">
-                    {AREA_PLACEMENTS.filter((a) => !a.isInset).map((a) => (
+                    {AREA_PLACEMENTS.map((a) => (
                       <rect
                         key={`glow-${a.id}`}
                         x={worldToStageX(a.worldX) - 10}
@@ -992,17 +981,6 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                       />
                     ))}
                   </g>
-                  <rect
-                    x={worldToStageX(pBL.worldX) - 14}
-                    y={worldToStageY(pBL.worldY) - 14}
-                    width={pBL.width * STAGE_UNIT_SCALE + 28}
-                    height={pBL.height * STAGE_UNIT_SCALE + 28}
-                    rx={12}
-                    fill="#041E30"
-                    stroke="#2DD4BF"
-                    strokeWidth={2.5}
-                    strokeDasharray="10 7"
-                  />
                 </svg>
 
                 {/* Lapisan Gambar Satelit Asli Tiap Area (Rapat 1:1) */}
