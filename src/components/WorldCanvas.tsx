@@ -89,6 +89,12 @@ const AREA2E_FARM_CELL = FARM_CELL_SIZE;
 const AREA2E_FARM_GAP = FARM_CELL_GAP;
 const AREA2E_FARM_PITCH = AREA2E_FARM_CELL + AREA2E_FARM_GAP;
 const AREA2E_FARM_MIN_SIDE = 5;
+const DEFAULT_AREA2E_FARM_BOUNDS: Area2EFarmBounds = {
+  x: 1872,
+  y: 988,
+  cols: AREA2E_FARM_MIN_SIDE,
+  rows: AREA2E_FARM_MIN_SIDE,
+};
 
 type Area2EFarmDragCandidate = {
   pointerId: number;
@@ -1553,19 +1559,43 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             // 2. Marka Aspal & Penunjuk Jalan di Permukaan
             drawRoadMarkings(ctx, area.roadMarkings);
 
-            if (activeAreaId === 'area_2e' && gs.area2eFarmBounds) {
-              const farmBounds = gs.area2eFarmBounds;
+            if (activeAreaId === 'area_2e') {
+              const farmBounds = gs.area2eFarmBounds || DEFAULT_AREA2E_FARM_BOUNDS;
               const farmW = farmBounds.cols * AREA2E_FARM_CELL + (farmBounds.cols - 1) * AREA2E_FARM_GAP + 20;
               const farmH = farmBounds.rows * AREA2E_FARM_CELL + (farmBounds.rows - 1) * AREA2E_FARM_GAP + 20;
               if (farmBounds.x - 10 + farmW >= viewMinX && farmBounds.x - 10 <= viewMaxX && farmBounds.y - 10 + farmH >= viewMinY && farmBounds.y - 10 <= viewMaxY) {
-                drawRentedGardenPlots(
-                  ctx,
-                  gs.rentedGardenPlots,
-                  gs.rentedGardenExpiryDay > gs.totalDays,
-                  now,
-                  gs.seasonIndex,
-                  farmBounds
-                );
+                if (gs.area2eFarmBounds) {
+                  drawRentedGardenPlots(
+                    ctx,
+                    gs.rentedGardenPlots,
+                    gs.rentedGardenExpiryDay > gs.totalDays,
+                    now,
+                    gs.seasonIndex,
+                    farmBounds
+                  );
+                } else {
+                  drawRentedGardenPlots(
+                    ctx,
+                    Array.from({ length: farmBounds.cols * farmBounds.rows }, (_, index) => ({
+                      index,
+                      berryId: null,
+                      progress: 0,
+                      watered: false,
+                      readyToHarvest: false,
+                    })),
+                    false,
+                    now,
+                    gs.seasonIndex,
+                    farmBounds
+                  );
+                  drawEstateBanner(
+                    ctx,
+                    farmBounds.x + (farmBounds.cols * AREA2E_FARM_CELL + (farmBounds.cols - 1) * AREA2E_FARM_GAP) / 2,
+                    farmBounds.y - 10,
+                    'KLIK UNTUK SEWA LAHAN 5×5',
+                    false
+                  );
+                }
               }
             }
             const farmDrag = area2eFarmDragRef.current;
@@ -2074,6 +2104,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             e.preventDefault();
             return;
           }
+        } else if (getArea2EFarmPlotIndexAt(point.worldX, point.worldY, DEFAULT_AREA2E_FARM_BOUNDS) !== null) {
+          soundEngine.playClick();
+          callbacksRef.current.onSelectArea2EFarm(DEFAULT_AREA2E_FARM_BOUNDS);
+          e.preventDefault();
+          return;
         }
         const canSelect = !bounds || state.rentedGardenExpiryDay <= state.totalDays;
         if (canSelect) {
